@@ -877,7 +877,8 @@ shared Partition + ReportComponent, determinate 10% progress, and `defaults()` s
 ## 6. Display D — Semi-Cumulative Classification (`SemiCumulativeCommand`, `sclassify`)
 
 > **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Semi-Cumulative Classification")` title and a placeholder body
-> (`id="sclassify-body"`). The parameter form, progress bar, SC graph, partition area, translator and EventBus wiring described below are not yet built.
+> (`id="sclassify-body"`). The parameter form (now using an `Upload` instead of a bare `TextField`, mirroring §3/§4), progress bar, SC graph,
+> partition area, on-demand Dendrogram tab, Report tab and EventBus wiring described below are not yet built.
 > Applies the same MVVM/skeleton approach as §5; join-GLA also emits new-cluster events, so the `ListSignal<String>` + `Div.bindChildren` log-area
 > pattern (child factory reading with `.peek()`, bold SC when optimising) is reusable if a per-k decision log is added.
 
@@ -901,28 +902,46 @@ Join-GLA search: grow from a 2-cluster seed using join operations with SC select
 ```
 RouteSemiCumulativeView extends VerticalLayout   (@Route("sclassify"))
 ├─ FormLayout paramsForm            id="sclassify-params"
-│   ├─ TextField        filebase     id="filebase"
+│   ├─ (filebase + uploader)         id="filebase"          (.hdr/.dat into memory, mirrors §3/§4 upload)
 │   ├─ Checkbox         useAbsMatch  id="use-abs-match"
 │   ├─ NumberField      epsilon      id="epsilon"
 │   ├─ Checkbox         jeffreysPrior id="jeffreys-prior"
 │   ├─ IntegerField     joinTarget   id="join-target"
 │   ├─ NumberField      glaThreshold id="gla-threshold"
 │   └─ Button           run          id="run-sclassify"
-├─ ProgressIndicator progress         id="sclassify-progress"
-├─ Graph graphSC                        id="sc-graph"       (scs[] vs k)
-└─ Partition partitionView            id="partition-view"
+├─ TabSheet             cumTabs        id="sclassify-tabs"    (Search | SC Graph | Partition | Dendrogram | Report | Summary)
+│   ├─ "Search"  → Card searchCard          id="sclassify-search-panel"
+│   │   ├─ ProgressIndicator progress         id="sclassify-progress"
+│   │   └─ Div          statusText           id="sclassify-status"
+│   ├─ "SC Graph" → graphSC                        id="sc-graph"       (scs[] vs k)
+│   ├─ "Partition" → partitionView              id="partition-view"
+│   │   └─ download controls (§18.5)             id="sclassify-downloads"  (partition + centroids via DownloadAnchor)
+│   ├─ "Dendrogram" → Scroller dendrogramScroller  id="sclassify-dendrogram-scroller"
+│   │   ├─ Button generateTree        id="generate-tree-sclassify"     (enabled when search complete)
+│   │   └─ Tree dendrogram            id="dendrogram-sclassify"        (bound to treeModel signal)
+│   ├─ "Report"  → ReportComponent            id="report-component-sclassify"
+│   └─ "Summary" → summaryContent             echoes resolved GLAConfig + New search button
 ```
+
+**Flow (MVVM):** mirrors §3.4/§4 — `#run-sclassify` click → view calls `viewModel.setForm(buildForm())` then
+`viewModel.run(runButton)`. The VM builds a `GLAConfig` for join-GLA (`rounded=true`, `heuristicCount = joinTarget`) from the form record, submits to the single-threaded executor, disables the button with `setDisableOnClick(true)`, and hides the form revealing the results tab sheet. Per-`k` `SearchProgress("sclassify", k, sc)` updates the SC curve; best-partition snapshots refresh the Partition tab live; completion sets the bound result signal so graph/partition rebuild automatically. On completion/cancellation the button is re-enabled and the future cancelled in `onDetach(...)`.
+- **Upload.** Data is supplied through a single Vaadin `Upload` (`id="filebase"`) that reads `.hdr`/`.dat` into memory via a `MemoryBuffer` (no temp files), mirroring §3.2.2/§4 — uploading a header/data pair parses the vectors and enables *Run* only after they load; *Run* stays disabled before upload.
+- **Dendrogram tab.** A *Generate dendrogram* button (`id="generate-tree-sclassify"`) sits above the Tree component; it is disabled until the search completes (bound to the result signal / not running). Clicking it posts `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` (or `makeTreePnn2` for Hellinger) to a background task; on completion the flattened `TreeModel` updates the bound signal and the Tree component (`id="dendrogram-sclassify"`) re-renders. Building is lazy — the partition shows immediately while the dendrogram is generated only when asked. jeffreysPrior comes from the search config.
+- **Report tab.** Embed one `ReportComponent` (`id="report-component-sclassify"`) bound to the displayed partition via the shared `ReportTab.bind(reportComponent, viewModel.partitionModel())`, mirroring §3.8/§17 — it recomputes centroids from the partition and regenerates on flag change.
+- **Downloads (§18.5).** Beside the Partition tab, expose two `DownloadAnchor` controls (partition → `.partition` via `PartitionWriter.toBytes(partition)`, centroids → `.centroids` via `CentroidWriter.toBytes(centroids)`); build content in memory, disable while running (bind to the same `running` signal), enable once a result exists.
+- **Summary tab.** Own Summary tab echoing the resolved config with a *New search* button that restores the form and hides the tabs — same contract as §3.4.
 
 ### 6.6 Testing
 - **Unit:** `GLAConfig` build for join-GLA (rounded=true, heuristicCount=joinTarget).
-- **BrowserlessTests:** drive the params form and assert the emitted `GLAConfig` is correct; fabricate a progress event and assert the ProgressBar advances in steps, asserting both the signal value and the component's `getValue()` (mirroring §5); fabricate new-cluster/SearchCompleted events and assert the partition tab receives k = optimal. (SC graph / Partition rendering already covered in `binclass-components`.)
+- **BrowserlessTests:** drive the params form and assert the emitted `GLAConfig` is correct; fabricate a progress event and assert the ProgressBar advances in steps, asserting both the signal value and the component's `getValue()` (mirroring §5); fabricate new-cluster/SearchCompleted events and assert the partition tab receives k = optimal; assert the *Generate dendrogram* button is disabled before completion and enabled once `SearchCompleted` fires. (SC graph / Partition rendering already covered in `binclass-components`.)
 
 ---
 
 ## 7. Display E — Fast Classify / Split-GLA (`FastClassifyCommand`, `fclassify`)
 
 > **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Fast Classify")` title and a placeholder body
-> (`id="fclassify-body"`). The parameter form, progress bar, SC graph, partition area, translator and EventBus wiring described below are not yet built.
+> (`id="fclassify-body"`). The parameter form (now using an `Upload` instead of a bare `TextField`, mirroring §3/§4), progress bar, SC graph,
+> partition area, on-demand Dendrogram tab, Report tab and EventBus wiring described below are not yet built.
 
 Split-GLA hybrid for a fast k search seeded from the first two vectors.
 
@@ -943,19 +962,37 @@ Split-GLA hybrid for a fast k search seeded from the first two vectors.
 ```
 RouteFastClassifyView extends VerticalLayout   (@Route("fclassify"))
 ├─ FormLayout paramsForm            id="fclassify-params"
-│   ├─ TextField        filebase     id="filebase"
+│   ├─ (filebase + uploader)         id="filebase"          (.hdr/.dat into memory, mirrors §3/§4 upload)
 │   ├─ Checkbox         useAbsMatch  id="use-abs-match"
 │   ├─ IntegerField     kStopWhen    id="kstop-when"
 │   ├─ Checkbox         jeffreysPrior id="jeffreys-prior"
 │   ├─ NumberField      epsilon      id="epsilon"
 │   └─ Button           run          id="run-fclassify"
-├─ ProgressIndicator progress         id="fclassify-progress"
-├─ Graph graphSC                        id="sc-graph"
-└─ Partition partitionView            id="partition-view"
+├─ TabSheet             fclassTabs     id="fclassify-tabs"    (Search | SC Graph | Partition | Dendrogram | Report | Summary)
+│   ├─ "Search"  → Card searchCard          id="fclassify-search-panel"
+│   │   ├─ ProgressIndicator progress         id="fclassify-progress"
+│   │   └─ Div          statusText           id="fclassify-status"
+│   ├─ "SC Graph" → graphSC                        id="sc-graph"
+│   ├─ "Partition" → partitionView              id="partition-view"
+│   │   └─ download controls (§18.5)             id="fclassify-downloads"  (partition + centroids via DownloadAnchor)
+│   ├─ "Dendrogram" → Scroller dendrogramScroller  id="fclassify-dendrogram-scroller"
+│   │   ├─ Button generateTree        id="generate-tree-fclassify"     (enabled when search complete)
+│   │   └─ Tree dendrogram            id="dendrogram-fclassify"        (bound to treeModel signal)
+│   ├─ "Report"  → ReportComponent            id="report-component-fclassify"
+│   └─ "Summary" → summaryContent             echoes resolved GLAConfig + New search button
+```
+
+**Flow (MVVM):** mirrors §3.4/§4 — `#run-fclassify` click → view calls `viewModel.setForm(buildForm())` then
+`viewModel.run(runButton)`. The VM builds a `GLAConfig` for split-GLA from the form record (`useAbsMatch`, `kstopwhen`, `epsilon`), submits to the single-threaded executor, disables the button with `setDisableOnClick(true)`, and hides the form revealing the results tab sheet. Per-`k` `SearchProgress("fclassify", k, sc)` updates the SC curve; best-partition snapshots refresh the Partition tab live; completion sets the bound result signal so graph/partition rebuild automatically. On completion/cancellation the button is re-enabled and the future cancelled in `onDetach(...)`.
+- **Upload.** Data is supplied through a single Vaadin `Upload` (`id="filebase"`) that reads `.hdr`/`.dat` into memory via a `MemoryBuffer` (no temp files), mirroring §3.2.2/§4 — uploading a header/data pair parses the vectors and enables *Run* only after they load; *Run* stays disabled before upload.
+- **Dendrogram tab.** A *Generate dendrogram* button (`id="generate-tree-fclassify"`) sits above the Tree component; it is disabled until the search completes (bound to the result signal / not running). Clicking it posts `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` (or `makeTreePnn2` for Hellinger) to a background task; on completion the flattened `TreeModel` updates the bound signal and the Tree component (`id="dendrogram-fclassify"`) re-renders. Building is lazy — the partition shows immediately while the dendrogram is generated only when asked. jeffreysPrior comes from the search config.
+- **Report tab.** Embed one `ReportComponent` (`id="report-component-fclassify"`) bound to the displayed partition via the shared `ReportTab.bind(reportComponent, viewModel.partitionModel())`, mirroring §3.8/§17 — it recomputes centroids from the partition and regenerates on flag change.
+- **Downloads (§18.5).** Beside the Partition tab, expose two `DownloadAnchor` controls (partition → `.partition` via `PartitionWriter.toBytes(partition)`, centroids → `.centroids` via `CentroidWriter.toBytes(centroids)`); build content in memory, disable while running (bind to the same `running` signal), enable once a result exists.
+- **Summary tab.** Own Summary tab echoing the resolved config with a *New search* button that restores the form and hides the tabs — same contract as §3.4.
 
 ### 7.6 Testing
 - **Unit:** `GLAConfig` build for split-GLA from a form-value record; useAbsMatch / kstopwhen / epsilon mapping.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate a `SearchCompleted` event and assert the partition tab receives a model. (Graph / Partition rendering already covered in `binclass-components`.)
+- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate a `SearchCompleted` event and assert the partition tab receives a model; assert the *Generate dendrogram* button is disabled before completion and enabled once `SearchCompleted` fires. (Graph / Partition rendering already covered in `binclass-components`.)
 ```
 
 ---
@@ -1010,7 +1047,8 @@ RouteIdentifyView extends VerticalLayout   (@Route("identify"))
 ## 9. Display G — Mixture Classifier / EM (`MixtureCommand`)
 
 > **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Mixture Classifier")` title and a placeholder body
-> (`id="mixture-body"`). The parameter form, progress bar, centroid area, translator and EventBus wiring described below are not yet built.
+> (`id="mixture-body"`). The parameter form (now using an `Upload` instead of a bare `TextField`, mirroring §3/§4), progress bar,
+> centroid area, on-demand Dendrogram tab, Report tab and EventBus wiring described below are not yet built.
 
 Fit a Gaussian-mixture-like (Bernoulli) model via EM and return fitted centroids.
 
@@ -1030,18 +1068,41 @@ Fit a Gaussian-mixture-like (Bernoulli) model via EM and return fitted centroids
 ```
 RouteMixtureView extends VerticalLayout   (@Route("mixture"))
 ├─ FormLayout paramsForm            id="mixture-params"
-│   ├─ TextField        filebase     id="filebase"
+│   ├─ (filebase + uploader)         id="filebase"          (.hdr/.dat into memory, mirrors §3/§4 upload)
 │   ├─ NumberField      epsilon      id="epsilon"
 │   ├─ IntegerField     mixtureClasses id="mixture-classes"
 │   ├─ IntegerField     sampleMixture  id="sample-mixture"
 │   └─ Button           run          id="run-mixture"
-├─ ProgressIndicator progress         id="mixture-progress"
+├─ TabSheet             mixTabs        id="mixture-tabs"      (Search | Partition | Dendrogram | Report | Summary)
+│   ├─ "Search"  → Card searchCard          id="mixture-search-panel"
+│   │   ├─ ProgressIndicator progress         id="mixture-progress"
+│   │   └─ Div          statusText           id="mixture-status"
+│   ├─ "Partition" → partitionView              id="partition-view"
+│   │   └─ download controls (§18.5)             id="mixture-downloads"  (centroids via DownloadAnchor)
+│   ├─ "Dendrogram" → Scroller dendrogramScroller  id="mixture-dendrogram-scroller"
+│   │   ├─ Button generateTree        id="generate-tree-mixture"     (enabled when search complete)
+│   │   └─ Tree dendrogram            id="dendrogram-mixture"        (bound to treeModel signal)
+│   ├─ "Report"  → ReportComponent            id="report-component-mixture"
+│   └─ "Summary" → summaryContent             echoes resolved config + New search button
+├─ ProgressIndicator progress         id="mixture-progress"   (determinate, inside Search card)
 └─ Centroid centroidView              id="centroid-view"      (fitted centroids)
 ```
 
+**Flow (MVVM):** mirrors §3.4/§4 — `#run-mixture` click → view calls `viewModel.setForm(buildForm())` then
+`viewModel.run(runButton)`. The VM builds a config for the EM mixture classifier from the form record (`-k` +1 internally, `sampleMixture`, epsilon), submits to the single-threaded executor, disables the button with `setDisableOnClick(true)`, and hides the form revealing the results tab sheet. On completion/cancellation the button is re-enabled and the future cancelled in `onDetach(...)`.
+- **Upload.** Data is supplied through a single Vaadin `Upload` (`id="filebase"`) that reads `.hdr`/`.dat` into memory via a `MemoryBuffer` (no temp files), mirroring §3.2.2/§4 — uploading a header/data pair parses the vectors and enables *Run* only after they load; *Run* stays disabled before upload.
+- **Centroid view.** The fitted `InfiniteCentroids` are shown in the `Centroid` component (`id="centroid-view"`) once classification completes.
+- **Dendrogram tab.** A *Generate dendrogram* button (`id="generate-tree-mixture"`) sits above the Tree component; it is disabled until classification completes (bound to the result signal / not running). Clicking it posts `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` (or `makeTreePnn2` for Hellinger) to a background task; on completion the flattened `TreeModel` updates the bound signal and the Tree component (`id="dendrogram-mixture"`) re-renders. Building is lazy — the centroid view shows immediately while the dendrogram is generated only when asked. jeffreysPrior comes from the config.
+- **Report tab.** Embed one `ReportComponent` (`id="report-component-mixture"`) bound to the fitted centroids/partition, mirroring §3.8/§17 — it recomputes and regenerates on flag change.
+- **Downloads (§18.5).** Beside the Partition/Centroid area, expose a `DownloadAnchor` (see §18.5): fitted centroids → `.centroids` via `CentroidWriter.toBytes(centroids)`; if a partition is produced alongside the centroids, also expose partition → `.partition`. Build content in memory, disable while running (bind to the same `running` signal), enable once a result exists.
+- **Summary tab.** Own Summary tab echoing the resolved config (`-k`/mixtureClasses, sampleMixture, epsilon) with a *New search* button that restores the form and hides the tabs — same contract as §3.4.
+
+> **No SC Graph tab.** Unlike GLA/Local Search/Semi-Cumulative/Fast Classify, EM mixture fitting has no per-`k` SC curve,
+> so the `SC Graph` tab is intentionally omitted here (see §9 answer on SC applicability).
+
 ### 9.6 Testing
 - **Unit:** `-k`+1 mapping; sampleMixture default.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate fitted centroids and assert the centroid view receives them. (Centroid rendering already covered in `binclass-components`.)
+- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate fitted centroids and assert the centroid view receives them; assert the *Generate dendrogram* button is disabled before completion and enabled once a result exists. (Centroid rendering already covered in `binclass-components`.)
 
 ---
 
