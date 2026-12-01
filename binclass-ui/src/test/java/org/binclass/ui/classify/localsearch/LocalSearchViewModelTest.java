@@ -39,6 +39,7 @@ import org.binclass.ui.MultiFileMemoryBuffer;
  * described in {@code docs/WebUI.PRD.md} §1.6 — the UI-free half of the MVVM
  * pattern.
  */
+@SuppressWarnings("null")
 class LocalSearchViewModelTest {
 
     private final LocalSearchViewModel viewModel = new LocalSearchViewModel();

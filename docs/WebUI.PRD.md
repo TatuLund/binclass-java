@@ -993,7 +993,6 @@ RouteFastClassifyView extends VerticalLayout   (@Route("fclassify"))
 ### 7.6 Testing
 - **Unit:** `GLAConfig` build for split-GLA from a form-value record; useAbsMatch / kstopwhen / epsilon mapping.
 - **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate a `SearchCompleted` event and assert the partition tab receives a model; assert the *Generate dendrogram* button is disabled before completion and enabled once `SearchCompleted` fires. (Graph / Partition rendering already covered in `binclass-components`.)
-```
 
 ---
 

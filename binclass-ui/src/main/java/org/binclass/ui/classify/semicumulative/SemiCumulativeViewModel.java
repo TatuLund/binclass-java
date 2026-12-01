@@ -5,6 +5,7 @@
 package org.binclass.ui.classify.semicumulative;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -113,6 +114,7 @@ public final class SemiCumulativeViewModel
     @Nullable
     CompletableFuture<?> task;
 
+    @SuppressWarnings("null")
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().factory());
 
@@ -306,6 +308,7 @@ public final class SemiCumulativeViewModel
      * progress for every finite SC value, then best-partition and completed
      * events carrying the recomputed centroids.
      */
+    @SuppressWarnings("unused")
     public void run() {
         if (data.peek() == null) {
             return;
@@ -322,6 +325,7 @@ public final class SemiCumulativeViewModel
         VectorSet vectorSet = data.peek().vectorSet();
         SemiCumulativeParametersForm boundForm = Signal.untracked(
                 () -> parameters().get());
+        @SuppressWarnings("null")
         GLAConfig config = boundForm.toConfig(vectorSet.size());
         this.jeffreysPriorUsed = boundForm.jeffreysPrior();
 
@@ -419,7 +423,7 @@ public final class SemiCumulativeViewModel
         } else if (event instanceof SearchProgress(_, var k, var sc, _)) {
             appendPoint(k, sc);
             statusText.set("Evaluated k=" + k + " (SC = "
-                    + String.format(java.util.Locale.ROOT, "%.2f", sc) + ")");
+                    + String.format(Locale.ROOT, "%.2f", sc) + ")");
         }
     }
 

@@ -37,6 +37,7 @@ import org.binclass.ui.MultiFileMemoryBuffer;
  * join-GLA config build and event-driven model updates described in
  * {@code docs/WebUI.PRD.md} §6.2 — the UI-free half of the MVVM pattern.
  */
+@SuppressWarnings("null")
 class SemiCumulativeViewModelTest {
 
     private final SemiCumulativeViewModel viewModel = new SemiCumulativeViewModel();

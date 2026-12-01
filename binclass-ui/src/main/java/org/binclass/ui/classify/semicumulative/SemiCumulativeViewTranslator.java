@@ -170,6 +170,7 @@ public final class SemiCumulativeViewTranslator {
     /**
      * Wraps an algorithms {@link TreeNode} as a components {@code TreeNode}.
      */
+    @SuppressWarnings("null")
     private static org.binclass.components.tree.TreeNode convert(
             org.binclass.algorithms.core.TreeNode node) {
         return new org.binclass.components.tree.TreeNode() {
@@ -202,9 +203,9 @@ public final class SemiCumulativeViewTranslator {
     }
 
     /** Builds a single-leaf model for an empty or one-cluster partition. */
-    private static org.binclass.algorithms.core.TreeNode singleLeaf(
+    private static TreeNode singleLeaf(
             Partition partition) {
-        return new org.binclass.algorithms.core.TreeNode(
+        return new TreeNode(
                 partition.getNumberOfVectors(), "C1");
     }
 
@@ -310,12 +311,14 @@ public final class SemiCumulativeViewTranslator {
     }
 
     /** Returns the vector's strain label, or {@code null} when blank. */
+    @Nullable
     private static String strainOrNull(BinaryVector bv) {
         String strain = bv.getStrain();
         return (strain == null || strain.isBlank()) ? null : strain;
     }
 
     /** Returns the vector's class-name label, or {@code null} when blank. */
+    @Nullable
     private static String classNameOrNull(BinaryVector bv) {
         String className = bv.getClassName();
         return (className == null || className.isBlank()) ? null : className;
