@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.binclass.algorithms.centroid.CentroidInitializer;
+import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
@@ -26,6 +27,7 @@ import org.binclass.algorithms.gla.GLAEngine;
 import org.binclass.algorithms.gla.RangeSearch;
 import org.binclass.algorithms.gla.LocalSearch;
 import org.binclass.algorithms.gla.SearchType;
+import org.binclass.algorithms.dist.DistanceCalculator;
 import org.binclass.algorithms.util.MathUtils;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -101,7 +103,7 @@ class ClassifyCommandTest {
     }
 
     @Test
-    void testExecuteWithHeuristic1() throws Exception {
+    void testExecuteWithDistanceType1() throws Exception {
         // Setup - heuristic 1 = standard Shannon codelength
         TestUtils.setupOptions(args, TestUtils.createOptions("-r", "1"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
@@ -136,7 +138,7 @@ class ClassifyCommandTest {
     }
 
     @Test
-    void testExecuteWithHeuristic2() throws Exception {
+    void testExecuteWithDistanceType2() throws Exception {
         // Setup - heuristic 2 = stochastic relaxation
         TestUtils.setupOptions(args, TestUtils.createOptions("-r", "2"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
@@ -171,7 +173,7 @@ class ClassifyCommandTest {
     }
 
     @Test
-    void testExecuteWithHeuristic3() throws Exception {
+    void testExecuteWithDistanceType3() throws Exception {
         // Setup - heuristic 3 = simulated annealing
         TestUtils.setupOptions(args, TestUtils.createOptions("-r", "3"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
@@ -206,7 +208,7 @@ class ClassifyCommandTest {
     }
 
     @Test
-    void testExecuteWithHeuristic4() throws Exception {
+    void testExecuteWithDistanceType4() throws Exception {
         // Setup - heuristic 4 = hybrid L1
         TestUtils.setupOptions(args, TestUtils.createOptions("-r", "4"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
@@ -241,7 +243,7 @@ class ClassifyCommandTest {
     }
 
     @Test
-    void testExecuteWithHeuristic5() throws Exception {
+    void testExecuteWithDistanceType5() throws Exception {
         // Setup - heuristic 5 = hybrid L2
         TestUtils.setupOptions(args, TestUtils.createOptions("-r", "5"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
@@ -276,7 +278,7 @@ class ClassifyCommandTest {
     }
 
     @Test
-    void testExecuteWithHeuristic6() throws Exception {
+    void testExecuteWithDistanceType6() throws Exception {
         // Setup - heuristic 6 = MAE
         TestUtils.setupOptions(args, TestUtils.createOptions("-r", "6"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
@@ -317,13 +319,25 @@ class ClassifyCommandTest {
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
                 VECTOR_LENGTH);
         try (var mockedLoader = mockStatic(DataLoader.class);
-                var mockedGlaEngine = mockStatic(GLAEngine.class)) {
+                var mockedGlaEngine = mockStatic(GLAEngine.class);
+                var mockedDist = mockStatic(DistanceCalculator.class)) {
             mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
                     .thenReturn(mockVectorSet);
 
-            Partition resultPartition = new Partition(1);
             when(GLAEngine.gla(any(), any(), any(), any(), any()))
-                    .thenReturn(resultPartition);
+                    .thenAnswer(inv -> {
+                        Partition p = inv.getArgument(1);
+                        populatePartition(p, mockVectorSet);
+                        return p;
+                    });
+            when(GLAEngine.partitionToSet(any())).thenReturn(mockVectorSet);
+
+            // NAUTO search runs local search when k > 3; scorePartition()
+            // calls stochasticComplexityUniform() which throws on empty
+            // clusters. Stub it so the best-partition selection stays finite.
+            mockedDist.when(() -> DistanceCalculator.stochasticComplexity(
+                    any(), anyInt(), anyInt(), anyBoolean()))
+                    .thenReturn(42.0);
 
             ArgumentCaptor<GLAConfig> configCaptor = ArgumentCaptor
                     .forClass(GLAConfig.class);
@@ -449,9 +463,12 @@ class ClassifyCommandTest {
             mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
                     .thenReturn(mockVectorSet);
 
-            Partition resultPartition = new Partition(1);
-            when(GLAEngine.gla(any(), any(), any(), any(), any()))
-                    .thenReturn(resultPartition);
+            when(GLAEngine.maeGla(any(), any(), any(), any(), any()))
+                    .thenAnswer(inv -> {
+                        Partition p = inv.getArgument(1);
+                        populatePartition(p, mockVectorSet);
+                        return p;
+                    });
 
             ArgumentCaptor<GLAConfig> configCaptor = ArgumentCaptor
                     .forClass(GLAConfig.class);
@@ -459,8 +476,9 @@ class ClassifyCommandTest {
             int result = command.execute(args);
             assertEquals(0, result);
 
-            // Verify GLA was called and capture the config parameter
-            mockedGlaEngine.verify(() -> GLAEngine.gla(any(), any(), any(),
+            // Verify MAE GLA was called (distance type 2) and capture the
+            // config parameter
+            mockedGlaEngine.verify(() -> GLAEngine.maeGla(any(), any(), any(),
                     any(), configCaptor.capture()), atLeastOnce());
 
             // Verify default values are preserved with distance type 2
@@ -542,15 +560,25 @@ class ClassifyCommandTest {
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
                 VECTOR_LENGTH);
         try (var mockedLoader = mockStatic(DataLoader.class);
-                var mockedGlaEngine = mockStatic(GLAEngine.class)) {
+                var mockedGlaEngine = mockStatic(GLAEngine.class);
+                var mockedDist = mockStatic(DistanceCalculator.class)) {
             mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
                     .thenReturn(mockVectorSet);
 
-            Partition resultPartition = new Partition(1);
-            when(GLAEngine.gla(any(), any(), any(), any(), any()))
-                    .thenReturn(resultPartition);
-            when(GLAEngine.hybridGlaL1(any(), any(), any(), any(), any()))
-                    .thenReturn(resultPartition);
+            when(GLAEngine.maeGla(any(), any(), any(), any(), any()))
+                    .thenAnswer(inv -> {
+                        Partition p = inv.getArgument(1);
+                        populatePartition(p, mockVectorSet);
+                        return p;
+                    });
+            when(GLAEngine.partitionToSet(any())).thenReturn(mockVectorSet);
+
+            // NAUTO search runs local search when k > 3; scorePartition()
+            // calls stochasticComplexityUniform() which throws on empty
+            // clusters. Stub it so the best-partition selection stays finite.
+            mockedDist.when(() -> DistanceCalculator.stochasticComplexity(
+                    any(), anyInt(), anyInt(), anyBoolean()))
+                    .thenReturn(42.0);
 
             ArgumentCaptor<GLAConfig> configCaptor = ArgumentCaptor
                     .forClass(GLAConfig.class);
@@ -558,10 +586,10 @@ class ClassifyCommandTest {
             int result = command.execute(args);
             assertEquals(0, result);
 
-            // Verify hybridGlaL1 was called (heuristic 4) and capture the
+            // Verify MAE GLA was called (distance type 2) and capture the
             // config parameter
-            mockedGlaEngine.verify(() -> GLAEngine.hybridGlaL1(any(), any(),
-                    any(), any(), configCaptor.capture()), atLeastOnce());
+            mockedGlaEngine.verify(() -> GLAEngine.maeGla(any(), any(), any(),
+                    any(), configCaptor.capture()), atLeastOnce());
 
             // Verify all options are correctly set in GLAConfig
             GLAConfig capturedConfig = configCaptor.getValue();
@@ -946,6 +974,27 @@ class ClassifyCommandTest {
             ch.qos.logback.core.Appender<ch.qos.logback.classic.spi.ILoggingEvent> rawDetach = (ch.qos.logback.core.Appender) appender;
             logger.detachAppender(rawDetach);
             logger.setLevel(previousLevel);
+        }
+    }
+
+    /**
+     * Distributes every vector of {@code vectors} across the real clusters of
+     * {@code partition} (round-robin), leaving no cluster empty so that the
+     * stochastic-complexity scoring used by local search does not throw. The
+     * spare index-0 slot kept by range/automatic search is skipped.
+     *
+     * @param partition
+     *            the partition to populate in place
+     * @param vectors
+     *            the vectors to distribute
+     */
+    private static void populatePartition(Partition partition,
+            VectorSet vectors) {
+        int realK = Math.max(1, partition.size() - 1);
+        int idx = 0;
+        for (BinaryVector bv : vectors) {
+            partition.addElement((idx % realK) + 1, bv);
+            idx++;
         }
     }
 

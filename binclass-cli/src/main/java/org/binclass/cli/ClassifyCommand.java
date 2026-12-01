@@ -65,6 +65,37 @@ public class ClassifyCommand implements BaseCommand {
     }
 
     /**
+     * Map the heuristic code from {@code -r} to the distance-type identifier
+     * that selects the GLA variant. Mirrors the pre-fix switch in
+     * {@code RangeSearch}/{@code AutomaticSearch}, where each heuristic value
+     * selected a specific GLA engine method:
+     * <ul>
+     * <li>1 -&gt; standard GLA (DT_CL = 4)</li>
+     * <li>2 -&gt; stochastic relaxation (DT_SR = 7)</li>
+     * <li>3 -&gt; simulated annealing (DT_SA = 8)</li>
+     * <li>4 -&gt; hybrid L1 (DT_L1_CL = 5)</li>
+     * <li>5 -&gt; hybrid L2 (DT_L2_CL = 6)</li>
+     * <li>6 -&gt; MAE / Manhattan (DT_L1 = 2)</li>
+     * </ul>
+     * Local-search modes 7 and 8 keep a base heuristic of 1, which maps to the
+     * standard GLA variant.
+     *
+     * @param heuristic
+     *            the heuristic code parsed from {@code -r}
+     * @return the corresponding distance-type identifier
+     */
+    private static int heuristicToDistanceType(int heuristic) {
+        return switch (heuristic) {
+        case 2 -> 7; // DT_SR: stochastic relaxation
+        case 3 -> 8; // DT_SA: simulated annealing
+        case 4 -> 5; // DT_L1_CL: hybrid L1
+        case 5 -> 6; // DT_L2_CL: hybrid L2
+        case 6 -> 2; // DT_L1: MAE / Manhattan
+        default -> 4; // DT_CL: standard GLA (covers heuristic 1, 7, 8)
+        };
+    }
+
+    /**
      * Detect decreasing_epsilon mode ({@code -E} without a numeric value).
      * Mirrors C {@code parse_classify()} where a bare {@code -E} sets the flag
      * and keeps the default epsilon threshold.
@@ -191,10 +222,18 @@ public class ClassifyCommand implements BaseCommand {
         boolean bestCodeLength = opts.containsKey("-C");
         boolean roundedCentroids = opts.containsKey("-R");
 
-        // Default matches C's global `eDist distance_type = DT_L1_CL` (vars.c):
-        // when -f is omitted the search uses codelength-based L1 hybrid GLA.
-        int distanceType = parseOptionInt(opts, "-f",
-                "Invalid distance type: " + opts.get("-f"), 5);
+        // Distance type selects the GLA variant (see RangeSearch /
+        // AutomaticSearch). When -f is omitted it defaults to the heuristic
+        // code from -r, so that a single flag drives both the local-search
+        // operator and the underlying GLA variant. Only when -f is present do
+        // we use its explicit value (defaulting to C's DT_L1_CL = 5).
+        int distanceType;
+        if (opts.containsKey("-f")) {
+            distanceType = parseOptionInt(opts, "-f",
+                    "Invalid distance type: " + opts.get("-f"), 5);
+        } else {
+            distanceType = heuristicToDistanceType(heuristic);
+        }
 
         int maxIter = parseOptionInt(opts, "-n",
                 "Invalid max_iter: " + opts.get("-n"));
