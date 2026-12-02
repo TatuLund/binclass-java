@@ -1197,13 +1197,16 @@ If visual fidelity matters, reuse `Centroid` per row.
 
 ## 12. Display J — Compare Partitions (`CompareCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Compare Partitions")` title and a placeholder body
-> (`id="compare-body"`). The parameter form, distance text, contingency table and translator described below are not yet built.
+> **Status:** built. `RouteCompareView` is a `VerticalLayout` (`@Route("compare")`) with an upload-driven params form,
+> a distance-text Div, and the extracted `ComparisonMatrix` component. Compute is synchronous (fast), so the model needs no
+> EventBus wiring — the view binds directly to a result signal.
 
-Build a contingency matrix between two partitions and compute the nearness distance.
+Build a contingency matrix between two partitions and compute the nearness distance. Unlike the classifier displays this
+view takes **three** files at once — two partitions plus one shared header — rather than a single filebase, and it does not
+run a background search.
 
 ### 12.1 Algorithm entry point
-- `PartitionComparator.comparePartitions(p1, p2, printMode, exactMatches)` → `ComparisonResult(matrix, distance, printMode)` with `.render()`. Reads `<filebase>.partition1` / `.partition2`.
+- `PartitionComparator.comparePartitions(p1, p2, printMode, exactMatches)` → `ComparisonResult(matrix, distance, printMode)` with `.renderMatrix()` / `.render()`. The matrix is indexed `matrix[p2 - 1][p1 - 1]` (P2 class × P1 class) and holds integer counts; `rows()` equals the larger cluster count of the two partitions (clamped at one), `columns()` likewise. In non-exact mode each vector is reassigned to the nearest centroid by Shannon codelength before matching (`match_partition()`); in exact mode (`-M`) each vector keeps its literal cluster index.
 
 ### 12.2 Parameters → control
 
@@ -1212,27 +1215,100 @@ Build a contingency matrix between two partitions and compute the nearness dista
 | `-M` exactMatchesOnly | bool | `Checkbox` | false |
 | `-V` printMode | enum 1–3 | `Select` (1 nearness, 2 totalfreq, 3 partition) | 1 |
 
+### 12.3 Upload & file matching
+- **One `Upload`, three files.** A single Vaadin `Upload` (`id="compare-uploader"`) with `setMaxFiles(3)` and accepted extensions `.partition1`, `.partition2`, `.header`, `.hdr`. It uses the existing `MultiFileMemoryBuffer` (keeps each uploaded file by name in memory, no temp files) so all three are available together. After every file finishes the view re-validates; *Run* enables only when exactly **three** buffers are present — one ending in `partition1`, one ending in `partition2`, and one header (`.hdr`/`.header`).
+- **One shared header for both partitions.** The CLI derives `<filebase>.partition1` / `.partition2` from a single `<filebase>.header`; the UI mirrors this by parsing the uploaded header **once** with `FormatParser.parseHeader(headerText)` and building *both* partitions from their own lines at those offsets via `PartitionReader.readPartition(content, vecOffs, idOffs, nameLen, length)`. No filebase string is needed — each partition's text comes straight from its buffered upload.
+- **Files must match.** Before *Run* enables, the view requires:
+  - exactly one `.partition1`, one `.partition2`, and one header uploaded (a dedicated `UploadValidation` reason is shown next to Run otherwise);
+  - both partitions parse cleanly with at least one class (`Class N` header) and at least one vector;
+  - both partitions report the same vector length — each parsed partition's `VectorSet.getVectorLength()` must equal the other (they share a header, so this only fails if one file is internally inconsistent). A mismatch disables *Run* with a reason such as *"partition1 has length 47 but partition2 has length 50"*.
+- **Parse-error feedback.** Because both partitions must parse against the *same* header, a partition that fails to parse at those
+  offsets (or reports a different vector length) surfaces an error **notification** (Vaadin `Notification.show(...)`) so the user
+  gets immediate visual feedback that they selected the wrong files — distinct from merely disabling Run. The notification names
+  which partition failed and why (e.g. *"partition2 does not parse with the shared header"*).
+- **`validateCompare()`.** Add a three-file validation to `MultiFileMemoryBuffer` (it already owns the private `isHeader`/name helpers) returning an `UploadValidation(true, "")` only when one `partition1`, one `partition2`, and one header are buffered; reuse it for both the *Run* gate and the field-level reason. This keeps DRY with the existing two-file `validate()` used by the classifier displays.
+
 ### 12.4 UI skeleton
 
 ```
 RouteCompareView extends VerticalLayout   (@Route("compare"))
 ├─ FormLayout paramsForm            id="compare-params"
-│   ├─ TextField        filebase     id="filebase"          (…partition1 / …partition2)
-│   ├─ Checkbox         exactMatches id="exact-matches"
-│   ├─ Select           printMode    id="print-mode"        1/2/3
-│   └─ Button           run          id="run-compare"
-├─ Div          distanceText         id="compare-distance"  (JSoup-sanitized)
-└─ Table matrixTable                  id="compare-matrix"    (contingency table, HTML <table>)
+│   ├─ Upload           uploader       id="compare-uploader"     (3 files: …partition1, …partition2, header)
+│   ├─ Checkbox         exactMatches   id="exact-matches"        (-M; literal class index vs nearest-centroid)
+│   └─ Select           printMode      id="print-mode"           1/2/3
+├─ Div          distanceText         id="compare-distance"       (nearness distance + rendered matrix, JSoup-sanitized)
+└─ ComparisonMatrix matrixComponent  id="compare-matrix"         (contingency table, extracted component — see §12.5)
 ```
 
-**Why `Table` not `Grid`:** a contingency matrix is dense and square-ish with both row and column headers; an HTML
-`<table>` keeps cells aligned and reads as a real matrix. `Table` renders plain HTML so it inherits nothing from the theme —
-style it in `styles.css` (see §18.7). Build rows via `matrixTable.getBody().addRow()` with header/data cells, or reuse the
-structured `ComparisonResult(matrix, …)` rather than stringifying it.
+**Why `ComparisonMatrix` not a plain `Table`:** the contingency grid is dense and rectangular (`k2` rows × `k1` cols) with
+row and column headers on both axes; an HTML `<table>` keeps cells aligned and reads as a real matrix. The component is
+extracted into its own class (see §12.5) so it can be unit-tested in `binclass-components` and reused, rather than being
+wired inline with `getBody().addRow()`. It renders plain HTML so it inherits nothing from the theme — style it in its own
+CSS file imported via `@StyleSheet`.
 
-### 12.6 Testing
-- **Unit:** printMode validation; matrix indexing (`matrix[p2-1][p1-1]`); distance value vs CLI output.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate a `ComparisonResult` and assert distance text and the contingency table (`matrixTable`) populates with the right rows/columns. (HTML `<table>` via `Table`, styled in CSS — not a custom component, not `Grid`.)
+### 12.5 ComparisonMatrix component (`org.binclass.ui.tools.comparison.ComparisonMatrix`)
+- **Location & shape.** Lives in the `binclass-ui` module (not `binclass-components`) — the matrix is used only by this view, so
+  it stays close to `RouteCompareView` in a dedicated comparison package `org.binclass.ui.tools.comparison`. It extends `Table`,
+  sets id `"compare-matrix"` and the CSS hook `comparison-matrix`, and exposes:
+  ```java
+  public ComparisonMatrix();
+  // Renders the contingency grid, clearing any previous content.
+  public void render(ComparisonResult result,
+          @Nullable Partition partition1, @Nullable Partition partition2);
+  ```
+- **Axis ordering (diagonal concentration).** Rows are P2 classes (`result.rows()`) and columns are P1 classes
+  (`result.columns()`). Before rendering the grid is reordered so the largest counts cluster near the main diagonal: each row
+  and column is permuted by a deterministic greedy pass that aligns a class's strongest cross-class partner with it, so dense
+  cells sit close to the identity line instead of scattering. The ordering is deterministic so tests can assert exact cell
+  positions.
+- **Compact numeric headers + tooltips.** Each axis header shows only the class number (P1 classes `1..k1` across the top; P2
+  classes down the left label column). The dominant vector name of each class — class-name → strain → one-based index fallback,
+  reused from `AffinityMatrix.dominantName` — is carried as a tooltip (`title` attribute) on both the header cells and the row
+  label cells, so headers stay compact while hovering reveals the class name. The corner cell stays empty.
+- **Heat-map colouring.** Like the affinity matrix, every non-zero data cell gets an inline `background-color` interpolated
+  across the same green/orange/red anchors (`#a0f0a0` → `#f0f0a0` → `#f0a0a0`) scaled to the observed **count** range (integer
+  cells) rather than distance. Zero-count cells are left empty — no background colour and no text — so sparse cells read as blank
+  space. The min/max used for scaling are scanned over non-zero off-diagonal cells only, so a zero cell never skews the scale;
+  when the range collapses every value maps to the midpoint colour.
+- **Diagonal.** Where row index equals column index (`p1 == p2`) the cell is marked `matrix-diagonal` and shown as a dashed outline
+  (self-pair) so the identity line reads across the rectangular grid. Off-diagonal cells carry `matrix-cell`; labels carry
+  `matrix-label`; headers carry `matrix-header-cell`/`matrix-corner` — the same hooks reused in a new `comparisonmatrix.css`
+  imported via `@StyleSheet("/comparisonmatrix.css")` on the component.
+- **No stringifying.** The component reads the structured `ComparisonResult(matrix, …)` directly (`result.matrix()`,
+  `result.rows()`, `result.columns()`) rather than parsing `render()` — the distance text below is where the rendered string
+  lives.
+
+### 12.6 ViewModel + flow (synchronous, no EventBus)
+- **`CompareViewModel`.** A lightweight MVVM holder in `binclass-ui/.../tools/compare/` with no `EventBusListener` and no
+  background executor — `PartitionComparator.comparePartitions` is fast enough to run on the UI thread. It exposes:
+  - `Signal<Boolean> canRun()` — true when three files are uploaded, both partitions parse with ≥1 class/vector, lengths match,
+    and `printMode ∈ {1,2,3}`; false otherwise (with a reason for the tooltip);
+  - `ValueSignal<ComparisonResult> result` — set synchronously by `run()` after calling `PartitionComparator.comparePartitions`
+    on the two parsed partitions with the form's `printMode` and `exactMatches`;
+  - `void run()` — reads the buffered files, builds both partitions from the shared header offsets, computes the result, and
+    updates the `result` signal so the view re-renders.
+- **Flow.** `#run-compare` click → view calls `viewModel.run()`. The view binds `distanceText` text and the matrix component's
+  `render(...)` to the `result` signal via `Signal.effect`, so both update together when a result arrives. On *New search* the
+  buffers are cleared and the form restored.
+- **Distance text (`#compare-distance`).** Shows the nearness distance formatted to four decimals plus the full rendered matrix
+  string (`ComparisonResult.render()`) below it, JSoup-sanitized in content mode (Agents.md) since it carries class/strain text.
+
+### 12.7 Testing
+- **Unit — `CompareViewModelTest` (`binclass-ui`).** Form → result mapping: `printMode` and `exactMatches` propagate into the
+  produced `ComparisonResult`; `canRun()` transitions from disabled (0/2 files, length mismatch) to enabled (3 valid files);
+  matrix indexing (`matrix[p2-1][p1-1]`) and distance value match CLI output on a small partition pair.
+- **Unit — `ComparisonMatrixTest` (`binclass-ui`).** `render(...)` builds the correct number of rows/columns, reorders axes so
+  the largest counts cluster near the diagonal, leaves zero cells empty with no background colour, marks the diagonal, and carries
+  each class's dominant name as a tooltip. (HTML `<table>` via `Table`, styled in its own CSS — a custom component, not stock
+  `Grid`.)
+- **BrowserlessTests — `RouteCompareViewBrowserlessTest` (`binclass-ui`).** Drive the upload of three files and assert *Run*
+  enables only when one `partition1`, one `partition2`, and one header are present; a partition that fails to parse with the
+  shared header shows an error notification; fabricate a `ComparisonResult` (or call
+  `PartitionComparator.comparePartitions` on small partitions) and assert `#compare-distance` shows the distance + rendered
+  matrix and `#compare-matrix` populates with the right rows/columns. Assert *New search* clears the form.
+- **Playwright IT — `CompareViewIT` (`binclass-ui`).** Every control renders (exact-matches checkbox, print-mode select); a real
+  run shows the distance text and the contingency matrix; uploading two files or mismatched lengths disables *Run* with the
+  expected reason. (Matrix rendering covered by `ComparisonMatrixTest`; Playwright IT confirms end-to-end wiring.)
 
 ---
 
@@ -1245,7 +1321,7 @@ Render SC (and Shannon entropy) as a function of k from a `.centroids` file. Nat
 component; this display is the consumer that feeds it.
 
 ### 13.1 Algorithm entry point
-- `InfoFunctions.calculateFunctions(records, vectors, distanceType, classWeights)` → String table. Reads centroids via `CentroidReader.loadAll(ctrfile)`.
+- `InfoFunctions.calculateFunctions(records, vectors, distanceType, classWeights)` → String table. Reads centroids via `CentroidReader.loadAll(ctrfile)` and vectors from a data file. The CLI derives all three inputs from a single `<filebase>` (`<filebase>.centroids`, `<filebase>.header`/`.hdr`, `<filebase>.data`/`.dat`).
 
 ### 13.2 Parameters → control
 
@@ -1254,22 +1330,33 @@ component; this display is the consumer that feeds it.
 | `-w` classWeights | bool | `Checkbox` | false |
 | `-f` distanceType | enum | `Select` (default 5) | 5 |
 
+### 13.3 Upload & file matching
+- **One `Upload`, three files.** A single Vaadin `Upload` (`id="function-uploader"`) with `setMaxFiles(3)` and accepted extensions `.centroids`, `.header`, `.hdr`, `.data`, `.dat`. It uses the existing `MultiFileMemoryBuffer` so all three are available together in memory. After every file finishes the view re-validates; *Run* enables only when exactly **three** buffers are present — one centroid log (`.centroids`), one header (`.header`/`.hdr`), and one data file (`.data`/`.dat`).
+- **One shared header.** Mirrors §12/§3: the uploaded header is parsed once with `FormatParser.parseHeader(headerText)`; its offsets (`vecoffs`, `length`, …) drive parsing of the buffered data lines into a `VectorSet` (reuse `DataLoader.parseDataLine`). The centroid log is parsed independently by `CentroidReader.loadAll` — for in-memory use parse the buffered `.centroids` text directly (an overload taking the content string, or write to a temp file) so no filebase path is needed.
+- **Files must match.** Before *Run* enables, the view requires exactly one of each file type; both the data file and the centroid log must be internally consistent with the shared header — the data vectors parse at the header offsets and every centroid record declares a positive cluster count `k` and vector length `d` equal to the header's declared length. A mismatch disables *Run* (and shows an error notification, mirroring §12) so the user gets feedback that they selected the wrong files.
+
 ### 13.4 UI skeleton
 
 ```
 RouteFunctionView extends VerticalLayout   (@Route("function"))
 ├─ FormLayout paramsForm            id="function-params"
-│   ├─ TextField        filebase     id="filebase"          (…centroids expected)
-│   ├─ Checkbox         classWeights id="class-weights"
-│   ├─ Select           distanceType id="distance-type"
-│   └─ Button           run          id="run-function"
+│   ├─ Upload           uploader       id="function-uploader"     (3 files: …centroids, …header, …data)
+│   ├─ Checkbox         classWeights   id="class-weights"
+│   └─ Select           distanceType   id="distance-type"          default 5
 ├─ Graph graphSC                        id="sc-graph"        (SC vs k)
 └─ Div          tableText              id="function-table"    (JSoup-sanitized raw output)
 ```
 
+**Why `Upload` not `TextField`:** the view needs three related files (centroid log, header, data) rather than a single
+filebase string; an `Upload` keeps them together in memory via `MultiFileMemoryBuffer` and validates the set before *Run*
+enables. The params form is otherwise unchanged from the skeleton.
+
 ### 13.6 Testing
-- **Unit:** `calculateFunctions` produces expected rows for a small centroid set.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate function output and assert the graph accumulates points and table text updates. (Graph rendering already covered in `binclass-components`.)
+- **Unit:** `calculateFunctions` produces expected rows for a small centroid set (drive it directly with parsed records + vectors).
+- **BrowserlessTests — `RouteFunctionViewBrowserlessTest` (`binclass-ui`).** Drive the upload of three files and assert *Run*
+enables only when one `.centroids`, one header, and one data file are present; a file that fails to parse with the shared
+header disables *Run* (and shows an error notification); fabricate function output and assert the graph accumulates points and
+table text updates. (Graph rendering already covered in `binclass-components`.)
 
 ---
 
@@ -1291,23 +1378,37 @@ Produce synthetic binary vectors (RAND / MARKOV / BERN) from the reference data.
 | `-u` uniqueVectors | bool | `Checkbox` | false |
 | `-G` dataGenType | enum 1–3 | `RadioButtonGroup` (RAND/MARKOV/BERN) | 1 |
 
+### 14.3 Upload & file matching
+- **One `Upload`, reference input(s).** A single Vaadin `Upload` (`id="generate-uploader"`) with `setMaxFiles(2)` and accepted extensions `.header`, `.hdr`, `.data`, `.dat`. It uses the existing `MultiFileMemoryBuffer` so the header and data are available together in memory. Unlike §13 this view takes **two** files (a header/data pair) rather than three — the reference set that the generator samples from.
+- **One shared header.** Mirrors §3/§4: the uploaded header is parsed once with `FormatParser.parseHeader(headerText)` and its offsets (`vecoffs`, `length`, …) drive parsing of the buffered data lines into a `VectorSet` (reuse `DataLoader.parseDataLine`). The reference set feeds RAND/MARKOV directly; BERN wraps it in a single-cluster `Partition` internally, exactly as the CLI does.
+- **Files must match.** Before *Run* enables, the view requires exactly one header and one data file uploaded; both parse cleanly at the shared offsets. A mismatch disables *Run* (and shows an error notification, mirroring §12/§13) so the user gets feedback that they selected the wrong files.
+- **Generated data for downloading.** On *Run* the view builds a `VectorSet` from the chosen generator and converts it to an `int[][]` (`BinaryVector.getEl()` per row), then renders the full file text in memory with `VectorWriter.writeWithHeader(vectorData)` — no temp files. A download control (see §18.5) streams that string as a `.dat`/`.data` file; disable it while generating, enable once data exists.
+
 ### 14.4 UI skeleton
 
 ```
 RouteGenerateView extends VerticalLayout   (@Route("generate"))
 ├─ FormLayout paramsForm            id="generate-params"
-│   ├─ TextField        filebase     id="filebase"
+│   ├─ Upload           uploader       id="generate-uploader"     (2 files: header + data)
 │   ├─ IntegerField     vecsToGen    id="vecs-to-gen"
 │   ├─ Checkbox         uniqueVectors id="unique-vectors"
 │   ├─ RadioButtonGroup dataGenType  id="data-gen-type"      1/2/3
 │   └─ Button           run          id="run-generate"
 ├─ Div          summaryText          id="generate-summary"   (JSoup-sanitized)
+├─ DownloadAnchor downloadData       id="generate-download"   (.dat via VectorWriter.writeWithHeader)
 └─ Grid vectorsGrid                   id="generate-preview"   (first N vectors as cells)
 ```
 
+**Why `Upload` not `TextField`:** the generator needs a header/data reference pair in memory rather than a single filebase
+string; an `Upload` keeps them together via `MultiFileMemoryBuffer` and validates the set before *Run* enables. The params
+form is otherwise unchanged from the skeleton.
+
 ### 14.6 Testing
-- **Unit:** each generator type produces `n` vectors of correct length; unique flag respected.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate generated vectors and assert the preview grid populates with expected rows/columns. (Stock Vaadin `Grid`, not a custom component.)
+- **Unit:** each generator type produces `n` vectors of correct length; unique flag respected; `writeWithHeader` output carries the vector count and length metadata.
+- **BrowserlessTests — `RouteGenerateViewBrowserlessTest` (`binclass-ui`).** Drive the upload of a header/data pair and assert *Run*
+enables only when both are present; a file that fails to parse with the shared header disables *Run* (and shows an error
+notification); set `vecsToGen`/generator type and assert the preview grid populates with expected rows/columns and the download
+control becomes enabled. (Stock Vaadin `Grid`, not a custom component.)
 
 ---
 
@@ -1329,12 +1430,18 @@ existing `Tree` web component and `TreeModel`.
 | `-H` useHellinger | enum 1/2/4 | `Select` | 0 (class-nearness) |
 | `-J` jeffreysPrior | bool | `Checkbox` | false |
 
+### 15.3 Upload & file matching
+- **One `Upload`, two files.** A single Vaadin `Upload` (`id="tree-uploader"`) with `setMaxFiles(2)` and accepted extensions `.partition`, `.header`, `.hdr`. It uses the existing `MultiFileMemoryBuffer` so both buffers are available together in memory. After every file finishes the view re-validates; *Run* enables only when exactly **two** buffers are present — one partition (`.partition`) and one header (`.header`/`.hdr`).
+- **One shared header.** Mirrors §12/§4: the uploaded header is parsed once with `FormatParser.parseHeader(headerText)` and its offsets (`vecoffs`, `idOffs`, `nameLen`, `length`) drive parsing of the buffered partition lines via `PartitionReader.readPartition(content, vecOffs, idOffs, nameLen, length)`. No filebase string is needed — the partition's text comes straight from its buffered upload.
+- **Files must match.** Before *Run* enables, the view requires exactly one `.partition` and one header uploaded; the partition parses cleanly at the shared offsets (≥1 class header and ≥1 vector). A mismatch disables *Run* (and shows an error notification, mirroring §12/§13) so the user gets feedback that they selected the wrong files.
+- **Centroids recomputed in-memory.** On *Run*, centroids are sized to `partition.size()` × `vectorLength` (taken from a parsed element via `getElements(i).getVectorLength()`) and recomputed with `GLAEngine.recomputeCentroids(partition, centroids, false, n)` so the PNN distance operates on real data; then `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` (or `makeTreePnn2(...)` for Hellinger) builds the dendrogram. The partition already carries its vectors, so no separate data file is needed — unlike §14 which takes a header/data pair.
+
 ### 15.4 UI skeleton
 
 ```
 RouteTreeView extends VerticalLayout   (@Route("tree"))
 ├─ FormLayout paramsForm            id="tree-params"
-│   ├─ TextField        filebase     id="filebase"
+│   ├─ Upload           uploader       id="tree-uploader"        (2 files: partition + header)
 │   ├─ Select           useHellinger id="use-hellinger"      0/1/2/4
 │   ├─ Checkbox         jeffreysPrior id="jeffreys-prior"
 │   └─ Button           run          id="run-tree"
@@ -1342,9 +1449,16 @@ RouteTreeView extends VerticalLayout   (@Route("tree"))
 └─ Tree dendrogram                    id="dendrogram"        (Tree component)
 ```
 
+**Why `Upload` not `TextField`:** the view needs a partition file and its shared header in memory rather than a single
+filebase string; an `Upload` keeps them together via `MultiFileMemoryBuffer`, parses the partition at the header offsets, and
+validates both before *Run* enables. The params form is otherwise unchanged from the skeleton.
+
 ### 15.6 Testing
 - **Unit:** translation flattens `TreeNode` into indexed `TreeModel`; leaf names = most-common strain; joint sizes summed.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct (useHellinger enum, jeffreysPrior); fabricate a tree model and assert the dendrogram view updates when fabricated events arrive. (Tree web component SVG rendering already covered in `binclass-components`.)
+- **BrowserlessTests — `RouteTreeViewBrowserlessTest` (`binclass-ui`).** Drive the upload of a partition + header pair and assert *Run*
+enables only when both are present; a file that fails to parse with the shared header disables *Run* (and shows an error
+notification); fabricate a tree model and assert the dendrogram view updates when fabricated events arrive. (Tree web component
+SVG rendering already covered in `binclass-components`.)
 
 ---
 
@@ -1356,7 +1470,7 @@ RouteTreeView extends VerticalLayout   (@Route("tree"))
 Trim/partition via interval intersection strategies (relative/minimal/maximal/stability). Reuses `Partition`.
 
 ### 16.1 Algorithm entry point
-- Dispatch in `CutCommand.runAnalysis(...)`: `performAnalyseIntStab` → `CutEngine.simpleIntersection`; `minimalCut` → `CutEngine.minimalIntersection`; standard cut fallback. All operate on generated partitions from the same `VectorSet`.
+- Dispatch on the two uploaded partitions: `CutEngine.simpleIntersection(p1, p2)` (relative/stability), `minimalIntersection(p1, p2)` (minimal cut), `maximalIntersection(p1, p2)` (maximal cut), or `minimalInterval(...)` (standard). Unlike the CLI path — which *generates* two partitions internally from a `VectorSet` before intersecting — this view intersects the **two user-provided** partitions directly. The result is a new intersection partition.
 
 ### 16.2 Parameters → control
 
@@ -1369,12 +1483,18 @@ Trim/partition via interval intersection strategies (relative/minimal/maximal/st
 | `-a` analyseInt | bool | `Checkbox` (+ kstart) | — |
 | `-D`/`-d` delta | double | `NumberField` | 0 |
 
+### 16.3 Upload & file matching
+- **One `Upload`, three files.** A single Vaadin `Upload` (`id="cut-uploader"`) with `setMaxFiles(3)` and accepted extensions `.partition1`, `.partition2`, `.header`, `.hdr`. It uses the existing `MultiFileMemoryBuffer` so all three buffers are available together in memory — mirroring §12. After every file finishes the view re-validates; *Run* enables only when exactly **three** buffers are present — one ending in `partition1`, one ending in `partition2`, and one header (`.hdr`/`.header`).
+- **One shared header for both partitions.** Mirrors §12: the uploaded header is parsed once with `FormatParser.parseHeader(headerText)` and *both* partitions are built from their own lines at those offsets via `PartitionReader.readPartition(content, vecOffs, idOffs, nameLen, length)`. No filebase string is needed — each partition's text comes straight from its buffered upload.
+- **Files must match.** Before *Run* enables, the view requires exactly one `.partition1`, one `.partition2`, and one header uploaded; both parse cleanly at the shared offsets (≥1 class header and ≥1 vector per partition). A mismatch disables *Run* (and shows an error notification, mirroring §12/§13) so the user gets feedback that they selected the wrong files.
+- **Intersection result for downloading.** On *Run*, the view dispatches to `CutEngine.simpleIntersection` / `minimalIntersection` / `maximalIntersection` / `minimalInterval(...)` based on the flags, producing a new intersection partition. That partition is serialized in memory with `PartitionWriter.toBytes(result)` and streamed as a `.partition` file via a download control (see §18.5); disable it while running, enable once the result exists.
+
 ### 16.4 UI skeleton
 
 ```
 RouteCutView extends VerticalLayout   (@Route("cut"))
 ├─ FormLayout paramsForm            id="cut-params"
-│   ├─ TextField        filebase     id="filebase"
+│   ├─ Upload           uploader       id="cut-uploader"        (3 files: …partition1, …partition2, header)
 │   ├─ Checkbox         relativeInt  id="relative-int"
 │   ├─ Checkbox         minimalInt   id="minimal-int"
 │   ├─ Checkbox         maximalInt   id="maximal-int"
@@ -1385,12 +1505,18 @@ RouteCutView extends VerticalLayout   (@Route("cut"))
 │   ├─ NumberField      delta        id="delta"
 │   └─ Button           run          id="run-cut"
 ├─ Div          summaryText          id="cut-summary"       (JSoup-sanitized)
+├─ DownloadAnchor downloadResult    id="cut-download"         (.partition via PartitionWriter.toBytes)
 └─ Partition partitionView            id="partition-view"    (resulting partition)
 ```
 
+**Why `Upload` not `TextField`:** the cut operation intersects **two** user partitions plus one shared header rather than a single filebase string; an `Upload` keeps them together via `MultiFileMemoryBuffer`, parses both at the header offsets, and validates all three before *Run* enables — exactly like §12. The params form is otherwise unchanged from the skeleton.
+
 ### 16.6 Testing
-- **Unit:** each strategy branch returns a valid partition; intersection reduces cluster count as expected.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate a result and assert the partition tab receives the resulting partition. (Partition rendering already covered in `binclass-components`.)
+- **Unit:** each strategy branch returns a valid partition; intersection reduces cluster count as expected (drive `CutEngine.*` directly on two small partitions).
+- **BrowserlessTests — `RouteCutViewBrowserlessTest` (`binclass-ui`).** Drive the upload of three files and assert *Run*
+enables only when one `partition1`, one `partition2`, and one header are present; a partition that fails to parse with the
+shared header disables *Run* (and shows an error notification); fabricate an intersection result and assert the partition tab
+receives it and the download control becomes enabled. (Partition rendering already covered in `binclass-components`.)
 
 ---
 
