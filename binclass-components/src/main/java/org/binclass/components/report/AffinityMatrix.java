@@ -169,7 +169,7 @@ public class AffinityMatrix extends Table {
      * @return the dominant name, or {@code String.valueOf(fallbackIndex)}
      */
     @SuppressWarnings("null")
-    private static String dominantName(@Nullable VectorSet cluster,
+    public static String dominantName(@Nullable VectorSet cluster,
             int fallbackIndex) {
         if (cluster != null) {
             String className = dominantLabel(cluster,
@@ -236,8 +236,10 @@ public class AffinityMatrix extends Table {
     @SuppressWarnings("null")
     protected static String colorFor(double value, double min, double max) {
         double t = (max == min) ? 0.5 : (value - min) / (max - min);
-        t = Math.max(0.0, Math.min(1.0, t));
-        int r, g, b;
+        t = Math.clamp(t, 0.0, 1.0);
+        int r;
+        int g;
+        int b;
         if (t <= 0.5) {
             double f = t / 0.5;
             r = clamp((int) Math
@@ -260,7 +262,7 @@ public class AffinityMatrix extends Table {
 
     /** Clamps a channel value to the valid {@code 0..255} range. */
     private static int clamp(int v) {
-        return Math.max(0, Math.min(255, v));
+        return Math.clamp(v, 0, 255);
     }
 
     /**

@@ -1,0 +1,60 @@
+/* Copyright (c) 2024 BinClass Contributors - SPDX-License-Identifier: Apache-2.0 */
+
+/* Styling for the contingency comparison matrix (see PRD §12.5).
+ * Applied to every {@link ComparisonMatrix} instance via @StyleSheet so the
+ * view stays free of inline cell styles beyond the per-cell heat-map colour. */
+
+.comparison-matrix {
+    border-collapse: collapse;
+    white-space: nowrap;
+}
+
+/* Every logical cell shares borders, compact padding and no text wrapping so
+ * wide matrices stay dense and aligned instead of sprawling across lines. */
+.comparison-matrix .matrix-header-cell,
+.comparison-matrix .matrix-corner,
+.comparison-matrix .matrix-label,
+.comparison-matrix .matrix-cell,
+.comparison-matrix .matrix-diagonal {
+    border: 1px solid var(--vaadin-border-color, currentColor);
+    padding: 0 8px;
+    white-space: nowrap;
+}
+
+/* Vertical rule separating the row-label column from the value columns. */
+.comparison-matrix .matrix-corner,
+.comparison-matrix .matrix-label {
+    border-right: 1px solid var(--vaadin-border-color, currentColor);
+}
+
+/* Diagonal reads as an identity line across the rectangular grid via a dashed
+ * outline; off-diagonal cells keep a solid border. */
+.comparison-matrix .matrix-diagonal {
+    border-style: dashed;
+    text-align: right;
+    color: var(--vaadin-body-disabled-color, currentColor);
+}
+
+.comparison-matrix th.matrix-header-cell {
+    font-weight: 600;
+    color: var(--aura-accent-text-color);
+}
+
+/* Sticky first column keeps the corner cell and row labels visible while
+   scrolling wide matrices horizontally. */
+.comparison-matrix .matrix-corner,
+.comparison-matrix .matrix-label {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+}
+
+.comparison-matrix .matrix-label {
+    color: var(--aura-accent-text-color);
+    font-weight: 600;
+}
+
+/* Empty (zero-count) cells stay visually blank so sparse grids read as space. */
+.comparison-matrix .matrix-cell:not(:empty) {
+    text-align: right;
+}

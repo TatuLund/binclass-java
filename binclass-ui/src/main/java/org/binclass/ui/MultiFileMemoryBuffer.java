@@ -73,13 +73,15 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
      *            the raw bytes that were uploaded
      */
     public void receiveBytes(String fileName, byte[] data) {
-        ByteArrayOutputStream out = buffers.computeIfAbsent(
-                fileName, key -> new ByteArrayOutputStream());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {
             out.write(data);
         } catch (IOException e) {
             log.warn("Failed to buffer uploaded file {}", fileName, e);
         }
+        // Replace any previous upload under this name so a targeted re-upload
+        // of one file does not accumulate onto the old content.
+        buffers.put(fileName, out);
         if (onReady != null) {
             onReady.run();
         }
@@ -158,6 +160,54 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
     }
 
     /**
+     * Validates that exactly three files were uploaded for a partition compare:
+     * one {@code ...partition1}, one {@code ...partition2} and one header. An
+     * empty buffer or any other combination is reported as invalid with a short
+     * reason the view can display next to the Run button.
+     *
+     * @return the validation result describing the current upload set
+     */
+    public UploadValidation validateCompare() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>(
+                buffers.keySet());
+        if (names.isEmpty()) {
+            return new UploadValidation(false,
+                    "Upload two partitions and one header file.");
+        }
+        long p1 = names.stream().filter(MultiFileMemoryBuffer::isPartition1)
+                .count();
+        long p2 = names.stream().filter(MultiFileMemoryBuffer::isPartition2)
+                .count();
+        long headers = names.stream().filter(MultiFileMemoryBuffer::isHeader)
+                .count();
+        if (names.size() != 3 || p1 != 1 || p2 != 1 || headers != 1) {
+            return new UploadValidation(false, "Upload one partition1, one "
+                    + "partition2 and one header file.");
+        }
+        return new UploadValidation(true, "");
+    }
+
+    /**
+     * Returns the content of the first buffered file whose name ends with the
+     * given suffix, or an empty string when none matches. Used to pull a
+     * partition's text straight from its buffered upload without a filebase.
+     *
+     * @param suffix
+     *            the case-insensitive filename suffix to match (e.g.
+     *            {@code "partition1"})
+     * @return the buffered content, never {@code null}
+     */
+    public String getContent(String suffix) {
+        for (Map.Entry<String, ByteArrayOutputStream> entry : buffers
+                .entrySet()) {
+            if (entry.getKey().toLowerCase().endsWith(suffix.toLowerCase())) {
+                return toText(entry.getValue());
+            }
+        }
+        return "";
+    }
+
+    /**
      * Clears every buffered file so a fresh upload starts from an empty buffer.
      */
     public void clear() {
@@ -176,5 +226,15 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
     private static boolean isData(String name) {
         String lower = name.toLowerCase();
         return lower.endsWith(".dat") || lower.endsWith(".data");
+    }
+
+    private static boolean isPartition1(String name) {
+        String lower = name.toLowerCase();
+        return lower.endsWith("partition1") || lower.endsWith(".p1");
+    }
+
+    private static boolean isPartition2(String name) {
+        String lower = name.toLowerCase();
+        return lower.endsWith("partition2") || lower.endsWith(".p2");
     }
 }
