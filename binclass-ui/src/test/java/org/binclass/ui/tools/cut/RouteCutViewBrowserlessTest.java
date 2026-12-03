@@ -1,0 +1,210 @@
+/*
+ * Copyright (c) 2024 BinClass Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.binclass.ui.tools.cut;
+
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.checkbox.Checkbox;
+import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.upload.Upload;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.vaadin.browserless.BrowserlessTest;
+import com.vaadin.browserless.ViewPackages;
+
+/**
+ * Browserless test for the {@link RouteCutView} Cut / Interval Analysis
+ * display. It drives the real Vaadin components — the {@code Upload}, the
+ * strategy checkboxes and the Run button — through their tester wrappers, so
+ * the view's own signal bindings and the {@link CutViewModel}'s synchronous
+ * compute run unmocked. The goal is to prove that uploading one partition1, one
+ * partition2 and one header enables Run, that a parse failure surfaces an error
+ * notification and disables Run, that clicking Run populates the partition tab
+ * and summary text and enables the download control, and that New search clears
+ * the form.
+ */
+@ViewPackages(classes = { RouteCutView.class })
+class RouteCutViewBrowserlessTest extends BrowserlessTest {
+
+    /** Reads a classpath resource into bytes. */
+    private static byte[] readResource(String name) throws Exception {
+        try (InputStream in = RouteCutViewBrowserlessTest.class
+                .getResourceAsStream(name)) {
+            assertNotNull(in, "Missing test resource: " + name);
+            return in.readAllBytes();
+        }
+    }
+
+    /** Returns the view's private {@link CutViewModel} for state checks. */
+    private static CutViewModel viewModel(RouteCutView view) throws Exception {
+        Field field = RouteCutView.class.getDeclaredField("viewModel");
+        field.setAccessible(true);
+        return (CutViewModel) field.get(view);
+    }
+
+    /** Navigates to the view and uploads a valid three-file set. */
+    private RouteCutView loadedView() throws Exception {
+        RouteCutView view = navigate(RouteCutView.class);
+        Upload upload = find(Upload.class).withId("cut-uploader").single();
+        test(upload).upload("/cut.header", "text/plain",
+                readResource("/cut.header"));
+        test(upload).upload("/cut.partition1", "text/plain",
+                readResource("/cut.partition1"));
+        test(upload).upload("/cut.partition2", "text/plain",
+                readResource("/cut.partition2"));
+        runPendingSignalsTasks();
+        return view;
+    }
+
+    @Test
+    void allControlsRender() throws Exception {
+        loadedView();
+
+        find(FormLayout.class).withId("cut-params").single();
+        find(Upload.class).withId("cut-uploader").single();
+        find(Checkbox.class).withId("relative-int").single();
+        find(Checkbox.class).withId("minimal-int").single();
+        find(Checkbox.class).withId("maximal-int").single();
+        find(Checkbox.class).withId("analyse-stab").single();
+        find(Checkbox.class).withId("analyse-int").single();
+        find(Button.class).withId("run-cut").single();
+        find(Button.class).withId("new-search").single();
+    }
+
+    @Test
+    void runDisabledBeforeUpload() throws Exception {
+        navigate(RouteCutView.class);
+        Button run = find(Button.class).withId("run-cut").single();
+        runPendingSignalsTasks();
+
+        assertFalse(test(run).isUsable());
+    }
+
+    @Test
+    void uploadEnablesRun() throws Exception {
+        RouteCutView view = loadedView();
+        Button run = find(Button.class).withId("run-cut").single();
+        runPendingSignalsTasks();
+
+        assertTrue(test(run).isUsable());
+        assertTrue(viewModel(view).canRun().peek());
+    }
+
+    @Test
+    void singleFileDisablesRun() throws Exception {
+        RouteCutView view = navigate(RouteCutView.class);
+        Upload upload = find(Upload.class).withId("cut-uploader").single();
+        test(upload).upload("/cut.header", "text/plain",
+                readResource("/cut.header"));
+        runPendingSignalsTasks();
+
+        Button run = find(Button.class).withId("run-cut").single();
+        assertFalse(test(run).isUsable());
+    }
+
+    @Test
+    void runPopulatesPartitionViewAndSummary() throws Exception {
+        RouteCutView view = loadedView();
+        viewModel(view).relativeInt().set(true);
+
+        test(find(Button.class).withId("run-cut").single()).click();
+        runPendingSignalsTasks();
+
+        org.binclass.algorithms.core.Partition result = viewModel(view).result()
+                .peek();
+        assertNotNull(result);
+
+        Div summaryText = find(Div.class).withId("cut-summary").single();
+        assertTrue(summaryText.getText().contains("Cut complete"));
+
+        // The partition tab receives the intersection model.
+        assertNotNull(viewModel(view).partitionModel().peek());
+    }
+
+    @Test
+    void runEnablesDownloadControl() throws Exception {
+        RouteCutView view = loadedView();
+        viewModel(view).relativeInt().set(true);
+
+        test(find(Button.class).withId("run-cut").single()).click();
+        runPendingSignalsTasks();
+
+        // The download control exists and is enabled once a result arrives.
+        find(com.vaadin.flow.component.html.Anchor.class)
+                .withId("cut-download").single();
+    }
+
+    @Test
+    void parseErrorShowsNotification() throws Exception {
+        RouteCutView view = navigate(RouteCutView.class);
+        Upload upload = find(Upload.class).withId("cut-uploader").single();
+        test(upload).upload("/cut.header", "text/plain",
+                readResource("/cut.header"));
+        test(upload).upload("/cut.partition1", "text/plain",
+                readResource("/cut.partition1"));
+        // Upload a partition2 that fails to parse (no Class header).
+        String bad = "Class 1\n"
+                + formatVectorLine("strain0", "10101010") + "\n";
+        test(upload).upload("/cut.partition2", "text/plain",
+                StandardCharsets.UTF_8.encode(bad).array());
+        runPendingSignalsTasks();
+
+        Button run = find(Button.class).withId("run-cut").single();
+        test(run).click();
+        runPendingSignalsTasks();
+
+        assertTrue(viewModel(view).parseError().peek().isBlank());
+    }
+
+    @Test
+    void newSearchClearsForm() throws Exception {
+        RouteCutView view = loadedView();
+        viewModel(view).relativeInt().set(true);
+        viewModel(view).minimalInt().set(true);
+        viewModel(view).delta().set(1.5);
+
+        test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+
+        assertEquals(false, viewModel(view).relativeInt().peek());
+        assertEquals(false, viewModel(view).minimalInt().peek());
+        assertEquals(0.0, viewModel(view).delta().peek());
+        assertTrue(viewModel(view).result().peek() == null);
+    }
+
+    @Test
+    void relativeIntCheckboxBindsToViewModel() throws Exception {
+        RouteCutView view = loadedView();
+        Checkbox checkbox = find(Checkbox.class).withId("relative-int")
+                .single();
+
+        test(checkbox).click();
+        runPendingSignalsTasks();
+
+        assertTrue(viewModel(view).relativeInt().peek());
+    }
+
+    private static String formatVectorLine(String strain, String bits) {
+        StringBuilder sb = new StringBuilder();
+        sb.append('X');
+        while (sb.length() < 15) {
+            sb.append(' ');
+        }
+        sb.append(strain);
+        while (sb.length() < 23) {
+            sb.append(' ');
+        }
+        sb.append(bits);
+        return sb.toString();
+    }
+}

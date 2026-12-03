@@ -20,6 +20,7 @@ import org.binclass.ui.MultiFileMemoryBuffer;
  * print-mode / exact-match propagation and the {@code canRun()} gate described
  * in {@code docs/WebUI.PRD.md} §12.6 — the UI-free half of the MVVM pattern.
  */
+@SuppressWarnings("null")
 class CompareViewModelTest {
 
     private final CompareViewModel viewModel = new CompareViewModel();

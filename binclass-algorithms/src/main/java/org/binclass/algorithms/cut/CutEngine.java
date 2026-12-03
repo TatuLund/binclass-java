@@ -11,6 +11,7 @@ import java.util.Objects;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Partition cutting and trimming utilities.
@@ -33,6 +34,7 @@ import org.binclass.algorithms.core.VectorSet;
  * {@code Partition} struct and trim empty clusters from the result.
  * </p>
  */
+@NullMarked
 public final class CutEngine {
 
     private static final String P1_MUST_NOT_BE_NULL = "Partition p1 must not be null";
@@ -327,6 +329,7 @@ public final class CutEngine {
         Objects.requireNonNull(p2, P1_MUST_NOT_BE_NULL);
 
         Partition c1 = minimalInterval(p1, p2);
+        @SuppressWarnings("java:S2234")
         Partition c2 = minimalInterval(p2, p1);
 
         return mergeToCounterpart(c1, c2);
@@ -353,6 +356,7 @@ public final class CutEngine {
         Objects.requireNonNull(p2, P1_MUST_NOT_BE_NULL);
 
         Partition c1 = maximalInterval(p1, p2);
+        @SuppressWarnings("java:S2234")
         Partition c2 = maximalInterval(p2, p1);
 
         return mergeToCounterpart(c1, c2);
