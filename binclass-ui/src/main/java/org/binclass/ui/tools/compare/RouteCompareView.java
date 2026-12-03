@@ -48,7 +48,7 @@ import org.binclass.ui.tools.comparison.ComparisonMatrix;
 @Menu(title = "Compare", order = 10, icon = "vaadin:table")
 public class RouteCompareView extends VerticalLayout {
 
-    private final CompareViewModel viewModel = new CompareViewModel();
+    private final transient CompareViewModel viewModel = new CompareViewModel();
 
     private final FormLayout paramsForm = new FormLayout();
     private final Upload uploader = new Upload(createUploadHandler());
@@ -112,6 +112,8 @@ public class RouteCompareView extends VerticalLayout {
 
         paramsForm.add(uploader, exactMatchesField, printModeSelect,
                 runButton, newSearchButton);
+        // The uploader spans the full form width so all files sit on one row.
+        paramsForm.setColspan(uploader, 2);
     }
 
     private void bindSignals() {

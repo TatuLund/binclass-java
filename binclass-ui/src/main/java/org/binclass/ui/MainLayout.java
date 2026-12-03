@@ -115,8 +115,10 @@ public class MainLayout extends AppLayout implements AfterNavigationObserver {
             name = name.substring("vaadin:".length()).trim();
         }
         try {
-            return VaadinIcon.valueOf(name.toUpperCase(Locale.ROOT)).create();
-        } catch (IllegalArgumentException expected) {
+            return VaadinIcon
+                    .valueOf(name.replace('-', '_').toUpperCase(Locale.ROOT))
+                    .create();
+        } catch (IllegalArgumentException _) {
             return null;
         }
     }

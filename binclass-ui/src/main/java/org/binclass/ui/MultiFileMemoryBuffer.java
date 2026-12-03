@@ -41,7 +41,7 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
             .getLogger(MultiFileMemoryBuffer.class);
 
     private final Map<String, ByteArrayOutputStream> buffers = new LinkedHashMap<>();
-    private Runnable onReady;
+    private transient Runnable onReady;
 
     /**
      * Registers a callback invoked after each file finishes uploading so the
@@ -188,6 +188,33 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
     }
 
     /**
+     * Validates that exactly two files were uploaded for a tree display: one
+     * {@code .partition} file and one header file. An empty buffer or any other
+     * combination is reported as invalid with a short reason the view can
+     * display next to the Run button.
+     *
+     * @return the validation result describing the current upload set
+     */
+    public UploadValidation validatePartition() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>(
+                buffers.keySet());
+        if (names.isEmpty()) {
+            return new UploadValidation(false,
+                    "Upload your .partition and .header files.");
+        }
+        long partitions = names.stream()
+                .filter(MultiFileMemoryBuffer::isPartition)
+                .count();
+        long headers = names.stream().filter(MultiFileMemoryBuffer::isHeader)
+                .count();
+        if (names.size() != 2 || partitions != 1 || headers != 1) {
+            return new UploadValidation(false, "Upload exactly one .partition "
+                    + "file and one .header file.");
+        }
+        return new UploadValidation(true, "");
+    }
+
+    /**
      * Returns the content of the first buffered file whose name ends with the
      * given suffix, or an empty string when none matches. Used to pull a
      * partition's text straight from its buffered upload without a filebase.
@@ -236,5 +263,11 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
     private static boolean isPartition2(String name) {
         String lower = name.toLowerCase();
         return lower.endsWith("partition2") || lower.endsWith(".p2");
+    }
+
+    private static boolean isPartition(String name) {
+        String lower = name.toLowerCase();
+        return lower.endsWith(".partition") && !lower.endsWith("partition1")
+                && !lower.endsWith("partition2");
     }
 }
