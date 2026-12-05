@@ -52,6 +52,7 @@ import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.CentroidType;
+import org.binclass.ui.help.HelpSupport;
 import org.binclass.ui.classify.DistanceType;
 import org.binclass.ui.classify.EmptyCellFix;
 import org.binclass.ui.classify.ReportTab;
@@ -136,7 +137,8 @@ public class RouteGlaView extends VerticalLayout
         buildParamsForm();
         buildTabs();
 
-        add(paramsForm, glaTabs);
+        add(HelpSupport.headerRow("gla", "GLA Search"), paramsForm,
+                glaTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);

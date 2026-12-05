@@ -56,6 +56,7 @@ import org.binclass.ui.classify.DistanceType;
 import org.binclass.ui.classify.EmptyCellFix;
 import org.binclass.ui.classify.Heuristic;
 import org.binclass.ui.classify.ReportTab;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Local Search display — focused on heuristic local search (cycler {@code -r7},
@@ -130,7 +131,8 @@ public class RouteLocalSearchView extends VerticalLayout
         buildParamsForm();
         buildTabs();
 
-        add(paramsForm, localTabs);
+        add(HelpSupport.headerRow("local-search", "Local Search"),
+                paramsForm, localTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);

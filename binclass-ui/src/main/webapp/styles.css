@@ -17,3 +17,9 @@ binclass-tree {
     box-shadow: var(--aura-shadow-s);
     border-radius: var(--vaadin-radius-m);
 }
+
+/* Shared per-view header row (HelpSupport.headerRow): the title never wraps,
+   so the help icon always stays on the same line at the far right. */
+.binclass-view-header h1 {
+    white-space: nowrap;
+}

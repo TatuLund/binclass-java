@@ -1748,6 +1748,103 @@ The skeletons are sufficient for routing and testing anchors, but one rendered m
 - **Tree / Dendrogram** — scrollable canvas showing a small dendrogram on a surface.
 These can be screenshots of the running Vaadin view once §3 and §15 are implemented, or clean wireframes now. Add more (Graph-heavy views) only if layout decisions prove ambiguous during implementation.
 
+### 18.8 Per-view help dialog
+
+**Purpose.** Every route view gets a help icon button in its top-right corner. Clicking it opens a modal
+`Dialog` that shows concise documentation about the algorithms and functions used by that specific view,
+rendered with the Vaadin **Markdown** component. This gives users in-context theory and usage help without
+leaving the app (which matters in the Electron shell where no external browser/docs are available).
+
+#### Component & dependency
+- Rendering: `com.vaadin.flow.component.markdown.Markdown` (`com.vaadin:vaadin-markdown-flow`, npm
+  `@vaadin/markdown`). It is already managed by `vaadin-bom` and covered by `vaadin` / `vaadin-core`, so **no
+  extra dependency** is needed — verify it appears in the frontend bundle after first use (`mvn` will pull the
+  npm package via Vaadin's frontend build).
+- Markdown sanitization is built into the component, so snippet content does not need extra JSoup processing
+  (though snippets are authored content, not user input, so this only matters if snippets ever embed HTML).
+
+#### Shared implementation — one factory, all views (DRY, implemented)
+Per the DRY rule, the header row + button + dialog + resource loading live in a single small helper,
+`org.binclass.ui.help.HelpSupport` (final class, `@NullMarked`, all methods static per Agents.md).
+Every view's constructor does exactly this one call:
+
+```java
+// replaces the view's old add(new H1(...)) as its first child:
+add(HelpSupport.headerRow("gla", "GLA Search"));
+// → full-width HorizontalLayout: H1 title left, help button far right.
+```
+
+`HelpSupport.headerRow(String route, String title)` builds the `HorizontalLayout` (title on the left,
+`helpButton(route)` as its second — i.e. *end* — child) and places it with `HorizontalLayout`'s Java
+placement API: `setJustifyContentMode(JustifyContentMode.BETWEEN)` pushes the button into the end slot with
+no manual spacer. The row also carries the CSS class `binclass-view-header` (constant
+`HelpSupport.HEADER_CLASS_NAME`) and `main/webapp/styles.css` contains a scoped
+`.binclass-view-header h1 { white-space: nowrap; }` rule so view titles never wrap onto the icon.
+`HelpSupport.helpButton(String route)`:
+- Builds a borderless icon `Button` with `VaadinIcon.QUESTION_CIRCLE`, theme variant `tertiary`, stable id
+  `help-button`, tooltip/`aria-label` "Help — documentation for this view". When the route's snippet
+  resource is missing, the button is rendered **disabled** with tooltip "No documentation yet" so the UI
+  never silently loses the affordance.
+- On click it creates a fresh `Dialog` (never reused across open/close), configured as:
+  - header title "Help", containing a `Markdown` component constructed from the snippet's text;
+  - modality `ModalityMode.STRICT` (dims the background and traps focus), fixed width `min(800px, 92vw)`
+    (via `setWidth(...)`);
+  - **vertical scrolling** for long snippets: the Markdown component is wrapped in a `VerticalLayout`
+    container (`id="help-dialog-content"`) with `max-height: 70vh; overflow: auto` so content taller than
+    the dialog scrolls inside it;
+  - `setCloseOnEsc(true)` and `setCloseOnOutsideClick(true)` (clicking outside auto-closes — both are the
+    Dialog defaults but are set explicitly here for readability);
+  - the default header close "X" **and** an explicit **Close** button (`id="help-dialog-close"`) in the
+    dialog footer that calls `dialog.close()`.
+- Loads the snippet from the classpath (§ below) when the button is built; the dialog itself is created
+  lazily on click. Note the footer slot is not part of the Flow component tree — tests must walk the
+  raw `Element` tree to find `#help-dialog-close` (see Testing).
+
+#### Snippet content & storage
+- Location: `binclass-ui/src/main/resources/help/` with **one `.md` file per route view**, named after the
+  route: `gla.md`, `local-search.md`, `cumulative.md`, `sclassify.md`, `fclassify.md`, `identify.md`,
+  `mixture.md`, `bootstrap.md`, `centroids.md`, `compare.md`, `function.md`, `generate.md`, `tree.md`,
+  `cut.md`. Loaded via `HelpSupport.class.getResourceAsStream("/help/" + route + ".md")` (UTF-8).
+- Sourcing: each snippet is distilled from `docs/Binclass - Software Package For Classifying Binary
+  Vectors.md` (the concise mathematical theory + pseudocode) and the matching chapter here (§3 … §16).
+  Structure of every snippet: `# <Display title>` → 2–4 sentences on what the display does → the relevant
+  theory (SC classification / GLA search, EM mixture + simulated annealing, bootstrap resampling, centroid
+  distance classification, UPGMA dendrogram, cut/interval intersection — whichever applies) → a short list of
+  the view's main parameters mapped to their CLI flags → a pointer to the original paper section.
+- Style: Markdown headings, lists, `inline code` and math-style notation only — no embedded HTML, no images
+  (keeps snippets portable and reviewable). Concise (roughly one page); snippets longer than the dialog is
+  fine because of the scrolling wrapper.
+
+#### Placement in each view (implemented)
+Every route view adds `HelpSupport.headerRow(route, title)` as its first child instead of a bare
+`new H1(title)` — a full-width `HorizontalLayout` with the title on the left and the borderless
+`VaadinIcon.QUESTION_CIRCLE` button placed in the end slot via
+`setJustifyContentMode(JustifyContentMode.BETWEEN)`. The row carries the `binclass-view-header` CSS
+class; `styles.css` uses it to keep the title on one line (`white-space: nowrap`). This keeps the "top
+right corner" placement identical across all 14 views with no per-view CSS. All 14 views were migrated in one
+pass (the five tab-based classifier views gained the header row they previously lacked entirely).
+
+#### Scope (implemented)
+All 14 algorithm/tool route views have the button; the Demo (`""`) view and `InfoView` do not. All 14
+snippets are authored under `binclass-ui/src/main/resources/help/`.
+
+#### Fallback (implemented)
+If a route has no snippet resource, `helpButton(...)` returns a **disabled** button with tooltip "No
+documentation yet". Rejected alternative: hiding the button entirely — a disabled button keeps the affordance
+visible so the missing snippet is an obvious, fixable gap rather than an invisible one.
+
+#### Testing (implemented)
+- **JUnit 6 — `HelpSupportTest`:** parameterized over all 14 routes, asserting a non-empty
+  `help/<route>.md` resource exists and starts with a `# ` heading; plus unknown routes resolve to `null`
+  (the disabled-button path).
+- **Browserless — `HelpDialogBrowserlessTest` (uses `RouteBootstrapView` as the representative view,
+  DRY):** the header row renders the title and an *enabled* `#help-button`; clicking it opens the modal
+  dialog titled "Help"; the footer `#help-dialog-close` closes it. Lookups walk the raw `Element` tree,
+  because the dialog footer slot is invisible to `Component.getChildren()`.
+- **Playwright (deferred):** click-outside auto-close and the scrolling behaviour of long snippets are
+  client-side interactions better covered by a future e2e pass; the server-side defaults
+  (`setCloseOnOutsideClick(true)`) make them low-risk.
+
 ### 18.8 Testing matrix (per Agents.md)
 
 Algorithms are **non-deterministic**, so the test strategy targets *UI functions* rather than full end-to-end integration:

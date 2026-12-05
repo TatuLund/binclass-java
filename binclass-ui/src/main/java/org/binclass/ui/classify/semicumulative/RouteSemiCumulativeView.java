@@ -50,6 +50,7 @@ import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.ReportTab;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Semi-Cumulative (join-GLA) display — grows from a 2-cluster seed using join
@@ -123,7 +124,8 @@ public class RouteSemiCumulativeView extends VerticalLayout
         buildParamsForm();
         buildTabs();
 
-        add(paramsForm, semiTabs);
+        add(HelpSupport.headerRow("sclassify",
+                "Semi-Cumulative Classification"), paramsForm, semiTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);

@@ -16,7 +16,6 @@ import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.Scroller;
@@ -51,6 +50,7 @@ import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.ReportTab;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Fast Classify (Split-GLA) display — a fast k search seeded from the first two
@@ -119,7 +119,7 @@ public class RouteFastClassifyView extends VerticalLayout
         setPadding(true);
         setSizeFull();
 
-        add(new H1("Fast Classify"));
+        add(HelpSupport.headerRow("fclassify", "Fast Classify"));
         buildParamsForm();
         buildTabs();
 

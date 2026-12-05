@@ -5,10 +5,10 @@
 package org.binclass.ui.tools.bootstrap;
 
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
-import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.Route;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Bootstrap Analysis display — runs many GLA trials from resampled data and
@@ -19,7 +19,7 @@ import com.vaadin.flow.router.Route;
 public class RouteBootstrapView extends VerticalLayout {
 
     public RouteBootstrapView() {
-        add(new H1("Bootstrap Analysis"));
+        add(HelpSupport.headerRow("bootstrap", "Bootstrap Analysis"));
         Span body = new Span("Bootstrap Analysis display goes here.");
         body.setId("bootstrap-body");
         add(body);

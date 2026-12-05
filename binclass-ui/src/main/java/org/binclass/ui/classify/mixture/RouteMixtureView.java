@@ -47,6 +47,7 @@ import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.ReportTab;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Mixture Classifier / EM display — fits a Gaussian-mixture-like (Bernoulli)
@@ -115,7 +116,8 @@ public class RouteMixtureView extends VerticalLayout
         buildParamsForm();
         buildTabs();
 
-        add(paramsForm, mixTabs);
+        add(HelpSupport.headerRow("mixture", "Mixture Classifier"),
+                paramsForm, mixTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);

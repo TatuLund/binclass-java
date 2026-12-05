@@ -8,7 +8,6 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -28,6 +27,7 @@ import org.binclass.algorithms.io.PartitionWriter;
 import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.partition.Partition;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Cut / Interval Analysis display — trims/partitions two user-provided
@@ -75,7 +75,7 @@ public class RouteCutView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(new H1("Cut / Interval Analysis"));
+        add(HelpSupport.headerRow("cut", "Cut / Interval Analysis"));
         downloadResult = createDownloadResult();
         buildParamsForm();
         bindSignals();

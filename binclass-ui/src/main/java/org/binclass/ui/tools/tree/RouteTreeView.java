@@ -7,7 +7,6 @@ package org.binclass.ui.tools.tree;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
-import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.orderedlayout.Scroller;
@@ -25,6 +24,7 @@ import org.jspecify.annotations.NullMarked;
 import org.binclass.components.tree.Tree;
 import org.binclass.components.tree.TreeModel;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Tree / Dendrogram display — builds a hierarchical dendrogram from an uploaded
@@ -65,7 +65,7 @@ public class RouteTreeView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(new H1("Dendrogram"));
+        add(HelpSupport.headerRow("tree", "Dendrogram"));
         buildParamsForm();
         bindSignals();
 

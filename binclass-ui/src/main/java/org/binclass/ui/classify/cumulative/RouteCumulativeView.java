@@ -50,6 +50,7 @@ import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.ReportTab;
+import org.binclass.ui.help.HelpSupport;
 
 /**
  * Cumulative Classification display — processes vectors one at a time, growing
@@ -131,7 +132,8 @@ public class RouteCumulativeView extends VerticalLayout
         buildParamsForm();
         buildTabs();
 
-        add(paramsForm, cumTabs);
+        add(HelpSupport.headerRow("cumulative",
+                "Cumulative Classification"), paramsForm, cumTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);

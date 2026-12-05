@@ -7,7 +7,6 @@ package org.binclass.ui.tools.compare;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.select.Select;
@@ -27,6 +26,7 @@ import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.compare.ComparisonResult;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.help.HelpSupport;
 import org.binclass.ui.tools.comparison.ComparisonMatrix;
 
 /**
@@ -67,7 +67,7 @@ public class RouteCompareView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(new H1("Compare Partitions"));
+        add(HelpSupport.headerRow("compare", "Compare Partitions"));
         buildParamsForm();
         bindSignals();
 
