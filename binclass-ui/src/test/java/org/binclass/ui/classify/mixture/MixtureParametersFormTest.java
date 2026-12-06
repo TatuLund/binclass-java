@@ -12,8 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Unit tests for {@link MixtureParametersForm}, covering the flag-to-parameter
  * translation for EM mixture fitting described in {@code docs/WebUI.PRD.md}
- * §9.2 — the {@code -k}+1 initial-centroid mapping, the {@code -s}
- * sample-mixture default, and epsilon validation.
+ * §9.2 — the C {@code -k} component mapping ({@code -k} states the number of
+ * components directly), the {@code -s} EM-repetition count, and epsilon
+ * validation.
  */
 class MixtureParametersFormTest {
 
@@ -29,37 +30,41 @@ class MixtureParametersFormTest {
     }
 
     @Test
-    void numComponentsMapsKToOneBasedCount() {
+    void numComponentsUsesRawKValue() {
         MixtureParametersForm form = new MixtureParametersForm(
                 "test", 0.001, 2, 2, false);
 
-        // -k = 2 maps to a one-based internal count of three.
-        assertEquals(3, form.numComponents());
-    }
-
-    @Test
-    void numComponentsClampsToTwo() {
-        MixtureParametersForm form = new MixtureParametersForm(
-                "test", 0.001, 1, 2, false);
-
-        // -k = 1 maps to two; the minimum initial centroid count.
+        // C stores mixture_classes = -k + 1 but its EM loop uses
+        // mixture_classes - 1 = -k components, so -k = 2 yields two
+        // components.
         assertEquals(2, form.numComponents());
     }
 
     @Test
-    void componentsUsesSampleMixtureWhenPositive() {
+    void numComponentsClampsToOne() {
         MixtureParametersForm form = new MixtureParametersForm(
-                "test", 0.001, 3, 4, false);
+                "test", 0.001, 0, 2, false);
 
-        assertEquals(4, form.components());
+        // A nonsensical -k = 0 clamps to a single component.
+        assertEquals(1, form.numComponents());
     }
 
     @Test
-    void componentsDefaultsToTwoForZeroSampleMixture() {
+    void trialsUsesSampleMixtureWhenPositive() {
+        MixtureParametersForm form = new MixtureParametersForm(
+                "test", 0.001, 3, 4, false);
+
+        // -s = 4 runs four EM repetitions, mirroring the C robustness test.
+        assertEquals(4, form.trials());
+    }
+
+    @Test
+    void trialsDefaultsToOneForZeroSampleMixture() {
         MixtureParametersForm form = new MixtureParametersForm(
                 "test", 0.001, 2, 0, false);
 
-        assertEquals(2, form.components());
+        // Without -s the C code runs a single fit.
+        assertEquals(1, form.trials());
     }
 
     @Test

@@ -15,6 +15,7 @@ import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.upload.Upload;
 import com.vaadin.flow.component.sidenav.SideNav;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -45,6 +46,27 @@ import org.binclass.ui.MainLayout;
 @ViewPackages(classes = { RouteMixtureView.class })
 class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
 
+    /** View whose real background search must be drained after the test. */
+    private RouteMixtureView searchView;
+
+    /**
+     * Waits for a started fit to finish (or gives up after a bounded poll) and
+     * unregisters its view model so its events stop leaking into the JVM-wide
+     * {@code EventBus} and polluting later tests' view models.
+     */
+    @AfterEach
+    void drainBackgroundSearch() throws Exception {
+        if (searchView != null) {
+            MixtureViewModel vm = viewModel(searchView);
+            for (int i = 0; i < 500 && vm.running().peek(); i++) {
+                Thread.sleep(10);
+            }
+            vm.cancel();
+            vm.unregister();
+            searchView = null;
+        }
+    }
+
     /** Reads a classpath resource into bytes. */
     private static byte[] readResource(String name) throws Exception {
         try (InputStream in = RouteMixtureViewBrowserlessTest.class
@@ -66,10 +88,16 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
 
     /** Selects the Dendrogram tab so its button is visible in MockedUI. */
     private void selectDendrogramTab(RouteMixtureView view) throws Exception {
+        selectTab(view, 3);
+    }
+
+    /** Selects a tab of the view's tab sheet by index in MockedUI. */
+    private static void selectTab(RouteMixtureView view, int index)
+            throws Exception {
         Field tabs = RouteMixtureView.class.getDeclaredField("mixTabs");
         tabs.setAccessible(true);
         ((com.vaadin.flow.component.tabs.TabSheet) tabs.get(view))
-                .setSelectedIndex(3);
+                .setSelectedIndex(index);
     }
 
     /**
@@ -102,6 +130,7 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
         assertTrue(test(run).isUsable());
 
         test(run).click();
+        searchView = view;
         assertTrue(vm.running().peek());
         assertFalse(formLayout.isVisible());
     }
@@ -205,10 +234,7 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
 
     /** Selects the Partition tab so its content is attached to the UI. */
     private void selectPartitionTab(RouteMixtureView view) throws Exception {
-        Field tabs = RouteMixtureView.class.getDeclaredField("mixTabs");
-        tabs.setAccessible(true);
-        ((com.vaadin.flow.component.tabs.TabSheet) tabs.get(view))
-                .setSelectedIndex(1);
+        selectTab(view, 1);
     }
 
     /**
@@ -230,10 +256,25 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
         selectPartitionTab(view);
         completeFitWithCentroids(view);
 
-        // The Partition tab renders one Centroid per fitted mixture component.
-        assertEquals(2, find(Centroid.class).all().size());
+        // The centroid view renders one Centroid per fitted mixture
+        // component. (The Partition component renders its own per-cluster
+        // centroids too, so the components are addressed by id.)
         find(Centroid.class).withId("centroid-view-0").single();
         find(Centroid.class).withId("centroid-view-1").single();
+    }
+
+    @Test
+    void partitionTabRendersPartitionComponent() throws Exception {
+        // Mirrors the C workflow: the classification result is shown as a
+        // partition, not only as centroids. The Partition component binds to
+        // the view model's partitionModel signal in the constructor.
+        RouteMixtureView view = loadedView();
+        selectPartitionTab(view);
+
+        org.binclass.components.partition.Partition partitionView = find(
+                org.binclass.components.partition.Partition.class)
+                .withId("partition-view").single();
+        assertNotNull(partitionView);
     }
 
     @Test
@@ -244,8 +285,14 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
         assertNotNull(
                 find(Centroid.class).withId("centroid-view-0").single());
 
+        // Clearing the result resets both the centroid signal and the
+        // partition model, the same way a new run() does.
         MixtureViewModel vm = viewModel(view);
         vm.centroids().set(null);
+        vm.partitionModel().update(
+                _ -> new org.binclass.components.partition.PartitionModel(
+                        Double.NaN, 0, 0, Double.NaN,
+                        java.util.List.of()));
         runPendingSignalsTasks();
 
         assertEquals(0, find(Centroid.class).all().size());

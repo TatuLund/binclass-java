@@ -338,4 +338,187 @@ class MixtureClassifierTest {
         assertDoesNotThrow(() -> MixtureClassifier
                 .applyMixtureClassifier(vectors, centroids, 2));
     }
+
+    @Test
+    void testPickCentroidsUsesCOneThirdSmoothing() {
+        // Mirrors C pick_centroids(): each centroid is seeded from a randomly
+        // picked data vector with values (1 + x) / 3, i.e. 1/3 for bit 0 and
+        // 2/3 for bit 1.
+        VectorSet vectors = new VectorSet();
+        int[] a = { 0, 1, 0, 0 };
+        int[] b = { 1, 1, 0, 1 };
+        vectors.addElement(new BinaryVector(a, 4));
+        vectors.addElement(new BinaryVector(b, 4));
+
+        InfiniteCentroids centroids = new InfiniteCentroids(2, 4);
+        MixtureClassifier.pickCentroids(vectors, centroids);
+
+        for (int j = 0; j < 2; j++) {
+            Centroid c = centroids.get(j);
+            // Every value must be 1/3 (bit 0) or 2/3 (bit 1) and come from
+            // one of the data vectors, in the same order.
+            boolean fromA = true;
+            boolean fromB = true;
+            for (int k = 0; k < 4; k++) {
+                double v = c.get(k);
+                assertTrue(
+                        Math.abs(v - 1.0 / 3.0) < 1e-12
+                                || Math.abs(v - 2.0 / 3.0) < 1e-12,
+                        "centroid value must be 1/3 (bit 0) or 2/3 (bit 1),"
+                                + " got " + v);
+                if (Math.abs(v - (1.0 + a[k]) / 3.0) > 1e-12) {
+                    fromA = false;
+                }
+                if (Math.abs(v - (1.0 + b[k]) / 3.0) > 1e-12) {
+                    fromB = false;
+                }
+            }
+            assertTrue(fromA || fromB,
+                    "centroid must equal (1 + x) / 3 of some data vector");
+        }
+    }
+
+    @Test
+    void testPickCentroidsRequiresEnoughVectors() {
+        VectorSet vectors = new VectorSet();
+        vectors.addElement(new BinaryVector(new int[] { 0, 1 }, 2));
+
+        InfiniteCentroids centroids = new InfiniteCentroids(3, 2);
+        assertThrows(IllegalArgumentException.class,
+                () -> MixtureClassifier.pickCentroids(vectors, centroids));
+    }
+
+    @Test
+    void testMixtureLikelihoodMatchesCProductFormula() {
+        // mixture_likelihood() in mixture.c: L = sum_i log2(m_fM(x_i)) with
+        // m_fM(x) = sum_j w_j * m_fx(x, B_j). Compute the expected value with
+        // the plain product formula and compare.
+        VectorSet vectors = new VectorSet();
+        BinaryVector v1 = new BinaryVector(new int[] { 1, 0, 1 }, 3);
+        BinaryVector v2 = new BinaryVector(new int[] { 0, 1, 0 }, 3);
+        vectors.addElement(v1);
+        vectors.addElement(v2);
+
+        double[][] b = { { 0.7, 0.2, 0.6 }, { 0.3, 0.8, 0.4 } };
+        InfiniteCentroids centroids = new InfiniteCentroids(b, 2);
+        DoubleVector weights = new DoubleVector(new double[] { 0.6, 0.4 });
+
+        double expected = 0.0;
+        for (BinaryVector bv : vectors.getElements()) {
+            double p = 0.0;
+            for (int j = 0; j < 2; j++) {
+                double fx = 1.0;
+                for (int k = 0; k < 3; k++) {
+                    fx *= bv.get(k) == 1 ? b[j][k] : (1.0 - b[j][k]);
+                }
+                p += weights.get(j) * fx;
+            }
+            expected += Math.log(p) / Math.log(2.0);
+        }
+
+        double actual = MixtureClassifier.mixtureLikelihood(vectors, centroids,
+                weights, 2);
+        assertEquals(expected, actual, 1e-9);
+    }
+
+    @Test
+    void testComputeAssignmentsFollowsPosteriorArgmax() {
+        // build_cluster() in mixture.c assigns each vector to the component
+        // with the highest posterior P(j | x), not the nearest centroid.
+        VectorSet vectors = new VectorSet();
+        // A vector that looks like component 1 but is closer (Hamming) to
+        // component 0's rounded prototype: posterior must still win.
+        BinaryVector x = new BinaryVector(new int[] { 0, 1, 1, 1 }, 4);
+        vectors.addElement(x);
+
+        double[][] b = { { 0.1, 0.6, 0.4, 0.5 }, { 0.6, 0.4, 0.4, 0.5 } };
+        InfiniteCentroids centroids = new InfiniteCentroids(b, 2);
+        centroids.get(0).setWeight(0.9);
+        centroids.get(1).setWeight(0.1);
+
+        int[] assignments = MixtureClassifier.computeAssignments(vectors,
+                centroids);
+
+        // Plain product formula for both components (C m_fx):
+        // P(x|0) = 0.9 * 0.6 * 0.4 * 0.4 * 0.5 = ... compute inline.
+        double l0 = (1 - 0.1) * 0.6 * 0.4 * 0.5;
+        double l1 = 0.1 * (1 - 0.4) * 0.4 * 0.5;
+        double p0 = 0.9 * l0;
+        double p1 = 0.1 * l1;
+        int expected = p0 >= p1 ? 0 : 1;
+        assertEquals(1, assignments.length);
+        assertEquals(expected, assignments[0]);
+    }
+
+    @Test
+    void testEmSeparatesWellSeparatedClusters() {
+        // Two tight clusters that differ in the first two bits. EM must group
+        // the vectors by cluster and computeAssignments must place every
+        // vector of a cluster into the same component.
+        VectorSet vectors = new VectorSet();
+        Random random = new Random(7);
+        for (int i = 0; i < 10; i++) {
+            int[] el = { 0, 0, random.nextInt(2), random.nextInt(2) };
+            vectors.addElement(new BinaryVector(el, 4));
+        }
+        for (int i = 0; i < 10; i++) {
+            int[] el = { 1, 1, random.nextInt(2), random.nextInt(2) };
+            vectors.addElement(new BinaryVector(el, 4));
+        }
+
+        // EM's randomised pick_centroids() initialization can draw both
+        // starting centroids from the same cluster, which leaves the two
+        // components symmetrically degenerate — exactly why C offers the -s
+        // repetitions. Retry until the clusters separate, keeping the
+        // best-likelihood fit.
+        InfiniteCentroids best = null;
+        double bestLl = Double.NEGATIVE_INFINITY;
+        for (int trial = 0; trial < 30; trial++) {
+            InfiniteCentroids centroids = new InfiniteCentroids(2, 4);
+            MixtureClassifier.applyMixtureClassifier(vectors, centroids, 2);
+            double ll = MixtureClassifier.mixtureLogLikelihood(vectors,
+                    centroids);
+            if (ll > bestLl) {
+                bestLl = ll;
+                best = centroids;
+            }
+        }
+        assertNotNull(best, "at least one EM trial must produce a fit");
+
+        int[] assignments = MixtureClassifier.computeAssignments(vectors,
+                best);
+        assertEquals(vectors.size(), assignments.length);
+
+        // All vectors of one cluster share a component label, and the labels
+        // of the two clusters differ.
+        int first = assignments[0];
+        for (int i = 0; i < 10; i++) {
+            assertEquals(first, assignments[i],
+                    "cluster A vectors must share one component");
+        }
+        int second = assignments[10];
+        assertNotEquals(first, second,
+                "the two clusters must land in different components");
+        for (int i = 10; i < 20; i++) {
+            assertEquals(second, assignments[i],
+                    "cluster B vectors must share one component");
+        }
+
+        // Weights must sum to one after the fit.
+        double totalWeight = 0.0;
+        for (int j = 0; j < 2; j++) {
+            totalWeight += best.get(j).getWeight();
+        }
+        assertEquals(1.0, totalWeight, 1e-9);
+    }
+
+    @Test
+    void testApplyMixtureClassifierRejectsTooFewCentroids() {
+        VectorSet vectors = new VectorSet();
+        vectors.addElement(new BinaryVector(new int[] { 0, 1 }, 2));
+
+        InfiniteCentroids centroids = new InfiniteCentroids(3, 2);
+        assertThrows(IllegalArgumentException.class, () -> MixtureClassifier
+                .applyMixtureClassifier(vectors, centroids, 5));
+    }
 }

@@ -14,7 +14,6 @@ import com.vaadin.flow.signals.local.ValueSignal;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.classify.MixtureClassifier;
-import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.TreeNode;
 import org.binclass.algorithms.core.VectorSet;
@@ -257,10 +256,11 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
     /**
      * Runs EM fitting on the single-threaded executor. The Run button's enabled
      * state is bound to {@link #canRun()} by the view, which disables it while
-     * a fit runs and re-enables it on completion or cancellation. Builds the
-     * initial centroids from the form, runs
-     * {@link MixtureClassifier#applyMixtureClassifier}, then posts
-     * best-partition and completed events carrying the fitted centroids.
+     * a fit runs and re-enables it on completion or cancellation. Runs the EM
+     * fit {@link MixtureParametersForm#trials()} times with fresh random
+     * initializations (mirroring the repeated fits of the original C code) and
+     * keeps the fit with the highest log-likelihood, then posts best-partition
+     * and completed events carrying the fitted centroids.
      */
     @SuppressWarnings("null")
     public void run() {
@@ -283,23 +283,26 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
         progressIndeterminate.set(true);
         progress.set(0.0);
 
+        // C: the EM loop uses mixture_classes - 1 = -k components, and -s
+        // repeats the fit keeping the highest-likelihood result.
         int k = boundForm.numComponents();
+        int trials = boundForm.trials();
         int l = vectorSet.getVectorLength();
-        InfiniteCentroids initialCentroids = new InfiniteCentroids(k, l);
-        int idx = 0;
-        for (BinaryVector bv : vectorSet.getElements()) {
-            if (idx >= k) {
-                break;
-            }
-            initialCentroids.get(idx).setEl(bv.getEl());
-            idx++;
-        }
 
         task = CompletableFuture.supplyAsync(() -> {
-            MixtureClassifier.applyMixtureClassifier(vectorSet,
-                    initialCentroids,
-                    boundForm.components());
-            return initialCentroids;
+            InfiniteCentroids best = null;
+            double bestLikelihood = Double.NEGATIVE_INFINITY;
+            for (int trial = 0; trial < trials; trial++) {
+                InfiniteCentroids fitted = new InfiniteCentroids(k, l);
+                MixtureClassifier.applyMixtureClassifier(vectorSet, fitted, k);
+                double likelihood = MixtureClassifier
+                        .mixtureLogLikelihood(vectorSet, fitted);
+                if (likelihood > bestLikelihood) {
+                    bestLikelihood = likelihood;
+                    best = fitted;
+                }
+            }
+            return best;
         }, executor).whenComplete((result, error) -> {
             running.set(false);
             progressIndeterminate.set(false);

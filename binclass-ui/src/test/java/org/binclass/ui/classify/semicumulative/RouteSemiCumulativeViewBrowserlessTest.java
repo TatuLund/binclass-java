@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
+import org.junit.jupiter.api.AfterEach;
 
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.InfiniteCentroids;
@@ -47,6 +48,31 @@ import org.binclass.ui.MainLayout;
  */
 @ViewPackages(classes = { RouteSemiCumulativeView.class })
 class RouteSemiCumulativeViewBrowserlessTest extends BrowserlessTest {
+
+    /**
+     * The view whose Run click started a real background search, drained in
+     * {@link #drainBackgroundSearch()} so its in-flight events cannot leak
+     * through the JVM-wide event bus into the next test's view model.
+     */
+    private RouteSemiCumulativeView searchView;
+
+    /**
+     * Drains any search started by a test before tearing it down: waits for the
+     * background search to finish (bounded), then cancels and unregisters the
+     * view model so stale events stop being posted.
+     */
+    @AfterEach
+    void drainBackgroundSearch() throws Exception {
+        if (searchView != null) {
+            SemiCumulativeViewModel vm = viewModel(searchView);
+            for (int i = 0; i < 500 && vm.running().peek(); i++) {
+                Thread.sleep(10);
+            }
+            vm.cancel();
+            vm.unregister();
+            searchView = null;
+        }
+    }
 
     /** Reads a classpath resource into bytes. */
     private static byte[] readResource(String name) throws Exception {
@@ -110,6 +136,7 @@ class RouteSemiCumulativeViewBrowserlessTest extends BrowserlessTest {
         assertTrue(test(run).isUsable());
 
         test(run).click();
+        searchView = view;
         assertTrue(vm.running().peek());
         assertFalse(formLayout.isVisible());
     }

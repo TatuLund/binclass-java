@@ -68,6 +68,7 @@ class MixtureViewIT extends ComponentIT {
         // Each result tab hides its content until its header is selected, so
         // activate each tab before asserting it renders.
         page.locator("#mixture-tabs [role=tab] >> text=Partition").click();
+        assertThat(page.locator("#partition-view")).isVisible();
         assertThat(page.locator("#centroid-view")).isVisible();
 
         page.locator("#mixture-tabs [role=tab] >> text=Report").click();
@@ -114,6 +115,7 @@ class MixtureViewIT extends ComponentIT {
         EventBus.get().post(new SearchProgress("mixture", 5, 120.0, false));
 
         page.locator("#mixture-tabs [role=tab] >> text=Partition").click();
+        assertThat(page.locator("#partition-view")).isVisible();
         assertThat(page.locator("#centroid-view")).isVisible();
     }
 }

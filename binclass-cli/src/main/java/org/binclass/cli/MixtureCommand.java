@@ -3,8 +3,6 @@ package org.binclass.cli;
 import java.util.Map;
 
 import org.binclass.algorithms.classify.MixtureClassifier;
-import org.binclass.algorithms.core.BinaryVector;
-import org.binclass.algorithms.core.Centroid;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.io.CentroidWriter;
@@ -38,60 +36,66 @@ public class MixtureCommand implements BaseCommand {
         double epsilon = parseOptionDouble(opts, "-E",
                 "Invalid epsilon value: " + opts.get("-E"), 0.001);
 
-        int mixtureClasses = parseOptionInt(opts, "-k",
-                "Invalid mixture_classes: " + opts.get("-k")) + 1;
-
-        // If user didn't specify -k or specified 0, default to 2 components
-        if (mixtureClasses <= 1) {
-            mixtureClasses = 2;
+        // C semantics (parser.c parse_mixture): -k states the number of
+        // mixture classes; the EM loop then uses exactly that many components
+        // (C stores mixture_classes = k + 1 and iterates over
+        // mixture_classes - 1 slots). Default to 2 when -k is absent.
+        int numComponents = parseOptionInt(opts, "-k",
+                "Invalid mixture_classes: " + opts.get("-k"));
+        if (numComponents < 1) {
+            numComponents = 2;
         }
 
+        // C semantics: -s (sample_mixture) is the number of EM repetitions;
+        // each repetition refits with fresh random initialization and the fit
+        // with the highest likelihood is kept. Without -s the C code runs a
+        // single fit (apply_mixture_classifier_once).
         int sampleMixture = parseOptionInt(opts, "-s",
                 "Invalid sample_mixture: " + opts.get("-s"));
+        int trials = Math.max(1, sampleMixture);
 
         String filebase = opts.getOrDefault("filebase", args.command());
 
         log.info("Mixture command executed with:");
         log.info("  Filebase: {}", filebase);
-        log.info("  Mixture classes: {}", mixtureClasses);
-        log.info("  Sample mixture: {}", sampleMixture);
+        log.info("  Mixture components (-k): {}", numComponents);
+        log.info("  EM repetitions (-s): {}", trials);
         log.info("  Epsilon: {}", epsilon);
 
         // Load vectors from data files
         VectorSet vectorSet = DataLoader.loadVectors(filebase);
 
-        // Determine number of mixture components (default to 2 if not
-        // specified)
-        int numComponents = Math.max(1,
-                mixtureClasses > 0 ? mixtureClasses : 2);
-
-        log.info("Running EM algorithm with {} vectors and {} components",
-                vectorSet.size(), numComponents);
+        log.info(
+                "Running EM algorithm {} time(s) on {} vectors with {} components",
+                trials, vectorSet.size(), numComponents);
 
         // Get actual vector length from first vector in set
         int vectorLength = vectorSet.size() > 0
                 ? vectorSet.iterator().next().getLength()
                 : 16;
 
-        // Create initial centroids for the mixture model
-        InfiniteCentroids centroids = new InfiniteCentroids(numComponents,
-                vectorLength);
-
-        int idx = 0;
-        for (BinaryVector bv : vectorSet) {
-            if (idx >= numComponents)
-                break;
-            Centroid centroid = centroids.get(idx);
-            centroid.setEl(bv.getEl());
-            idx++;
+        // Run the EM algorithm; keep the fit with the highest likelihood,
+        // mirroring the C robustness test's best-likelihood selection.
+        // applyMixtureClassifier picks its own initial centroids from the
+        // data (C pick_centroids), so the centroids start empty.
+        InfiniteCentroids result = null;
+        double bestLikelihood = Double.NEGATIVE_INFINITY;
+        for (int trial = 0; trial < trials; trial++) {
+            InfiniteCentroids centroids = new InfiniteCentroids(numComponents,
+                    vectorLength);
+            MixtureClassifier.applyMixtureClassifier(vectorSet, centroids,
+                    numComponents);
+            double likelihood = MixtureClassifier
+                    .mixtureLogLikelihood(vectorSet, centroids);
+            if (likelihood > bestLikelihood) {
+                bestLikelihood = likelihood;
+                result = centroids;
+            }
         }
 
-        // Run EM algorithm to fit mixture model
-        InfiniteCentroids result = MixtureClassifier.applyMixtureClassifier(
-                vectorSet, centroids, sampleMixture > 0 ? sampleMixture : 2);
-
-        log.info("EM algorithm complete with {} components",
-                result.size());
+        log.info(
+                "EM algorithm complete with {} components, best log-likelihood {}",
+                result != null ? result.size() : 0, bestLikelihood);
 
         // Persist the fitted centroids (default <filebase>.centroids,
         // override with -L)
@@ -100,7 +104,8 @@ public class MixtureCommand implements BaseCommand {
             outputFile = filebase + ".centroids";
         }
         CentroidWriter.save(result, outputFile);
-        log.info("Saved {} centroids to {}", result.size(), outputFile);
+        log.info("Saved {} centroids to {}",
+                result != null ? result.size() : 0, outputFile);
 
         return 0;
     }

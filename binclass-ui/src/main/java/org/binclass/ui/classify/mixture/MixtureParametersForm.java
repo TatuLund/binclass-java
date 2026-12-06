@@ -12,11 +12,14 @@ import org.jspecify.annotations.NullMarked;
  * {@link org.binclass.algorithms.classify.MixtureClassifier#applyMixtureClassifier}.
  * <p>
  * Mirrors the flag-to-control mapping in {@code docs/WebUI.PRD.md} §9.2 and the
- * {@code MixtureCommand} parsing: {@code -k} mixture classes map to the initial
- * centroid count with a one-based internal offset, {@code -s} sample mixture
- * selects the number of EM components (defaulting to two), and {@code -E}
- * epsilon is validated in the open interval {@code (0, 0.5)}. The record holds
- * only plain field values so it can be unit tested in isolation.
+ * original C {@code parse_mixture()} in {@code parser.c}: {@code -k} is the
+ * number of mixture classes — C stores {@code mixture_classes = k + 1} and its
+ * EM loop then uses {@code mixture_classes - 1 = k} components, so this port
+ * passes {@code k} directly — {@code -s} sample mixture selects the number of
+ * EM trial repetitions (the fit with the highest likelihood wins, mirroring the
+ * C robustness test), and {@code -E} epsilon is validated in the open interval
+ * {@code (0, 0.5)}. The record holds only plain field values so it can be unit
+ * tested in isolation.
  * </p>
  */
 @NullMarked
@@ -28,11 +31,14 @@ public record MixtureParametersForm(
          */
         double epsilon,
         /**
-         * Number of mixture classes ({@code -k}). Maps to a one-based internal
-         * count.
+         * Number of mixture classes ({@code -k}). In the original C code this
+         * is the number of clusters produced by the EM fit.
          */
         int mixtureClasses,
-        /** Sample mixture / number of EM components ({@code -s}). */
+        /**
+         * Sample mixture / number of EM trial repetitions ({@code -s}). The fit
+         * with the highest likelihood is kept, mirroring the C robustness test.
+         */
         int sampleMixture,
         /** Use Jeffreys prior for stochastic complexity ({@code -J}). */
         boolean jeffreysPrior) {
@@ -53,26 +59,29 @@ public record MixtureParametersForm(
     }
 
     /**
-     * Returns the number of mixture components used to seed the initial
-     * centroids. Mirrors {@code MixtureCommand}, which adds one to the raw
-     * {@code -k} value and clamps the result to at least two.
+     * Returns the number of mixture components (clusters) used for the EM fit.
+     * Mirrors the original C code, where {@code -k} states the number of
+     * classes: C stores {@code mixture_classes = k + 1} and its EM loop uses
+     * {@code mixture_classes - 1 = k} components (see the {@code for
+     * (j = 1; j < m; ...)} loops in {@code mixture.c}), so this port passes the
+     * raw {@code -k} value directly.
      *
-     * @return the initial centroid count, never below two
+     * @return the component count, never below one
      */
     public int numComponents() {
-        int k = mixtureClasses() + 1;
-        return Math.max(2, k);
+        return Math.max(1, mixtureClasses());
     }
 
     /**
-     * Returns the number of EM components passed to the classifier. Mirrors
-     * {@code MixtureCommand}, which uses {@code -s} when positive and falls
-     * back to two otherwise.
+     * Returns the number of EM trial repetitions. The original C code runs the
+     * EM fit {@code sample_mixture} times (each with fresh random
+     * initialization) and keeps the fit with the highest likelihood; this port
+     * mirrors that selection.
      *
-     * @return the number of mixture components, never below one
+     * @return the number of EM fits to run, never below one
      */
-    public int components() {
-        return sampleMixture() > 0 ? sampleMixture() : 2;
+    public int trials() {
+        return Math.max(1, sampleMixture());
     }
 
     /**

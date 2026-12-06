@@ -15,7 +15,6 @@ import org.binclass.components.ComponentIT;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Playwright end-to-end test for the {@link RouteCompareView} Compare
@@ -42,7 +41,9 @@ class CompareViewIT extends ComponentIT {
     private void uploadThreeFiles(Path dir) {
         Locator fileInput = page
                 .locator("#compare-uploader input[type=file]");
-        Path headerPath = dir.resolve("test.header");
+        // The p1/p2 fixtures carry 8-bit vectors, so they must be paired
+        // with the 8-bit compare.header rather than the 40-bit test.header.
+        Path headerPath = dir.resolve("compare.header");
         Path p1Path = dir.resolve("p1.partition1");
         Path p2Path = dir.resolve("p2.partition2");
         fileInput.setInputFiles(new Path[] { headerPath, p1Path, p2Path });
@@ -70,7 +71,10 @@ class CompareViewIT extends ComponentIT {
         Path dir = Paths.get(getClass().getResource("/").toURI());
         uploadThreeFiles(dir);
 
-        assertTrue(page.locator("#run-compare").isEnabled());
+        // File validation is asynchronous on the server side, so poll until
+        // Run becomes enabled instead of asserting immediately after the
+        // upload.
+        assertThat(page.locator("#run-compare")).isEnabled();
     }
 
     @Test
@@ -79,7 +83,7 @@ class CompareViewIT extends ComponentIT {
 
         Locator fileInput = page
                 .locator("#compare-uploader input[type=file]");
-        Path headerPath = Paths.get(getClass().getResource("/test.header")
+        Path headerPath = Paths.get(getClass().getResource("/compare.header")
                 .toURI());
         Path p1Path = Paths.get(getClass().getResource("/p1.partition1")
                 .toURI());
@@ -95,7 +99,7 @@ class CompareViewIT extends ComponentIT {
 
         Locator fileInput = page
                 .locator("#compare-uploader input[type=file]");
-        Path headerPath = Paths.get(getClass().getResource("/test.header")
+        Path headerPath = Paths.get(getClass().getResource("/compare.header")
                 .toURI());
         Path p1Path = Paths.get(getClass().getResource("/p1.partition1")
                 .toURI());

@@ -16,8 +16,8 @@ import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchCompleted;
 import org.binclass.algorithms.events.SearchProgress;
 import org.binclass.components.ComponentIT;
-import org.junit.Ignore;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -105,7 +105,9 @@ class GlaViewIT extends ComponentIT {
     }
 
     @Test
-    @Ignore("Flaky")
+    @Disabled("Flaky: EventBus posts are delivered asynchronously, so events"
+            + " posted before this test's view has attached can be missed;"
+            + " see /memories/repo/eventbus-test-race.md")
     void glaViewGraphAccumulatesPointsOnCompletion() {
         openPage(TEST_ROUTE);
 

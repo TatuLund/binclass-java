@@ -95,7 +95,9 @@ class MixtureCommandTest {
 
     @Test
     void testExecuteWithSampleMixture() throws Exception {
-        // Setup - sample mixture=10 for EM algorithm (CLI switch -s)
+        // Setup - sample mixture=10 for EM algorithm (CLI switch -s). In the
+        // original C code -s is the number of EM repetitions; each repetition
+        // refits and the best-likelihood fit is kept.
         TestUtils.setupOptions(args, TestUtils.createOptions("-s", "10"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
 
@@ -113,21 +115,18 @@ class MixtureCommandTest {
             // Capture parameters passed to applyMixtureClassifier
             ArgumentCaptor<VectorSet> vectorSetCaptor = ArgumentCaptor
                     .forClass(VectorSet.class);
-            ArgumentCaptor<InfiniteCentroids> centroidsCaptor = ArgumentCaptor
-                    .forClass(InfiniteCentroids.class);
-            ArgumentCaptor<Integer> sampleMixtureCaptor = ArgumentCaptor
-                    .forClass(int.class);
 
-            // Execute - should use sample mixture of 10 from CLI switch
+            // Execute - should run the EM fit ten times (one per repetition)
             int result = command.execute(args);
 
             assertEquals(0, result);
 
-            // Verify - should call applyMixtureClassifier with vectorSet,
-            // centroids, and sample mixture of 10 (CLI value)
-            mockedMixtureClassifier
-                    .verify(() -> MixtureClassifier.applyMixtureClassifier(
-                            vectorSetCaptor.capture(), any(), eq(10)));
+            // Verify - each repetition calls applyMixtureClassifier with the
+            // default component count of 2 (no -k given)
+            mockedMixtureClassifier.verify(
+                    () -> MixtureClassifier.applyMixtureClassifier(
+                            vectorSetCaptor.capture(), any(), eq(2)),
+                    times(10));
 
             VectorSet capturedVectorSet = vectorSetCaptor.getValue();
             assertEquals(mockVectorSet, capturedVectorSet);
@@ -136,7 +135,9 @@ class MixtureCommandTest {
 
     @Test
     void testExecuteWithDefaultSampleMixture() throws Exception {
-        // Setup - no sample mixture specified, should default to 2
+        // Setup - no -k or -s specified: a single EM fit with the default
+        // component count of 2, mirroring C's apply_mixture_classifier_once
+        // path when -s is absent.
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
 
         try (var mockedLoader = mockStatic(DataLoader.class)) {
@@ -155,16 +156,14 @@ class MixtureCommandTest {
                     .forClass(VectorSet.class);
             ArgumentCaptor<InfiniteCentroids> centroidsCaptor = ArgumentCaptor
                     .forClass(InfiniteCentroids.class);
-            ArgumentCaptor<Integer> sampleMixtureCaptor = ArgumentCaptor
-                    .forClass(int.class);
 
             // Execute - should use default sample mixture of 2
             int result = command.execute(args);
 
             assertEquals(0, result);
 
-            // Verify - should call applyMixtureClassifier with vectorSet,
-            // centroids, and sample mixture of 2 (default)
+            // Verify - should call applyMixtureClassifier once with
+            // vectorSet, centroids, and the default component count of 2
             mockedMixtureClassifier
                     .verify(() -> MixtureClassifier.applyMixtureClassifier(
                             vectorSetCaptor.capture(),
@@ -218,12 +217,19 @@ class MixtureCommandTest {
             when(DataLoader.loadVectors(anyString()))
                     .thenReturn(TestUtils.createMockVectorSet(3, 10));
 
-            InfiniteCentroids resultCentroids = new InfiniteCentroids(2, 8);
-            resultCentroids.get(0).setEl(new int[] { 1, 0, 1, 0, 1, 0, 1, 0 });
-            resultCentroids.get(1).setEl(new int[] { 0, 1, 0, 1, 0, 1, 0, 1 });
+            // The EM fit mutates the provided centroids in place (C's
+            // apply_mixture_classifier writes into B), so the mock fills the
+            // centroids argument instead of returning a fresh object.
             when(MixtureClassifier.applyMixtureClassifier(any(), any(),
                     anyInt()))
-                    .thenReturn(resultCentroids);
+                    .thenAnswer(invocation -> {
+                        InfiniteCentroids fitted = invocation.getArgument(1);
+                        int[] pattern = { 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 };
+                        for (int j = 0; j < fitted.size(); j++) {
+                            fitted.get(j).setEl(pattern);
+                        }
+                        return fitted;
+                    });
 
             int result = command.execute(args);
             assertEquals(0, result);
@@ -236,7 +242,8 @@ class MixtureCommandTest {
             // vector length, then one space-separated line per centroid.
             String[] lines = content.split("\\R");
             assertEquals("2", lines[0].trim(), "header should hold k");
-            assertEquals("8", lines[1].trim(), "header should hold d");
+            assertEquals("10", lines[1].trim(),
+                    "header should hold the data's vector length");
             assertTrue(lines[2].contains("1.00000"),
                     "first centroid line should hold space-separated values");
         }

@@ -198,19 +198,21 @@ class MixtureViewModelTest {
     }
 
     @Test
-    void numComponentsMapsKToOneBasedCount() {
+    void numComponentsUsesRawKValue() {
         MixtureParametersForm form = new MixtureParametersForm(
                 "test", 0.001, 2, 2, false);
 
-        assertEquals(3, form.numComponents());
+        // The C EM loop uses mixture_classes - 1 = -k components, so -k = 2
+        // yields two components.
+        assertEquals(2, form.numComponents());
     }
 
     @Test
-    void componentsDefaultsToTwoForZeroSampleMixture() {
+    void trialsDefaultsToOneForZeroSampleMixture() {
         MixtureParametersForm form = new MixtureParametersForm(
                 "test", 0.001, 2, 0, false);
 
-        assertEquals(2, form.components());
+        assertEquals(1, form.trials());
     }
 
     @Test

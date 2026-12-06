@@ -4,7 +4,9 @@
  */
 package org.binclass.algorithms.classify;
 
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.binclass.algorithms.core.AlgorithmConfig;
@@ -26,16 +28,34 @@ import org.slf4j.LoggerFactory;
  * model.
  * </p>
  * <p>
- * Key operations:
+ * Key operations, each traced to its C counterpart:
  * <ul>
  * <li>{@link #applyMixtureClassifier(VectorSet, InfiniteCentroids, int)} — runs
- * full EM algorithm with E-step and M-step iterations</li>
+ * full EM algorithm; equivalent to C {@code mixture_classifier()} including its
+ * initialization ({@code random_weights()} + {@code pick_centroids()}),
+ * iteration order ({@code update_weights()} → {@code update_centroids()} →
+ * {@code calculate_matrix()}) and convergence rule (stop when the
+ * log<sub>2</sub> mixture likelihood changes by no more than
+ * {@code _L_EPSILON = 0.1}).</li>
+ * <li>{@link #pickCentroids(VectorSet, InfiniteCentroids)} — equivalent to C
+ * {@code pick_centroids()}: seeds centroids from randomly chosen data vectors
+ * using the {@code (1 + x) / 3} smoothing.</li>
  * <li>{@link #calculateMatrix(InfiniteCentroids, VectorSet, DoubleVector, int)}
- * — computes posterior probability matrix (E-step)</li>
+ * — computes posterior probability matrix (E-step); equivalent to C
+ * {@code calculate_matrix()}, evaluated in the log domain to avoid the
+ * underflow the C code warns about for long vectors.</li>
  * <li>{@link #updateWeights(DoubleVector, double[][], int, int)} — updates
- * class weights from posterior probabilities</li>
+ * class weights from posterior probabilities; equivalent to C
+ * {@code update_weights()}.</li>
  * <li>{@link #updateCentroids(InfiniteCentroids, double[][], VectorSet, int, int, int)}
- * — re-estimates centroids from weighted data (M-step)</li>
+ * — re-estimates centroids from weighted data (M-step); equivalent to C
+ * {@code update_centroids()}.</li>
+ * <li>{@link #mixtureLikelihood(VectorSet, InfiniteCentroids, DoubleVector, int)}
+ * — equivalent to C {@code mixture_likelihood()}: the sum of log<sub>2</sub>
+ * marginal probabilities {@code m_fM()} over all vectors.</li>
+ * <li>{@link #computeAssignments(VectorSet, InfiniteCentroids)} — equivalent to
+ * C {@code build_cluster()}: assigns every vector to the component with the
+ * highest posterior probability of belonging.</li>
  * </ul>
  * </p>
  */
@@ -45,15 +65,21 @@ public final class MixtureClassifier {
     private static final String WEIGHTS_VECTOR_MUST_NOT_BE_NULL = "Weights vector must not be null";
     private static final String INFINITE_CENTROIDS_MUST_NOT_BE_NULL = "InfiniteCentroids must not be null";
     private static final String VECTOR_SET_MUST_NOT_BE_NULL = "VectorSet must not be null";
+    private static final String BINARY_VECTOR_MUST_NOT_BE_NULL = "BinaryVector must not be null";
+    private static final String CENTROID_MUST_NOT_BE_NULL = "Centroid must not be null";
 
     private static final Logger logger = LoggerFactory
             .getLogger(MixtureClassifier.class);
 
-    /** Maximum number of EM iterations before convergence check */
-    private static final int MAX_ITERATIONS = 100;
+    /** Safety cap on EM iterations; C loops until improvement stops */
+    private static final int MAX_ITERATIONS = 1000;
 
-    /** Convergence threshold for log-likelihood change */
-    private static final double CONVERGENCE_THRESHOLD = AlgorithmConfig.NUMERICAL_STABILITY_EPSILON;
+    /**
+     * Convergence threshold on the log<sub>2</sub> mixture likelihood change;
+     * equivalent to C {@code _L_EPSILON} in {@code mixture.c}. EM stops when
+     * the likelihood improves by no more than this amount.
+     */
+    private static final double MIXTURE_L_EPSILON = 0.1;
 
     private MixtureClassifier() {
         // Utility class — prevent instantiation
@@ -62,17 +88,26 @@ public final class MixtureClassifier {
     /**
      * Applies the mixture classifier using the EM algorithm.
      * <p>
-     * Equivalent to C function {@code apply_mixture_classifier()} from
-     * {@code mixture.c}. Runs the full EM algorithm: initializes centroids and
-     * weights, then iterates E-step (calculate posterior probabilities) and
-     * M-step (update centroids and weights) until convergence or max
-     * iterations.
+     * Equivalent to C function {@code mixture_classifier()} from
+     * {@code mixture.c} (the core loop behind
+     * {@code apply_mixture_classifier_once()}). Runs the full EM algorithm:
+     * seeds centroids from randomly picked data vectors
+     * ({@code pick_centroids()}), initializes random class weights
+     * ({@code random_weights()}), computes the initial posterior matrix
+     * ({@code calculate_matrix()}), then iterates M-step
+     * ({@code update_weights()} + {@code update_centroids()}) followed by a new
+     * E-step until the log<sub>2</sub> mixture likelihood stops improving by
+     * more than 0.1 (C {@code _L_EPSILON}), or the safety iteration cap is
+     * reached. The supplied {@code centroids} are re-initialized in place from
+     * the data, mirroring the C code which always calls
+     * {@code pick_centroids()} before iterating.
      * </p>
      *
      * @param vectors
      *            the set of binary vectors to classify
      * @param centroids
-     *            initial centroid array (will be updated in-place by EM)
+     *            centroid array with at least {@code m} entries; re-initialized
+     *            in-place by EM from randomly picked data vectors
      * @param m
      *            number of mixture components (clusters)
      * @return the final InfiniteCentroids with updated centroid values and
@@ -88,37 +123,57 @@ public final class MixtureClassifier {
             throw new IllegalArgumentException(
                     "Need at least one vector for mixture classification");
         }
+        if (m < 1) {
+            throw new IllegalArgumentException(
+                    "Need at least one mixture component");
+        }
+        if (centroids.size() < m) {
+            throw new IllegalArgumentException(
+                    "Centroid array must hold at least " + m
+                            + " entries but has " + centroids.size());
+        }
 
         logger.info("Starting EM algorithm: {} vectors, {} components", n, m);
 
-        // Initialize weights uniformly if not already set
+        // Step 0 (C mixture_classifier): random weights and centroids picked
+        // from the data; the caller-provided centroid values are overwritten.
+        pickCentroids(vectors, centroids);
         DoubleVector weights = initializeWeights(m);
 
-        double prevLogLikelihood = Double.NEGATIVE_INFINITY;
+        // C computes the initial posterior matrix before the loop.
+        double[][] probMatrix = calculateMatrix(centroids, vectors, weights, m);
 
-        for (int iter = 0; iter < MAX_ITERATIONS; iter++) {
-            logger.debug("EM iteration {}", iter + 1);
+        // C: Lp = mixture_likelihood(B,W,X,m,n,d) — log2 marginal likelihood.
+        double prevLogLikelihood = mixtureLikelihood(vectors, centroids,
+                weights, m);
 
-            // E-step: calculate posterior probability matrix
-            double[][] probMatrix = calculateMatrix(centroids, vectors, weights,
-                    m);
+        boolean improved = true;
+        int iterations = 0;
+        // Mirrors the C loop that runs while improvement continues.
+        // MAX_ITERATIONS is only a safety cap.
+        while (improved && iterations < MAX_ITERATIONS) {
+            iterations++;
+            logger.debug("EM iteration {}", iterations);
 
-            // M-step: update weights and centroids
+            // M-step on the previous posterior matrix, then a fresh E-step —
+            // the exact update order of C mixture_classifier().
             updateWeights(weights, probMatrix, m, n);
             updateCentroids(centroids, probMatrix, vectors, m, n);
+            probMatrix = calculateMatrix(centroids, vectors, weights, m);
 
-            // Check convergence using log-likelihood
-            double logLikelihood = computeLogLikelihood(probMatrix, weights, n,
-                    m);
-            logger.debug("Iteration {}: log-likelihood = {}", iter + 1,
+            double logLikelihood = mixtureLikelihood(vectors, centroids,
+                    weights, m);
+            logger.debug("Iteration {}: log-likelihood = {}", iterations,
                     logLikelihood);
 
-            if (Math.abs(logLikelihood
-                    - prevLogLikelihood) < CONVERGENCE_THRESHOLD) {
-                logger.info("EM converged after {} iterations", iter + 1);
-                break;
+            if (Double.isNaN(logLikelihood)
+                    || Math.abs(logLikelihood
+                            - prevLogLikelihood) <= MIXTURE_L_EPSILON) {
+                // C: improvement = FALSE when |L - Lp| <= _L_EPSILON.
+                improved = false;
+            } else {
+                prevLogLikelihood = logLikelihood;
             }
-            prevLogLikelihood = logLikelihood;
         }
 
         // Set weights on centroids for downstream use
@@ -127,17 +182,75 @@ public final class MixtureClassifier {
         }
 
         logger.info(
-                "EM algorithm complete: {} iterations, final log-likelihood = {}",
-                MAX_ITERATIONS, prevLogLikelihood);
+                "EM algorithm complete after {} iterations, final log-likelihood = {}",
+                iterations, prevLogLikelihood);
         return centroids;
+    }
+
+    /**
+     * Seeds centroids from the data so EM starts from realistic Bernoulli
+     * parameters.
+     * <p>
+     * Equivalent to C function {@code pick_centroids()} from
+     * {@code centroid.c}: picks one randomly chosen data vector per centroid
+     * and initialises it with the {@code (1.0 + x) / 3.0} smoothing, which maps
+     * bit 0 to 1/3 and bit 1 to 2/3. The caller-provided centroid values are
+     * overwritten in place.
+     * </p>
+     *
+     * @param vectors
+     *            the data vectors to sample from (must not be null)
+     * @param centroids
+     *            the centroid array to initialize in-place (must not be null);
+     *            each entry receives one randomly picked data vector
+     * @throws IllegalArgumentException
+     *             when the set holds fewer vectors than the centroid array has
+     *             entries — C would loop forever in that case
+     */
+    public static void pickCentroids(VectorSet vectors,
+            InfiniteCentroids centroids) {
+        Objects.requireNonNull(vectors, VECTOR_SET_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroids, INFINITE_CENTROIDS_MUST_NOT_BE_NULL);
+
+        int m = centroids.size();
+        int n = vectors.size();
+        if (n < m) {
+            throw new IllegalArgumentException(
+                    "Need at least " + m
+                            + " vectors to pick centroids from but got "
+                            + n);
+        }
+
+        BinaryVector[] vectorArray = vectors.getElements()
+                .toArray(new BinaryVector[0]);
+
+        Set<Integer> picked = new HashSet<>();
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        while (picked.size() < m) {
+            picked.add(random.nextInt(n));
+        }
+
+        int j = 0;
+        for (int index : picked) {
+            Centroid centroid = centroids.get(j++);
+            BinaryVector x = vectorArray[index];
+            int d = Math.min(centroid.getLength(), x.getLength());
+            for (int k = 0; k < d; k++) {
+                centroid.set(k, (1.0 + x.get(k)) / 3.0);
+            }
+        }
     }
 
     /**
      * Calculates the posterior probability matrix (E-step of EM).
      * <p>
      * Equivalent to C function {@code calculate_matrix()} from
-     * {@code mixture.c}. For each vector and each component, computes
-     * P(component | vector) using Bayes' theorem with Bernoulli likelihoods.
+     * {@code mixture.c}: P(j | x) = w_j * P(x | j) / sum_l w_l * P(x | l). The
+     * Bernoulli likelihoods are evaluated in the log domain and combined with
+     * log-sum-exp, which is mathematically equivalent to the C product form
+     * when it does not underflow and remains correct where the C product
+     * underflows to zero for long vectors (the C source warns about exactly
+     * this underflow risk for {@code m_fx()}).
      * </p>
      *
      * @param centroids
@@ -163,19 +276,29 @@ public final class MixtureClassifier {
         BinaryVector[] vectorArray = vectors.getElements()
                 .toArray(new BinaryVector[0]);
 
+        double[] logPosteriors = new double[m];
+
         for (int i = 0; i < n; i++) {
             BinaryVector bv = vectorArray[i];
-            int d = bv.getLength();
 
-            // Compute marginal probability P(x) = sum_j w_j * P(x|j)
-            double marginalProb = computeMarginalProbability(bv, centroids,
-                    weights, m, d);
+            // log(w_j * P(x|j)) for every component, then normalize — the
+            // log-domain equivalent of (w_j * L_j) / sum_l (w_l * L_l).
+            double maxLog = Double.NEGATIVE_INFINITY;
+            for (int j = 0; j < m; j++) {
+                logPosteriors[j] = Math.log(weights.get(j))
+                        + computeLogBernoulliLikelihood(bv,
+                                centroids.get(j));
+                maxLog = Math.max(maxLog, logPosteriors[j]);
+            }
+
+            double sumExp = 0.0;
+            for (int j = 0; j < m; j++) {
+                sumExp += Math.exp(logPosteriors[j] - maxLog);
+            }
+            double logMarginal = maxLog + Math.log(sumExp);
 
             for (int j = 0; j < m; j++) {
-                double likelihood = computeBernoulliLikelihood(bv,
-                        centroids.get(j), d);
-                probMatrix[i][j] = (weights.get(j) * likelihood)
-                        / marginalProb;
+                probMatrix[i][j] = Math.exp(logPosteriors[j] - logMarginal);
             }
         }
 
@@ -305,8 +428,8 @@ public final class MixtureClassifier {
      */
     public static double computeBernoulliLikelihood(BinaryVector vector,
             Centroid centroid, int d) {
-        Objects.requireNonNull(vector, "BinaryVector must not be null");
-        Objects.requireNonNull(centroid, "Centroid must not be null");
+        Objects.requireNonNull(vector, BINARY_VECTOR_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroid, CENTROID_MUST_NOT_BE_NULL);
 
         double likelihood = 1.0;
         for (int k = 0; k < d && k < vector.getLength(); k++) {
@@ -348,7 +471,7 @@ public final class MixtureClassifier {
     public static double computeMarginalProbability(BinaryVector vector,
             InfiniteCentroids centroids,
             DoubleVector weights, int m, int d) {
-        Objects.requireNonNull(vector, "BinaryVector must not be null");
+        Objects.requireNonNull(vector, BINARY_VECTOR_MUST_NOT_BE_NULL);
         Objects.requireNonNull(centroids, INFINITE_CENTROIDS_MUST_NOT_BE_NULL);
         Objects.requireNonNull(weights, WEIGHTS_VECTOR_MUST_NOT_BE_NULL);
 
@@ -362,40 +485,184 @@ public final class MixtureClassifier {
     }
 
     /**
-     * Computes the log-likelihood of the data under the current mixture model.
+     * Computes the log<sub>2</sub>-likelihood of the data under the current
+     * mixture model.
      * <p>
-     * Used for convergence checking: LL = sum_i log(P(x_i)).
+     * Equivalent to C function {@code mixture_likelihood()} from
+     * {@code mixture.c}: L = sum_i log_2(m_fM(x_i)), the sum of log<sub>2</sub>
+     * marginal probabilities over all vectors. Used for the EM convergence
+     * check against C {@code _L_EPSILON}. Evaluated in the log domain for the
+     * same underflow reasons as {@link #calculateMatrix}.
      * </p>
      *
-     * @param probMatrix
-     *            the posterior probability matrix
+     * @param vectors
+     *            the set of binary vectors (n observations)
+     * @param centroids
+     *            the current centroid estimates (m components)
      * @param weights
      *            class prior probabilities
-     * @param n
-     *            number of observations
      * @param m
      *            number of mixture components
-     * @return the log-likelihood value
+     * @return the log<sub>2</sub>-likelihood value
      */
-    public static double computeLogLikelihood(double[][] probMatrix,
-            DoubleVector weights, int n, int m) {
-        Objects.requireNonNull(probMatrix,
-                PROBABILITY_MATRIX_MUST_NOT_BE_NULL);
+    public static double mixtureLikelihood(VectorSet vectors,
+            InfiniteCentroids centroids, DoubleVector weights, int m) {
+        Objects.requireNonNull(vectors, VECTOR_SET_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroids, INFINITE_CENTROIDS_MUST_NOT_BE_NULL);
         Objects.requireNonNull(weights, WEIGHTS_VECTOR_MUST_NOT_BE_NULL);
 
-        // Compute marginal probabilities for each observation
+        BinaryVector[] vectorArray = vectors.getElements()
+                .toArray(new BinaryVector[0]);
+
         double logLikelihood = 0.0;
-        for (int i = 0; i < n; i++) {
-            double marginalProb = 0.0;
+        double[] logTerms = new double[m];
+        double ln2 = Math.log(2.0);
+
+        for (BinaryVector bv : vectorArray) {
+            double maxLog = Double.NEGATIVE_INFINITY;
             for (int j = 0; j < m; j++) {
-                marginalProb += weights.get(j) * probMatrix[i][j];
+                logTerms[j] = Math.log(weights.get(j))
+                        + computeLogBernoulliLikelihood(bv,
+                                centroids.get(j));
+                maxLog = Math.max(maxLog, logTerms[j]);
             }
-            if (marginalProb > AlgorithmConfig.NUMERICAL_STABILITY_EPSILON) {
-                logLikelihood += Math.log(marginalProb);
-            } else {
-                logLikelihood += Math
-                        .log(AlgorithmConfig.NUMERICAL_STABILITY_EPSILON);
+            double sumExp = 0.0;
+            for (int j = 0; j < m; j++) {
+                sumExp += Math.exp(logTerms[j] - maxLog);
             }
+            // log2(m_fM(x)) = (maxLog + log(sumExp)) / ln(2)
+            logLikelihood += (maxLog + Math.log(sumExp)) / ln2;
+        }
+        return logLikelihood;
+    }
+
+    /**
+     * Computes the log<sub>2</sub>-likelihood of the data under the mixture
+     * model defined by already-fitted centroids.
+     * <p>
+     * Convenience wrapper around
+     * {@link #mixtureLikelihood(VectorSet, InfiniteCentroids, DoubleVector, int)}
+     * that rebuilds the class-prior vector from the weights stored on the
+     * centroids (which {@link #applyMixtureClassifier} sets at the end of a
+     * fit). Falls back to uniform weights when the stored weights are absent or
+     * degenerate. Used to compare several EM fits, mirroring the C robustness
+     * test which keeps the fit with the highest likelihood.
+     * </p>
+     *
+     * @param vectors
+     *            the set of binary vectors (must not be null)
+     * @param centroids
+     *            the fitted centroids carrying their final weights (must not be
+     *            null)
+     * @return the log<sub>2</sub>-likelihood value
+     */
+    public static double mixtureLogLikelihood(VectorSet vectors,
+            InfiniteCentroids centroids) {
+        Objects.requireNonNull(vectors, VECTOR_SET_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroids, INFINITE_CENTROIDS_MUST_NOT_BE_NULL);
+
+        int m = centroids.size();
+        DoubleVector weights = weightsFromCentroids(centroids);
+        return mixtureLikelihood(vectors, centroids, weights, m);
+    }
+
+    /**
+     * Assigns every vector to its most probable mixture component.
+     * <p>
+     * Equivalent to the final clustering phase of C {@code build_cluster()} /
+     * {@code class_of_vector()} in {@code mixture.c}: each vector is placed
+     * into the component with the highest posterior probability of belonging,
+     * P(j | x), computed with the final class weights stored on the centroids.
+     * Ties keep the lowest component index, matching the C
+     * {@code if (max < P[j])} comparison.
+     * </p>
+     *
+     * @param vectors
+     *            the set of binary vectors that were fitted by EM (must not be
+     *            null)
+     * @param centroids
+     *            the fitted centroids (must not be null); their stored weights
+     *            serve as the class priors
+     * @return a zero-based component index per input vector, in vector-set
+     *         order
+     */
+    public static int[] computeAssignments(VectorSet vectors,
+            InfiniteCentroids centroids) {
+        Objects.requireNonNull(vectors, VECTOR_SET_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroids, INFINITE_CENTROIDS_MUST_NOT_BE_NULL);
+
+        int m = centroids.size();
+        int n = vectors.size();
+        DoubleVector weights = weightsFromCentroids(centroids);
+        double[][] probMatrix = calculateMatrix(centroids, vectors, weights, m);
+
+        int[] assignments = new int[n];
+        for (int i = 0; i < n; i++) {
+            // Mirrors class_of_vector(): strict > keeps the lowest index on
+            // ties.
+            int best = 0;
+            double bestProb = probMatrix[i][0];
+            for (int j = 1; j < m; j++) {
+                if (bestProb < probMatrix[i][j]) {
+                    bestProb = probMatrix[i][j];
+                    best = j;
+                }
+            }
+            assignments[i] = best;
+        }
+        return assignments;
+    }
+
+    /**
+     * Rebuilds the class-prior vector from the weights stored on the centroids.
+     * Falls back to uniform weights when no usable weights are present (for
+     * example centroids that never went through
+     * {@link #applyMixtureClassifier}).
+     */
+    private static DoubleVector weightsFromCentroids(
+            InfiniteCentroids centroids) {
+        int m = centroids.size();
+        DoubleVector weights = new DoubleVector(m);
+        double total = 0.0;
+        boolean usable = m > 0;
+        for (int j = 0; j < m; j++) {
+            double w = centroids.get(j).getWeight();
+            if (!Double.isFinite(w) || w < 0.0) {
+                usable = false;
+                break;
+            }
+            total += w;
+            weights.set(j, w);
+        }
+        if (!usable || total <= 0.0 || !Double.isFinite(total)) {
+            for (int j = 0; j < m; j++) {
+                weights.set(j, 1.0 / m);
+            }
+        }
+        return weights;
+    }
+
+    /**
+     * Computes log P(x | component) for a single vector under the Bernoulli
+     * model: sum_k x[k]*log(b[k]) + (1-x[k])*log(1-b[k]).
+     * <p>
+     * Log-domain twin of {@link #computeBernoulliLikelihood}; centroid values
+     * are clamped to {@code [eps, 1-eps]} so the logarithms stay finite.
+     * </p>
+     */
+    private static double computeLogBernoulliLikelihood(BinaryVector vector,
+            Centroid centroid) {
+        Objects.requireNonNull(vector, BINARY_VECTOR_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroid, CENTROID_MUST_NOT_BE_NULL);
+
+        double epsilon = AlgorithmConfig.NUMERICAL_STABILITY_EPSILON;
+        int d = Math.min(vector.getLength(), centroid.getLength());
+        double logLikelihood = 0.0;
+        for (int k = 0; k < d; k++) {
+            double prob = Math.clamp(centroid.get(k), epsilon,
+                    1.0 - epsilon);
+            logLikelihood += vector.get(k) == 1 ? Math.log(prob)
+                    : Math.log(1.0 - prob);
         }
         return logLikelihood;
     }

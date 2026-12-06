@@ -17,6 +17,7 @@ import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.upload.Upload;
 import com.vaadin.flow.component.upload.UploadTester;
 import com.vaadin.flow.component.sidenav.SideNav;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,6 +47,27 @@ import org.binclass.ui.classify.localsearch.RouteLocalSearchView;
 @ViewPackages(classes = {
         RouteGlaView.class, RouteLocalSearchView.class })
 class RouteGlaViewBrowserlessTest extends BrowserlessTest {
+
+    /** View whose real background search must be drained after the test. */
+    private RouteGlaView searchView;
+
+    /**
+     * Waits for a started search to finish (or gives up after a bounded poll)
+     * and unregisters its view model so its events stop leaking into the
+     * JVM-wide {@code EventBus} and polluting later tests' view models.
+     */
+    @AfterEach
+    void drainBackgroundSearch() throws Exception {
+        if (searchView != null) {
+            GlaViewModel vm = viewModel(searchView);
+            for (int i = 0; i < 500 && vm.running().peek(); i++) {
+                Thread.sleep(10);
+            }
+            vm.cancel();
+            vm.unregister();
+            searchView = null;
+        }
+    }
 
     /** Reads a classpath resource into bytes. */
     private static byte[] readResource(String name) throws Exception {
@@ -107,6 +129,7 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
 
         // Clicking Run starts the search: running flips to true synchronously.
         test(run).click();
+        searchView = view;
         assertTrue(vm.running().peek());
         // FormLayout is hidden while running.
         assertFalse(formLayout.isVisible());
@@ -194,6 +217,7 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         assertTrue(test(run).isUsable());
 
         test(run).click();
+        searchView = view;
         assertTrue(vm.running().peek());
     }
 

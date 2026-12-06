@@ -42,6 +42,7 @@ import org.binclass.algorithms.io.CentroidWriter;
 import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.partition.Centroid;
 import org.binclass.components.partition.CentroidData;
+import org.binclass.components.partition.Partition;
 import org.binclass.components.report.ReportComponent;
 import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
@@ -89,6 +90,7 @@ public class RouteMixtureView extends VerticalLayout
     private final ProgressBar progress = new ProgressBar(0, 1);
     private final Div statusText = new Div();
     private final VerticalLayout summaryContent = new VerticalLayout();
+    private final Partition partitionView = new Partition();
     private final VerticalLayout centroidView = new VerticalLayout();
     private final ReportComponent reportComponent = new ReportComponent();
     private final Tree dendrogram = new Tree();
@@ -122,6 +124,8 @@ public class RouteMixtureView extends VerticalLayout
         // Bind signals to components.
         runButton.setEnabled(true);
         runButton.bindEnabled(viewModel.canRun());
+        partitionView.setId("partition-view");
+        partitionView.bindPartitionModel(viewModel.partitionModel());
         centroidView.setId("centroid-view");
         reportComponent.setId("report-component-mixture");
         reportBinding = ReportTab.bind(reportComponent,
@@ -218,12 +222,13 @@ public class RouteMixtureView extends VerticalLayout
                 "Convergence threshold in the open interval (0, 0.5).");
         mixtureClassesField.setLabel("mixture-classes (-k)");
         mixtureClassesField.setTooltipText(
-                "Number of initial mixture components; mapped to a one-based "
-                        + "internal count internally.");
+                "Number of mixture components (clusters) produced by the EM "
+                        + "fit, same meaning as the C -k flag.");
         mixtureClassesField.setMin(1);
         sampleMixtureField.setLabel("sample-mixture (-s)");
         sampleMixtureField.setTooltipText(
-                "Number of EM components used by the classifier (defaults to 2).");
+                "Number of EM repetitions; the fit with the highest "
+                        + "likelihood is kept (defaults to 2).");
         sampleMixtureField.setMin(1);
         jeffreysPriorField.setLabel("jeffreys-prior (-J)");
         jeffreysPriorField.setTooltipText(
@@ -265,7 +270,13 @@ public class RouteMixtureView extends VerticalLayout
                 downloadControls);
         searchCard.add(searchPanel);
         mixTabs.add("Search", searchCard);
-        mixTabs.add("Partition", centroidView);
+        // Partition tab shows the fitted partition (one cluster per component)
+        // plus the per-component centroids below it.
+        VerticalLayout partitionContent = new VerticalLayout(partitionView,
+                centroidView);
+        partitionContent.setSpacing(true);
+        partitionContent.setSizeFull();
+        mixTabs.add("Partition", partitionContent);
         mixTabs.add("Report", reportComponent);
 
         VerticalLayout dendrogramPanel = new VerticalLayout(
@@ -330,8 +341,9 @@ public class RouteMixtureView extends VerticalLayout
 
     /**
      * Renders one {@link Centroid} per fitted mixture component into the
-     * Partition tab. Called reactively whenever the view model publishes a new
-     * fit; a null result clears the area so it stays unpopulated before a run.
+     * centroid area of the Partition tab. Called reactively whenever the view
+     * model publishes a new fit; a null result clears the area so it stays
+     * unpopulated before a run.
      */
     private void renderCentroids(@Nullable InfiniteCentroids centroids) {
         centroidView.removeAll();

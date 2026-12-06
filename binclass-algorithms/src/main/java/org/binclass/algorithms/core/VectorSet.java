@@ -173,12 +173,17 @@ public final class VectorSet implements Iterable<BinaryVector> {
 
     /**
      * Returns the underlying collection of elements.
+     * <p>
+     * The order is the insertion order, matching the C {@code ST} array
+     * produced by {@code st_to_array()} from {@code binset.h}. (The backing
+     * {@link IdentityHashMap} iterates in hash order, so the separately
+     * maintained insertion-order list is used here.)
      *
-     * @return an unmodifiable view of the elements
+     * @return an unmodifiable view of the elements in insertion order
      */
     @SuppressWarnings("null")
     public Collection<BinaryVector> getElements() {
-        return Collections.unmodifiableCollection(elements.keySet());
+        return Collections.unmodifiableList(insertionOrder);
     }
 
     /**

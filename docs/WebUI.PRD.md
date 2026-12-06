@@ -1052,15 +1052,15 @@ RouteIdentifyView extends VerticalLayout   (@Route("identify"))
 Fit a Gaussian-mixture-like (Bernoulli) model via EM and return fitted centroids.
 
 ### 9.1 Algorithm entry point
-- `MixtureClassifier.applyMixtureClassifier(vectorSet, centroids, sampleMixture)` → `InfiniteCentroids`.
+- `MixtureClassifier.applyMixtureClassifier(vectorSet, centroids, numComponents)` → `InfiniteCentroids` (EM fit; mirrors C's `mixture_classifier()` including `pick_centroids` initialization and the `|L − L'| ≤ 0.1` log2-likelihood convergence criterion).
 
 ### 9.2 Parameters → control
 
 | Flag | Type | Control | Default |
 |------|------|---------|---------|
 | `-E` epsilon | double | `NumberField` | 0.001 |
-| `-k` mixtureClasses | int | `IntegerField` (+1 internally) | 2 |
-| `-s` sampleMixture | int | `IntegerField` | 2 |
+| `-k` mixtureClasses | int | `IntegerField` (raw value = component count, same as C) | 2 |
+| `-s` sampleMixture | int | `IntegerField` (EM repetitions; best likelihood kept, as in C) | 2 |
 
 ### 9.4 UI skeleton
 
@@ -1088,7 +1088,7 @@ RouteMixtureView extends VerticalLayout   (@Route("mixture"))
 ```
 
 **Flow (MVVM):** mirrors §3.4/§4 — `#run-mixture` click → view calls `viewModel.setForm(buildForm())` then
-`viewModel.run(runButton)`. The VM builds a config for the EM mixture classifier from the form record (`-k` +1 internally, `sampleMixture`, epsilon), submits to the single-threaded executor, disables the button with `setDisableOnClick(true)`, and hides the form revealing the results tab sheet. On completion/cancellation the button is re-enabled and the future cancelled in `onDetach(...)`.
+`viewModel.run(runButton)`. The VM builds a config for the EM mixture classifier from the form record (`-k` = number of components, `-s` EM repetitions with best-likelihood selection, epsilon), submits to the single-threaded executor, disables the button with `setDisableOnClick(true)`, and hides the form revealing the results tab sheet. On completion/cancellation the button is re-enabled and the future cancelled in `onDetach(...)`.
 - **Upload.** Data is supplied through a single Vaadin `Upload` (`id="filebase"`) that reads `.hdr`/`.dat` into memory via a `MemoryBuffer` (no temp files), mirroring §3.2.2/§4 — uploading a header/data pair parses the vectors and enables *Run* only after they load; *Run* stays disabled before upload.
 - **Centroid view.** The fitted `InfiniteCentroids` are shown in the `Centroid` component (`id="centroid-view"`) once classification completes.
 - **Dendrogram tab.** A *Generate dendrogram* button (`id="generate-tree-mixture"`) sits above the Tree component; it is disabled until classification completes (bound to the result signal / not running). Clicking it posts `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` (or `makeTreePnn2` for Hellinger) to a background task; on completion the flattened `TreeModel` updates the bound signal and the Tree component (`id="dendrogram-mixture"`) re-renders. Building is lazy — the centroid view shows immediately while the dendrogram is generated only when asked. jeffreysPrior comes from the config.
