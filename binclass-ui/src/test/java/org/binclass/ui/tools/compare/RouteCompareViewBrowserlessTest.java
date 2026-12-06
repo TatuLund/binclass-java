@@ -18,13 +18,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 
 import org.binclass.algorithms.compare.ComparisonResult;
-import org.binclass.algorithms.core.Partition;
 import org.binclass.ui.tools.comparison.ComparisonMatrix;
 
 /**
@@ -85,7 +85,7 @@ class RouteCompareViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
-    void runDisabledBeforeUpload() throws Exception {
+    void runDisabledBeforeUpload() {
         navigate(RouteCompareView.class);
         Button run = find(Button.class).withId("run-compare").single();
         runPendingSignalsTasks();
@@ -117,8 +117,9 @@ class RouteCompareViewBrowserlessTest extends BrowserlessTest {
         assertNotNull(result);
 
         Div distanceText = find(Div.class).withId("compare-distance").single();
-        assertTrue(distanceText.getText().contains("COMPARISON RESULTS"));
-        assertTrue(distanceText.getText().contains("Overall distance = "));
+        assertEquals(String.format(java.util.Locale.ROOT,
+                "Overall distance = %.4f", result.distance()),
+                distanceText.getText());
 
         ComparisonMatrix matrix = find(ComparisonMatrix.class)
                 .withId("compare-matrix").single();
@@ -156,7 +157,7 @@ class RouteCompareViewBrowserlessTest extends BrowserlessTest {
 
         assertEquals(1, viewModel(view).printMode().peek());
         assertFalse(viewModel(view).exactMatches().peek());
-        assertTrue(viewModel(view).result().peek() == null);
+        assertNull(viewModel(view).result().peek());
     }
 
     @Test

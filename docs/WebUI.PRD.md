@@ -1236,7 +1236,7 @@ RouteCompareView extends VerticalLayout   (@Route("compare"))
 │   ├─ Upload           uploader       id="compare-uploader"     (3 files: …partition1, …partition2, header)
 │   ├─ Checkbox         exactMatches   id="exact-matches"        (-M; literal class index vs nearest-centroid)
 │   └─ Select           printMode      id="print-mode"           1/2/3
-├─ Div          distanceText         id="compare-distance"       (nearness distance + rendered matrix, JSoup-sanitized)
+├─ Div          distanceText         id="compare-distance"       (overall nearness distance only, four decimals)
 └─ ComparisonMatrix matrixComponent  id="compare-matrix"         (contingency table, extracted component — see §12.5)
 ```
 
@@ -1290,8 +1290,9 @@ CSS file imported via `@StyleSheet`.
 - **Flow.** `#run-compare` click → view calls `viewModel.run()`. The view binds `distanceText` text and the matrix component's
   `render(...)` to the `result` signal via `Signal.effect`, so both update together when a result arrives. On *New search* the
   buffers are cleared and the form restored.
-- **Distance text (`#compare-distance`).** Shows the nearness distance formatted to four decimals plus the full rendered matrix
-  string (`ComparisonResult.render()`) below it, JSoup-sanitized in content mode (Agents.md) since it carries class/strain text.
+- **Distance text (`#compare-distance`).** Shows only the overall nearness distance formatted to four decimals
+  (`Overall distance = %.4f`). Cluster-to-cluster detail already lives in the contingency matrix below, so the full rendered
+  report (`ComparisonResult.render()`) is not repeated here.
 
 ### 12.7 Testing
 - **Unit — `CompareViewModelTest` (`binclass-ui`).** Form → result mapping: `printMode` and `exactMatches` propagate into the
@@ -1304,8 +1305,8 @@ CSS file imported via `@StyleSheet`.
 - **BrowserlessTests — `RouteCompareViewBrowserlessTest` (`binclass-ui`).** Drive the upload of three files and assert *Run*
   enables only when one `partition1`, one `partition2`, and one header are present; a partition that fails to parse with the
   shared header shows an error notification; fabricate a `ComparisonResult` (or call
-  `PartitionComparator.comparePartitions` on small partitions) and assert `#compare-distance` shows the distance + rendered
-  matrix and `#compare-matrix` populates with the right rows/columns. Assert *New search* clears the form.
+  `PartitionComparator.comparePartitions` on small partitions) and assert `#compare-distance` shows only the overall distance
+  and `#compare-matrix` populates with the right rows/columns. Assert *New search* clears the form.
 - **Playwright IT — `CompareViewIT` (`binclass-ui`).** Every control renders (exact-matches checkbox, print-mode select); a real
   run shows the distance text and the contingency matrix; uploading two files or mismatched lengths disables *Run* with the
   expected reason. (Matrix rendering covered by `ComparisonMatrixTest`; Playwright IT confirms end-to-end wiring.)

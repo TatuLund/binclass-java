@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import com.vaadin.flow.signals.Signal;
-import org.jsoup.Jsoup;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.compare.ComparisonResult;
@@ -163,9 +162,10 @@ public class RouteCompareView extends VerticalLayout {
         Partition partition2 = viewModel.partition2();
         matrixComponent.render(result, partition1, partition2);
 
-        String rendered = Jsoup.parseBodyFragment(result.render()).body()
-                .text();
-        distanceText.setText(rendered);
+        // Per-cluster detail already lives in the matrix below, so the
+        // distance text carries only the overall nearness distance.
+        distanceText.setText(String.format(java.util.Locale.ROOT,
+                "Overall distance = %.4f", result.distance()));
     }
 
     private void showParseErrorIfNeeded() {
