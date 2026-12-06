@@ -57,9 +57,9 @@ class RouteSemiCumulativeViewBrowserlessTest extends BrowserlessTest {
     private RouteSemiCumulativeView searchView;
 
     /**
-     * Drains any search started by a test before tearing it down: waits for the
-     * background search to finish (bounded), then cancels and unregisters the
-     * view model so stale events stop being posted.
+     * Drains any search started by a test before tearing it down: waits for
+     * the background search to finish (bounded), then cancels and unregisters
+     * the view model so stale events stop being posted.
      */
     @AfterEach
     void drainBackgroundSearch() throws Exception {
