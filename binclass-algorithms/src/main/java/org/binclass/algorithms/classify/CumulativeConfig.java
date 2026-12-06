@@ -59,10 +59,15 @@ public record CumulativeConfig(
          */
         int n) {
 
+    /** Default delta value, matching C {@code real_delta_value} in vars.c. */
+    public static final int DEFAULT_DELTA = 8000;
+
     /**
      * Creates a CumulativeConfig with default values.
      * <p>
-     * Default configuration: delta=1, all flags disabled except
+     * Default configuration mirrors the C globals in {@code vars.c}:
+     * {@code real_delta_value = 8000} with {@code fixed_delta = TRUE} (no
+     * delta flag keeps the value fixed), all flags disabled except
      * bayesianPredictive=true.
      * </p>
      *
@@ -70,10 +75,10 @@ public record CumulativeConfig(
      */
     public static CumulativeConfig defaults() {
         return new CumulativeConfig(
-                1, // default delta
+                DEFAULT_DELTA, // default delta (C: real_delta_value = 8000)
                 false, // cumulativeAnalysis disabled by default
                 0, // no samples limit
-                false, // fixedDelta not set
+                true, // fixedDelta set (C: fixed_delta = TRUE by default)
                 true, // bayesianPredictive enabled by default
                 false, // testFeatureSignificance disabled
                 true, // cumSaveByPf enabled by default

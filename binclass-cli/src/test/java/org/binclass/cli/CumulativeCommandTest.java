@@ -13,9 +13,7 @@ import java.util.Map;
 
 import org.binclass.algorithms.classify.CumulativeClassifier;
 import org.binclass.algorithms.classify.CumulativeConfig;
-import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.VectorSet;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,6 +33,23 @@ public class CumulativeCommandTest {
         args = TestUtils.createTestArgs("test");
     }
 
+    /**
+     * Asserts the C-parity default configuration produced when no delta or mode
+     * flags are given (vars.c: real_delta_value=8000, fixed_delta=TRUE).
+     */
+    private static void assertDefaultConfig(CumulativeConfig config) {
+        assertEquals(8000, config.delta());
+        assertFalse(config.cumulativeAnalysis()); // default false
+        assertEquals(0, config.cumulativeSamples());
+        assertTrue(config.fixedDelta());
+        assertTrue(config.bayesianPredictive()); // default true
+        assertFalse(config.testFeatureSignificance());
+        assertTrue(config.cumSaveByPf()); // default true
+        assertFalse(config.cumNoNewClasses());
+        assertFalse(config.inOrder()); // default false
+        assertEquals(0.001, config.epsilon(), 0.0); // default epsilon
+    }
+
     @Test
     void testExecuteWithDefaultParameters() throws Exception {
         // Setup - default parameters for cumulative classification
@@ -51,7 +66,7 @@ public class CumulativeCommandTest {
                     .forClass(CumulativeConfig.class);
 
             // Execute - should run cumulative classification with default
-            // delta=1
+            // parameters
             int result = command.execute(args);
 
             assertEquals(0, result);
@@ -61,18 +76,7 @@ public class CumulativeCommandTest {
                     () -> CumulativeClassifier.doCumulativeClassification(
                             any(VectorSet.class), configCaptor.capture()));
 
-            CumulativeConfig capturedConfig = configCaptor.getValue();
-            assertEquals(1, capturedConfig.delta());
-            assertFalse(capturedConfig.cumulativeAnalysis()); // default false
-            assertEquals(0, capturedConfig.cumulativeSamples());
-            assertFalse(capturedConfig.fixedDelta());
-            assertTrue(capturedConfig.bayesianPredictive()); // default true
-            assertFalse(capturedConfig.testFeatureSignificance());
-            assertTrue(capturedConfig.cumSaveByPf()); // default true
-            assertFalse(capturedConfig.cumNoNewClasses());
-            assertFalse(capturedConfig.inOrder()); // default false
-            assertEquals(0.001, capturedConfig.epsilon(), 0.0); // default
-                                                                // epsilon
+            assertDefaultConfig(configCaptor.getValue());
         }
     }
 
@@ -104,10 +108,12 @@ public class CumulativeCommandTest {
                             any(VectorSet.class), configCaptor.capture()));
 
             CumulativeConfig capturedConfig = configCaptor.getValue();
-            assertEquals(1, capturedConfig.delta());
+            // C-parity defaults (vars.c): real_delta_value=8000,
+            // fixed_delta=TRUE
+            assertEquals(8000, capturedConfig.delta());
             assertFalse(capturedConfig.cumulativeAnalysis());
             assertEquals(0, capturedConfig.cumulativeSamples());
-            assertFalse(capturedConfig.fixedDelta());
+            assertTrue(capturedConfig.fixedDelta());
             assertTrue(capturedConfig.bayesianPredictive());
             assertFalse(capturedConfig.testFeatureSignificance());
             assertTrue(capturedConfig.cumSaveByPf());
@@ -145,10 +151,12 @@ public class CumulativeCommandTest {
                             any(VectorSet.class), configCaptor.capture()));
 
             CumulativeConfig capturedConfig = configCaptor.getValue();
-            assertEquals(1, capturedConfig.delta());
+            // C-parity defaults (vars.c): real_delta_value=8000,
+            // fixed_delta=TRUE
+            assertEquals(8000, capturedConfig.delta());
             assertFalse(capturedConfig.cumulativeAnalysis());
             assertEquals(0, capturedConfig.cumulativeSamples());
-            assertFalse(capturedConfig.fixedDelta());
+            assertTrue(capturedConfig.fixedDelta());
             assertTrue(capturedConfig.bayesianPredictive());
             assertFalse(capturedConfig.testFeatureSignificance());
             assertTrue(capturedConfig.cumSaveByPf());
@@ -186,10 +194,12 @@ public class CumulativeCommandTest {
                             any(VectorSet.class), configCaptor.capture()));
 
             CumulativeConfig capturedConfig = configCaptor.getValue();
-            assertEquals(1, capturedConfig.delta());
+            // C-parity defaults (vars.c): real_delta_value=8000,
+            // fixed_delta=TRUE
+            assertEquals(8000, capturedConfig.delta());
             assertFalse(capturedConfig.cumulativeAnalysis());
             assertEquals(0, capturedConfig.cumulativeSamples());
-            assertFalse(capturedConfig.fixedDelta());
+            assertTrue(capturedConfig.fixedDelta());
             assertTrue(capturedConfig.bayesianPredictive()); // default true
             assertFalse(capturedConfig.testFeatureSignificance());
             assertTrue(capturedConfig.cumSaveByPf());
@@ -228,10 +238,12 @@ public class CumulativeCommandTest {
                             any(VectorSet.class), configCaptor.capture()));
 
             CumulativeConfig capturedConfig = configCaptor.getValue();
-            assertEquals(1, capturedConfig.delta());
+            // C-parity defaults (vars.c): real_delta_value=8000,
+            // fixed_delta=TRUE
+            assertEquals(8000, capturedConfig.delta());
             assertFalse(capturedConfig.cumulativeAnalysis());
             assertEquals(0, capturedConfig.cumulativeSamples());
-            assertFalse(capturedConfig.fixedDelta());
+            assertTrue(capturedConfig.fixedDelta());
             assertTrue(capturedConfig.bayesianPredictive());
             assertFalse(capturedConfig.testFeatureSignificance());
             assertTrue(capturedConfig.cumSaveByPf());
@@ -268,10 +280,12 @@ public class CumulativeCommandTest {
                             any(VectorSet.class), configCaptor.capture()));
 
             CumulativeConfig capturedConfig = configCaptor.getValue();
-            assertEquals(1, capturedConfig.delta());
+            // C-parity defaults (vars.c): real_delta_value=8000,
+            // fixed_delta=TRUE
+            assertEquals(8000, capturedConfig.delta());
             assertFalse(capturedConfig.cumulativeAnalysis());
             assertEquals(0, capturedConfig.cumulativeSamples());
-            assertFalse(capturedConfig.fixedDelta());
+            assertTrue(capturedConfig.fixedDelta());
             assertTrue(capturedConfig.bayesianPredictive());
             assertFalse(capturedConfig.testFeatureSignificance());
             assertTrue(capturedConfig.cumSaveByPf());
@@ -326,7 +340,7 @@ public class CumulativeCommandTest {
 
     @Test
     void testExecuteWithDefaultDelta() throws Exception {
-        // Setup - no delta specified, should default to 1
+        // Setup - no delta specified, should default to the C-parity value 8000
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
 
         try (var mockedLoader = mockStatic(DataLoader.class);
@@ -339,7 +353,7 @@ public class CumulativeCommandTest {
             ArgumentCaptor<CumulativeConfig> configCaptor = ArgumentCaptor
                     .forClass(CumulativeConfig.class);
 
-            // Execute - should use default delta=1
+            // Execute - should use default delta=8000 (C vars.c parity)
             int result = command.execute(args);
 
             assertEquals(0, result);
@@ -349,18 +363,7 @@ public class CumulativeCommandTest {
                     () -> CumulativeClassifier.doCumulativeClassification(
                             any(VectorSet.class), configCaptor.capture()));
 
-            CumulativeConfig capturedConfig = configCaptor.getValue();
-            assertEquals(1, capturedConfig.delta());
-            assertFalse(capturedConfig.cumulativeAnalysis());
-            assertEquals(0, capturedConfig.cumulativeSamples());
-            assertFalse(capturedConfig.fixedDelta()); // no -D flag
-            assertTrue(capturedConfig.bayesianPredictive());
-            assertFalse(capturedConfig.testFeatureSignificance());
-            assertTrue(capturedConfig.cumSaveByPf());
-            assertFalse(capturedConfig.cumNoNewClasses());
-            assertFalse(capturedConfig.inOrder()); // default false
-            assertEquals(0.001, capturedConfig.epsilon(), 0.0); // default
-                                                                // epsilon
+            assertDefaultConfig(configCaptor.getValue());
         }
     }
 

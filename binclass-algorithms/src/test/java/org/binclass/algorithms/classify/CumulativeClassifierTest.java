@@ -52,15 +52,30 @@ class CumulativeClassifierTest {
             vectors.addElement(v);
         }
 
+        // With the C-parity default (delta=8000, fixed) the cost of starting a
+        // new singleton class for a 3-bit vector (3 - log2(8000)) is lower than
+        // the Bayesian distance of joining the identical-vector class, so each
+        // vector becomes its own class. Verified against original/binclass_gcc
+        // (cumulative on 10 identical 3-bit vectors) which also yields 10
+        // classes.
         CumulativeConfig config = CumulativeConfig.defaults();
         DynamicPartition result = CumulativeClassifier
                 .doCumulativeClassification(vectors, config);
 
         assertNotNull(result);
+        assertEquals(10, result.size(),
+                "delta=8000 default should create one class per identical vector");
 
-        // All similar vectors should be in the same class (or few classes)
-        assertTrue(result.size() >= 1 && result.size() <= 3,
-                "Similar vectors should cluster together");
+        // With a tiny delta the new-class cost (3 - log2(1) = 3) exceeds the
+        // Bayesian distance of the existing class, so the identical vectors
+        // collapse into a single class instead.
+        DynamicPartition clustered = CumulativeClassifier
+                .doCumulativeClassification(vectors,
+                        config.withDelta(1).withFixedDelta(true));
+
+        assertNotNull(clustered);
+        assertEquals(1, clustered.size(),
+                "tiny delta should cluster identical vectors into one class");
     }
 
     @Test
@@ -711,22 +726,26 @@ class CumulativeClassifierTest {
     @Test
     void testSCModeNonCumCreatesMultipleClasses() {
         // SC -n mode (bayesianPredictive=false, cumNoNewClasses=true) must
-        // create
-        // multiple classes on distinct vectors rather than collapsing to one.
-        // This
-        // exercises the calculateStochasticComplexityX branch of
-        // findBestSCClass.
-        int dim = 5;
+        // create multiple classes on well-separated clusters rather than
+        // collapsing to one. This exercises the calculateStochasticComplexityX
+        // branch of findBestSCClass. The dataset is two well-separated
+        // 5-of-10-bit clusters (1111100000 and 0000011111), each repeated six
+        // times; the original C implementation (verified by running
+        // binclass_gcc cumulative -S -n) finds exactly 2 classes on it, while
+        // the near-degenerate zeros+unit-vectors set collapses to 1 class.
+        int dim = 10;
         VectorSet vectors = new VectorSet();
-        // all-zeros cluster plus each unit vector, repeated so clusters are
-        // real
+        int[] clusterA = new int[dim];
+        for (int b = 0; b < 5; b++) {
+            clusterA[b] = 1;
+        }
+        int[] clusterB = new int[dim];
+        for (int b = 5; b < 10; b++) {
+            clusterB[b] = 1;
+        }
         for (int rep = 0; rep < 6; rep++) {
-            vectors.addElement(new BinaryVector(new int[dim], dim));
-            for (int b = 0; b < dim; b++) {
-                int[] el = new int[dim];
-                el[b] = 1;
-                vectors.addElement(new BinaryVector(el, dim));
-            }
+            vectors.addElement(new BinaryVector(clusterA, dim));
+            vectors.addElement(new BinaryVector(clusterB, dim));
         }
 
         // Seed the shared RNG so the shuffle order (and thus final class count)

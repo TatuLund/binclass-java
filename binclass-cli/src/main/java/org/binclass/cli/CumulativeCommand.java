@@ -53,22 +53,20 @@ public class CumulativeCommand implements BaseCommand {
         int cumulativeSamples = parseOptionInt(opts, "-s",
                 "Invalid cumulative_samples: " + opts.get("-s"));
 
+        // C defaults (vars.c): real_delta_value = 8000 with fixed_delta =
+        // TRUE, so running without -D or -d keeps the delta fixed. -D sets a
+        // fixed value; -d sets a decreasing value.
         int realDeltaValue = parseOptionInt(opts, "-D",
-                "Invalid fixed_delta: " + opts.get("-D"));
-        boolean fixedDelta = realDeltaValue > 0;
+                "Invalid fixed_delta: " + opts.get("-D"),
+                CumulativeConfig.DEFAULT_DELTA);
+        boolean fixedDelta = true;
 
-        // Also check for lowercase -d flag (delta without fixed mode)
-        if (!opts.containsKey("-D") && opts.containsKey("-d")) {
+        // Lowercase -d flag: delta without fixed mode, overriding -D.
+        if (opts.containsKey("-d")) {
             int deltaFromLowercase = parseOptionInt(opts, "-d",
                     "Invalid delta value: " + opts.get("-d"));
             realDeltaValue = deltaFromLowercase;
             fixedDelta = false; // -d doesn't set fixed mode
-        } else if (opts.containsKey("-D") && opts.containsKey("-d")) {
-            // If both flags present, lowercase -d overrides for non-fixed delta
-            int deltaFromLowercase = parseOptionInt(opts, "-d",
-                    "Invalid delta value: " + opts.get("-d"));
-            realDeltaValue = deltaFromLowercase;
-            fixedDelta = false;
         }
 
         String filebase = opts.getOrDefault("filebase", args.command());
@@ -83,7 +81,7 @@ public class CumulativeCommand implements BaseCommand {
         VectorSet vectorSet = DataLoader.loadVectors(filebase);
 
         // Determine delta value for cumulative classification
-        int delta = realDeltaValue > 0 ? realDeltaValue : 1;
+        int delta = realDeltaValue;
 
         // Create configuration record with all parameters
         CumulativeConfig config = new CumulativeConfig(

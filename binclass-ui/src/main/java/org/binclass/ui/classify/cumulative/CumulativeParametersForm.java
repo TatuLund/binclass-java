@@ -49,8 +49,9 @@ public record CumulativeParametersForm(
 
     /**
      * Returns the default form values matching
-     * {@link CumulativeConfig#defaults()}. Both {@code -d} and "no delta flag"
-     * start at {@code fixedDelta=false}, so the checkbox is unchecked.
+     * {@link CumulativeConfig#defaults()}. With no delta flag the C original
+     * keeps {@code fixed_delta = TRUE} and {@code real_delta_value = 8000},
+     * so the checkbox starts checked and delta starts at 8000.
      *
      * @return a fresh defaults instance with an empty filebase
      */

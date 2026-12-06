@@ -58,7 +58,7 @@ public final class CumulativeClassifier {
      * @param seed
      *            the seed to initialise the shared random with
      */
-    static void setSeed(long seed) {
+    public static void setSeed(long seed) {
         RANDOM.setSeed(seed);
     }
 
@@ -138,10 +138,13 @@ public final class CumulativeClassifier {
             // DynamicPartition that must replace the current one.
             dynPart = extendWithNewClass(dynPart, bv);
             logger.debug("Vector {} created new class", i + 1);
+            // C's dp_issue logs dp_stochastic_complexity(P) of the extended
+            // partition after dp_extend, not the xnew cost of the vector that
+            // was just added.
             EventBus.get().post(new NewCluster(
                     "cumulative", dynPart.size(),
                     config.bayesianPredictive() ? null
-                            : calculateStochasticComplexityXnew(dynPart, bv)));
+                            : calculateStochasticComplexity(dynPart)));
         } else {
             assignToClass(dynPart, bv, bestClass);
             logger.trace("Vector {} assigned to class {}", i + 1, bestClass);
@@ -188,12 +191,27 @@ public final class CumulativeClassifier {
         // cum_no_new_classes mirrors C's dp_find_class: start with class 1 as
         // the incumbent and never fall back to a new class.
         if (config.cumNoNewClasses()) {
-            return findBestExistingClass(dynPart, bv, config.epsilon());
+            return findBestExistingClass(dynPart, bv);
         }
 
-        int l = bv.getLength();
-        double newClassCost = calculateInitialProb(l - 1,
-                Math.max(config.delta(), 1));
+        // C's dp_issue calls dp_find_class with delta_value(k), where
+        // delta_value(k) = fixed_delta ? real_delta_value :
+        // real_delta_value - k and k is the current number of classes.
+        // Mirror that decrease so the new-class cost rises as classes
+        // accumulate.
+        int k = dynPart.size();
+        int deltaForNewClass = config.fixedDelta() ? config.delta()
+                : config.delta() - k;
+
+        // C computes l = x->length - 1, which is exactly the number of data
+        // bits BinaryVector exposes via getLength() (C stores bits at
+        // indices 1..vec_len-1 with vec_len = length + 1).
+        // When delta drops to <= 0, C's log_2(delta) is -inf (delta = 0) or
+        // NaN (delta < 0), pushing the new-class cost to +inf so no new class
+        // is created; treat that edge case the same instead of throwing.
+        double newClassCost = deltaForNewClass > 0
+                ? calculateInitialProb(bv.getLength(), deltaForNewClass)
+                : Double.POSITIVE_INFINITY;
         double bestDist = newClassCost;
         int bestClass = -1;
 
@@ -252,23 +270,26 @@ public final class CumulativeClassifier {
     }
 
     /**
-     * Finds the existing class with the minimum stochastic complexity increase
+     * Finds the existing class with the minimum Bayesian predictive distance
      * without ever creating a new class.
      * <p>
-     * Equivalent to C {@code dp_find_class} in {@code cum_no_new_classes} mode.
+     * Equivalent to C {@code dp_find_class} in {@code cum_no_new_classes} mode:
+     * the incumbent starts at class 1 and every class is ranked by
+     * {@code dp_prob} (a lower distance is a better fit), so a new class is
+     * never returned.
      * </p>
      */
     private static int findBestExistingClass(DynamicPartition dynPart,
-            BinaryVector bv, double epsilon) {
+            BinaryVector bv) {
         Objects.requireNonNull(dynPart, DYNAMIC_PARTITION_MUST_NOT_BE_NULL);
         Objects.requireNonNull(bv, BINARY_VECTOR_MUST_NOT_BE_NULL);
 
         int bestClass = 1;
-        double bestSC = calculateSCIncrease(dynPart, bv, 1, epsilon);
+        double bestDist = calculateBayesianDistance(dynPart, bv, 1);
         for (int i = 2; i <= dynPart.size(); i++) {
-            double scIncrease = calculateSCIncrease(dynPart, bv, i, epsilon);
-            if (scIncrease < bestSC) {
-                bestSC = scIncrease;
+            double dist = calculateBayesianDistance(dynPart, bv, i);
+            if (dist < bestDist) {
+                bestDist = dist;
                 bestClass = i;
             }
         }
@@ -660,7 +681,10 @@ public final class CumulativeClassifier {
      * vector using the exact C {@code dp_stochastic_complexity_xnew()} formula.
      * <p>
      * Unlike {@link #calculateNewClassSC}, this uses log₂(factorial) terms so
-     * deterministic vectors incur a meaningful, non-zero cost.
+     * deterministic vectors incur a meaningful, non-zero cost. The partition's
+     * existing classes contribute their unchanged bit-coding cost, and the new
+     * vector contributes as an additional singleton class, exactly as the C
+     * implementation sums over the whole class list before adding x.
      * </p>
      */
     public static double calculateStochasticComplexityXnew(
@@ -669,18 +693,83 @@ public final class CumulativeClassifier {
         Objects.requireNonNull(bv, BINARY_VECTOR_MUST_NOT_BE_NULL);
 
         int l = bv.getLength();
-        int k = dynPart.size();
-        int[] freqs = dynPart.getFreqs(1);
-        int n = dynPart.getClusterSize(1) + 1; // total vectors after adding x
+        // C's k counts the new class too; n counts every vector plus x.
+        int k = dynPart.size() + 1;
+        int n = 1;
         double sc2 = 0.0;
-        for (int bit = 0; bit < l && bit < freqs.length; bit++) {
+
+        // Coding of the bits of every existing class, left unchanged.
+        for (int i = 1; i <= dynPart.size(); i++) {
+            int[] f = dynPart.getFreqs(i);
+            int size = dynPart.getClusterSize(i);
+            n += size;
+            for (int bit = 0; bit < l && bit < f.length; bit++) {
+                sc2 += MathUtils.log2Factorial(size + 1);
+                sc2 -= MathUtils.log2Factorial(f[bit]);
+                sc2 -= MathUtils.log2Factorial(size - f[bit]);
+            }
+        }
+
+        // Plus x as a new singleton class.
+        for (int bit = 0; bit < l; bit++) {
             sc2 += MathUtils.log2Factorial(2);
             sc2 -= MathUtils.log2Factorial(bv.get(bit));
             sc2 -= MathUtils.log2Factorial(1 - bv.get(bit));
         }
-        double sc1 = MathUtils.log2Factorial(n);
-        sc1 += MathUtils.log2Factorial(n + k); // n+k-1 with k already 0-based
-                                               // count+...
+
+        // Coding of the codebook. In C this is
+        // lf(n) - Σ lf(size_i) - lf(1) + lf(n+k-1) - lf(n) - lf(k-1);
+        // lf(1) = 0 and the ±lf(n) pair cancels.
+        double sc1 = MathUtils.log2Factorial(n + k - 1)
+                - MathUtils.log2Factorial(k - 1);
+        for (int i = 1; i <= dynPart.size(); i++) {
+            sc1 -= MathUtils.log2Factorial(dynPart.getClusterSize(i));
+        }
+
+        // Stochastic complexity per vector.
+        return (sc1 + sc2) / n;
+    }
+
+    /**
+     * Calculates the stochastic complexity of an existing dynamic partition,
+     * mirroring C {@code dp_stochastic_complexity()} from {@code cumulat.c}:
+     * the total bit-coding cost plus the codebook cost, divided by the number
+     * of vectors. Used for the SC value reported when a new cluster appears.
+     *
+     * @param dynPart
+     *            the dynamic partition; must contain at least one class
+     * @return the stochastic complexity per vector
+     */
+    public static double calculateStochasticComplexity(
+            DynamicPartition dynPart) {
+        Objects.requireNonNull(dynPart, DYNAMIC_PARTITION_MUST_NOT_BE_NULL);
+
+        int l = dynPart.getFreqs(1).length;
+        int k = dynPart.size();
+        int n = 0;
+        double sc2 = 0.0;
+
+        // Coding of the bits.
+        for (int i = 1; i <= k; i++) {
+            int[] f = dynPart.getFreqs(i);
+            int size = dynPart.getClusterSize(i);
+            n += size;
+            for (int bit = 0; bit < l && bit < f.length; bit++) {
+                sc2 += MathUtils.log2Factorial(size + 1);
+                sc2 -= MathUtils.log2Factorial(f[bit]);
+                sc2 -= MathUtils.log2Factorial(size - f[bit]);
+            }
+        }
+
+        // Coding of the codebook: lf(n) - Σ lf(size_i) + lf(n+k-1) - lf(n)
+        // - lf(k-1).
+        double sc1 = MathUtils.log2Factorial(n + k - 1)
+                - MathUtils.log2Factorial(k - 1);
+        for (int i = 1; i <= k; i++) {
+            sc1 -= MathUtils.log2Factorial(dynPart.getClusterSize(i));
+        }
+
+        // Stochastic complexity per vector.
         return (sc1 + sc2) / n;
     }
 

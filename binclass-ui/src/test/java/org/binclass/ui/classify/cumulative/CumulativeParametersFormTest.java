@@ -24,8 +24,9 @@ class CumulativeParametersFormTest {
     void defaultsMatchCumulativeConfigDefaults() {
         CumulativeParametersForm form = CumulativeParametersForm.defaults();
 
-        assertEquals(1, form.delta());
-        assertFalse(form.fixedDelta());
+        // C-parity defaults (vars.c): real_delta_value=8000, fixed_delta=TRUE
+        assertEquals(CumulativeConfig.DEFAULT_DELTA, form.delta());
+        assertTrue(form.fixedDelta());
         assertTrue(form.bayesianPredictive());
         assertTrue(form.cumSaveByPf());
         assertFalse(form.inOrder());

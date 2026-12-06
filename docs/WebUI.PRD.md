@@ -859,8 +859,8 @@ are derived from frequencies on demand and are not valid as a standalone file.
 
 ### 5.6 Testing
 - **Unit — `CumulativeParametersFormTest` (`binclass-ui`).**
-  - defaults seed from `CumulativeConfig.defaults()` (bayesianPredictive=true, cumSaveByPf=true, inOrder=false, delta=1, epsilon=EPSILON); `-d`/no-delta both start at `fixedDelta=false`.
-  - delta 3-state mapping: `-D value` → `fixedDelta=true, delta=value`; `-d value` → `fixedDelta=false, delta=value`; neither → `delta=1, fixedDelta=false`.
+  - defaults seed from `CumulativeConfig.defaults()` (bayesianPredictive=true, cumSaveByPf=true, inOrder=false, delta=8000, epsilon=EPSILON); no delta flag starts at `fixedDelta=true` (mirrors C `vars.c`: `real_delta_value=8000`, `fixed_delta=TRUE`).
+  - delta 3-state mapping: `-D value` → `fixedDelta=true, delta=value`; `-d value` → `fixedDelta=false, delta=value`; neither → `delta=8000, fixedDelta=true`.
   - flag→config propagation: every boolean and the epsilon round-trip through `toConfig()`; vector count stored as `n` (unused by the algorithm).
   - `isValid()`: `delta >= 0` and epsilon in `(0, 0.5)` gate *Run*; out-of-range epsilon disables it.
 - **Unit — `CumulativeViewTranslatorTest` (`binclass-ui`).** Verify `PartitionModel` is populated correctly from the algorithm `DynamicPartition` — cluster names (most-frequent strain → index fallback), per-cluster `ClusterData`, centroid probabilities derived from frequencies, lazy `VectorData`, and a non-null final SC header metric. Tolerate an empty partition.

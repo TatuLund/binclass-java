@@ -54,9 +54,13 @@ public final class CumulativeViewModel implements EventBus.EventBusListener {
 
     /**
      * Exposed parameter signals, bound two-way to the form fields by the view.
+     * Delta defaults mirror the C globals (real_delta_value = 8000,
+     * fixed_delta = TRUE) via {@link CumulativeConfig#defaults()}.
      */
-    private final ValueSignal<Integer> delta = new ValueSignal<>(1);
-    private final ValueSignal<Boolean> fixedDelta = new ValueSignal<>(false);
+    private final ValueSignal<Integer> delta = new ValueSignal<>(
+            CumulativeConfig.defaults().delta());
+    private final ValueSignal<Boolean> fixedDelta = new ValueSignal<>(
+            CumulativeConfig.defaults().fixedDelta());
     private final ValueSignal<Boolean> cumulativeAnalysis = new ValueSignal<>(
             false);
     private final ValueSignal<Integer> cumulativeSamples = new ValueSignal<>(0);
