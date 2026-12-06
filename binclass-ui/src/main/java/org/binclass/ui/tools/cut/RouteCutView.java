@@ -8,6 +8,7 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -53,9 +54,7 @@ public class RouteCutView extends VerticalLayout {
 
     private final FormLayout paramsForm = new FormLayout();
     private final Upload uploader = new Upload(createUploadHandler());
-    private final Checkbox relativeIntField = new Checkbox();
-    private final Checkbox minimalIntField = new Checkbox();
-    private final Checkbox maximalIntField = new Checkbox();
+    private final Select<CutStrategy> strategySelect = new Select<>();
     private final Checkbox analyseStabField = new Checkbox();
     private final IntegerField kStart1Field = new IntegerField();
     private final Checkbox analyseIntField = new Checkbox();
@@ -94,9 +93,7 @@ public class RouteCutView extends VerticalLayout {
                         + "...partition2 and one shared .header/.hdr file. "
                         + "Selecting all at once is recommended.");
 
-        relativeIntField.setId("relative-int");
-        minimalIntField.setId("minimal-int");
-        maximalIntField.setId("maximal-int");
+        strategySelect.setId("cut-strategy");
         analyseStabField.setId("analyse-stab");
         kStart1Field.setId("kstart-1");
         analyseIntField.setId("analyse-int");
@@ -105,9 +102,15 @@ public class RouteCutView extends VerticalLayout {
         runButton.setId("run-cut");
         newSearchButton.setId("new-search");
 
-        relativeIntField.setLabel("relative interval (-r)");
-        minimalIntField.setLabel("minimal interval (-s)");
-        maximalIntField.setLabel("maximal interval (-m)");
+        // One select replaces the three historical strategy flags: the
+        // strategies are mutually exclusive, so a single choice removes the
+        // invalid multi-flag combinations the checkboxes allowed.
+        strategySelect.setLabel("interval strategy (-r/-s/-m)");
+        strategySelect.setItems(CutStrategy.values());
+        strategySelect.setTooltipText(
+                "Choose exactly one intersection strategy. Standard runs the "
+                        + "interval analysis without a CLI flag, like the "
+                        + "original cut command's default.");
         analyseStabField.setLabel("analyse int stability (-A)");
         analyseIntField.setLabel("analyse int (-a)");
         deltaField.setLabel("delta (-D/-d)");
@@ -118,21 +121,16 @@ public class RouteCutView extends VerticalLayout {
         runButton.setEnabled(true);
         newSearchButton.setEnabled(true);
 
-        paramsForm.add(uploader, relativeIntField, minimalIntField,
-                maximalIntField, analyseStabField, kStart1Field,
-                analyseIntField,
+        paramsForm.add(uploader, strategySelect, analyseStabField,
+                kStart1Field, analyseIntField,
                 kStart2Field, deltaField, runButton, newSearchButton);
         // The uploader spans the full form width so all files sit on one row.
         paramsForm.setColspan(uploader, 2);
     }
 
     private void bindSignals() {
-        relativeIntField.bindValue(viewModel.relativeInt(),
-                viewModel.relativeInt()::set);
-        minimalIntField.bindValue(viewModel.minimalInt(),
-                viewModel.minimalInt()::set);
-        maximalIntField.bindValue(viewModel.maximalInt(),
-                viewModel.maximalInt()::set);
+        strategySelect.bindValue(viewModel.strategy(),
+                viewModel.strategy()::set);
         analyseStabField.bindValue(viewModel.analyseStab(),
                 viewModel.analyseStab()::set);
         kStart1Field.bindValue(viewModel.kStart1(), viewModel.kStart1()::set);

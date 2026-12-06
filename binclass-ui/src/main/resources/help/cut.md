@@ -8,6 +8,8 @@ The Cut view performs **set operations between two classifications** of the same
 - **Minimal intersection (`-s`):** keep a class only when it has exactly one unambiguous counterpart in the other classification.
 - **Maximal intersection (`-m`):** when several counterpart classes exist, keep all matches, giving the largest possible intersection.
 
+Exactly one intersection strategy is active at a time — the strategies are mutually exclusive, so the form offers a single choice instead of individual flags. The "Standard interval analysis" option mirrors running the original `cut` command with no flag set.
+
 The intersection is commutative but **not associative**, so results can depend on the order of the inputs.
 
 ## Analysis tools
@@ -20,7 +22,7 @@ A delta parameter controls numerical details of the intersection computation.
 ## Main parameters
 
 - Two partitions and a shared header file: the inputs to intersect.
-- Strategy flags: relative, minimal, maximal intersection.
+- Intersection strategy (single choice): standard, relative, minimal, maximal intersection.
 - `kstart` values for the stability and interval analyses.
 - Delta (`-D`): numeric parameter for the computation.
 

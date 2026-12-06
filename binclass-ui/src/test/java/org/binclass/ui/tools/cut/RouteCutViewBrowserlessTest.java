@@ -12,6 +12,7 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.upload.Upload;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,13 +26,13 @@ import com.vaadin.browserless.ViewPackages;
 /**
  * Browserless test for the {@link RouteCutView} Cut / Interval Analysis
  * display. It drives the real Vaadin components — the {@code Upload}, the
- * strategy checkboxes and the Run button — through their tester wrappers, so
- * the view's own signal bindings and the {@link CutViewModel}'s synchronous
- * compute run unmocked. The goal is to prove that uploading one partition1, one
+ * strategy select and the Run button — through their tester wrappers, so the
+ * view's own signal bindings and the {@link CutViewModel}'s synchronous compute
+ * run unmocked. The goal is to prove that uploading one partition1, one
  * partition2 and one header enables Run, that a parse failure surfaces an error
- * notification and disables Run, that clicking Run populates the partition tab
- * and summary text and enables the download control, and that New search clears
- * the form.
+ * notification and disables Run, that the strategy select binds to the view
+ * model, that clicking Run populates the partition tab and summary text and
+ * enables the download control, and that New search clears the form.
  */
 @ViewPackages(classes = { RouteCutView.class })
 class RouteCutViewBrowserlessTest extends BrowserlessTest {
@@ -72,9 +73,7 @@ class RouteCutViewBrowserlessTest extends BrowserlessTest {
 
         find(FormLayout.class).withId("cut-params").single();
         find(Upload.class).withId("cut-uploader").single();
-        find(Checkbox.class).withId("relative-int").single();
-        find(Checkbox.class).withId("minimal-int").single();
-        find(Checkbox.class).withId("maximal-int").single();
+        find(Select.class).withId("cut-strategy").single();
         find(Checkbox.class).withId("analyse-stab").single();
         find(Checkbox.class).withId("analyse-int").single();
         find(Button.class).withId("run-cut").single();
@@ -115,7 +114,7 @@ class RouteCutViewBrowserlessTest extends BrowserlessTest {
     @Test
     void runPopulatesPartitionViewAndSummary() throws Exception {
         RouteCutView view = loadedView();
-        viewModel(view).relativeInt().set(true);
+        viewModel(view).strategy().set(CutStrategy.RELATIVE);
 
         test(find(Button.class).withId("run-cut").single()).click();
         runPendingSignalsTasks();
@@ -134,7 +133,7 @@ class RouteCutViewBrowserlessTest extends BrowserlessTest {
     @Test
     void runEnablesDownloadControl() throws Exception {
         RouteCutView view = loadedView();
-        viewModel(view).relativeInt().set(true);
+        viewModel(view).strategy().set(CutStrategy.RELATIVE);
 
         test(find(Button.class).withId("run-cut").single()).click();
         runPendingSignalsTasks();
@@ -169,29 +168,25 @@ class RouteCutViewBrowserlessTest extends BrowserlessTest {
     @Test
     void newSearchClearsForm() throws Exception {
         RouteCutView view = loadedView();
-        viewModel(view).relativeInt().set(true);
-        viewModel(view).minimalInt().set(true);
+        viewModel(view).strategy().set(CutStrategy.MAXIMAL);
         viewModel(view).delta().set(1.5);
 
         test(find(Button.class).withId("new-search").single()).click();
         runPendingSignalsTasks();
 
-        assertEquals(false, viewModel(view).relativeInt().peek());
-        assertEquals(false, viewModel(view).minimalInt().peek());
+        assertEquals(CutStrategy.STANDARD, viewModel(view).strategy().peek());
         assertEquals(0.0, viewModel(view).delta().peek());
         assertTrue(viewModel(view).result().peek() == null);
     }
 
     @Test
-    void relativeIntCheckboxBindsToViewModel() throws Exception {
+    void strategySelectBindsToViewModel() throws Exception {
         RouteCutView view = loadedView();
-        Checkbox checkbox = find(Checkbox.class).withId("relative-int")
-                .single();
-
-        test(checkbox).click();
+        test(find(Select.class).withId("cut-strategy").single())
+                .selectItem("Relative interval (-r)");
         runPendingSignalsTasks();
 
-        assertTrue(viewModel(view).relativeInt().peek());
+        assertEquals(CutStrategy.RELATIVE, viewModel(view).strategy().peek());
     }
 
     private static String formatVectorLine(String strain, String bits) {

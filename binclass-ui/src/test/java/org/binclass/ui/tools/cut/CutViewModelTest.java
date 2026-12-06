@@ -14,6 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.binclass.algorithms.core.Partition;
+import org.binclass.components.partition.ClusterData;
+import org.binclass.components.partition.PartitionModel;
 import org.binclass.ui.MultiFileMemoryBuffer;
 
 /**
@@ -104,29 +106,28 @@ class CutViewModelTest {
     }
 
     @Test
-    void canRunTrueAfterValidThreeFilesWithFlag() {
+    void canRunTrueAfterValidThreeFilesWithStrategy() {
         uploadValidSet();
-        viewModel.relativeInt().set(true);
+        viewModel.strategy().set(CutStrategy.RELATIVE);
         assertTrue(Boolean.TRUE.equals(viewModel.canRun().peek()));
     }
 
     @Test
-    void canRunTrueWithValidUploadAndNoFlag() {
+    void canRunTrueWithValidUploadAndStandardStrategy() {
         uploadValidSet();
-        viewModel.relativeInt().set(false);
-        viewModel.minimalInt().set(false);
-        viewModel.maximalInt().set(false);
+        viewModel.strategy().set(CutStrategy.STANDARD);
         viewModel.analyseStab().set(false);
         viewModel.analyseInt().set(false);
-        // PRD §16: Run enables once three files are present; with no strategy
-        // flag set the standard interval analysis (minimalInterval) runs.
+        // PRD §16: Run enables once three files are present; the standard
+        // strategy runs the standard interval analysis (minimalInterval),
+        // matching the no-flag CLI default.
         assertTrue(Boolean.TRUE.equals(viewModel.canRun().peek()));
     }
 
     @Test
-    void runDispatchesSimpleIntersectionForRelativeInt() {
+    void runDispatchesSimpleIntersectionForRelativeStrategy() {
         uploadValidSet();
-        viewModel.relativeInt().set(true);
+        viewModel.strategy().set(CutStrategy.RELATIVE);
 
         viewModel.run();
 
@@ -151,16 +152,42 @@ class CutViewModelTest {
     }
 
     @Test
+    void runPopulatesNonZeroCentroidProbabilities() {
+        uploadValidSet();
+        viewModel.strategy().set(CutStrategy.RELATIVE);
+
+        viewModel.run();
+
+        // Regression test: the centroid cells previously rendered all-zero
+        // because the view model translated the result without centroids.
+        PartitionModel model = viewModel.partitionModel().peek();
+        assertNotNull(model);
+        List<ClusterData> clusters = model.clusters();
+        assertEquals(2, clusters.size());
+
+        boolean anyNonZero = false;
+        for (ClusterData cluster : clusters) {
+            double[] probabilities = cluster.centroid().probabilities();
+            assertEquals(VECLEN, probabilities.length);
+            for (double probability : probabilities) {
+                assertTrue(probability >= 0.0 && probability <= 1.0,
+                        "probability out of range: " + probability);
+                anyNonZero |= probability != 0.0;
+            }
+        }
+        assertTrue(anyNonZero,
+                "centroid probabilities should reflect the cluster bits");
+    }
+
+    @Test
     void newSearchClearsForm() {
         uploadValidSet();
-        viewModel.relativeInt().set(true);
-        viewModel.minimalInt().set(true);
+        viewModel.strategy().set(CutStrategy.MAXIMAL);
         viewModel.delta().set(1.5);
 
         viewModel.reset();
 
-        assertEquals(false, viewModel.relativeInt().peek());
-        assertEquals(false, viewModel.minimalInt().peek());
+        assertEquals(CutStrategy.STANDARD, viewModel.strategy().peek());
         assertEquals(0.0, viewModel.delta().peek());
         assertTrue(viewModel.result().peek() == null);
     }

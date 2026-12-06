@@ -16,7 +16,9 @@ import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
+import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.cut.CutEngine;
+import org.binclass.algorithms.gla.GLAEngine;
 import org.binclass.algorithms.io.FormatParser;
 import org.binclass.algorithms.io.PartitionReader;
 import org.binclass.components.partition.PartitionModel;
@@ -61,14 +63,14 @@ public final class CutViewModel {
     private final ValueSignal<MultiFileMemoryBuffer.UploadValidation> uploadValid = new ValueSignal<>(
             new MultiFileMemoryBuffer.UploadValidation(false, ""));
 
-    /** Relative interval flag bound two-way to the {@code -r} checkbox. */
-    private final ValueSignal<Boolean> relativeInt = new ValueSignal<>(false);
-
-    /** Minimal interval flag bound two-way to the {@code -s} checkbox. */
-    private final ValueSignal<Boolean> minimalInt = new ValueSignal<>(false);
-
-    /** Maximal interval flag bound two-way to the {@code -m} checkbox. */
-    private final ValueSignal<Boolean> maximalInt = new ValueSignal<>(false);
+    /**
+     * Selected intersection strategy bound two-way to the strategy select. The
+     * strategies are mutually exclusive, so one select replaces the three
+     * historical flags ({@code -r}, {@code -s}, {@code -m});
+     * {@link CutStrategy#STANDARD} mirrors running with no flag set.
+     */
+    private final ValueSignal<CutStrategy> strategy = new ValueSignal<>(
+            CutStrategy.STANDARD);
 
     /** Interval stability-analysis flag bound two-way to the {@code -A} box. */
     private final ValueSignal<Boolean> analyseStab = new ValueSignal<>(false);
@@ -114,19 +116,9 @@ public final class CutViewModel {
         return uploadValid;
     }
 
-    /** Returns the signal bound to the relative-interval checkbox. */
-    public ValueSignal<Boolean> relativeInt() {
-        return relativeInt;
-    }
-
-    /** Returns the signal bound to the minimal-interval checkbox. */
-    public ValueSignal<Boolean> minimalInt() {
-        return minimalInt;
-    }
-
-    /** Returns the signal bound to the maximal-interval checkbox. */
-    public ValueSignal<Boolean> maximalInt() {
-        return maximalInt;
+    /** Returns the signal bound to the intersection-strategy select. */
+    public ValueSignal<CutStrategy> strategy() {
+        return strategy;
     }
 
     /** Returns the signal bound to the stability-analysis checkbox. */
@@ -192,9 +184,10 @@ public final class CutViewModel {
 
     /**
      * Derives whether an intersection can run: three files are uploaded and
-     * both partitions parse cleanly with at least one class and vector. With no
-     * strategy flag set the standard interval analysis runs, so a valid upload
-     * alone is enough. Bound to the Run button's enabled state by the view.
+     * both partitions parse cleanly with at least one class and vector. Every
+     * strategy — including {@link CutStrategy#STANDARD}, which mirrors running
+     * with no flag set — is runnable, so a valid upload alone is enough. Bound
+     * to the Run button's enabled state by the view.
      */
     public Signal<Boolean> canRun() {
         return Signal.computed(() -> {
@@ -241,7 +234,9 @@ public final class CutViewModel {
 
         partitionModel
                 .update(_ -> org.binclass.ui.classify.gla.GlaViewTranslator
-                        .toPartitionModel(intersection, null, Double.NaN));
+                        .toPartitionModel(intersection,
+                                computeCentroids(intersection),
+                                Double.NaN));
 
         summaryText.set("Cut complete: intersection produced "
                 + intersection.size() + " cluster(s) from "
@@ -249,11 +244,38 @@ public final class CutViewModel {
     }
 
     /**
+     * Computes the centroid of every cluster of the intersection so the
+     * Partition view renders real per-bit frequencies instead of the all-zero
+     * placeholder it falls back to without centroids. Reuses the shared
+     * recompute routine from {@link GLAEngine}, mirroring the pattern used by
+     * the compare view's partition matching.
+     *
+     * @param intersection
+     *            the intersection partition whose clusters define the centroids
+     * @return the computed centroids, or {@code null} when the intersection
+     *         holds no vectors at all (no bit length can be determined)
+     */
+    @Nullable
+    private static InfiniteCentroids computeCentroids(Partition partition) {
+        int length = partitionVectorLength(partition);
+        if (length <= 0 || partition.getNumberOfVectors() < 1) {
+            return null;
+        }
+        InfiniteCentroids centroids = new InfiniteCentroids(
+                partition.size(), length);
+        GLAEngine.recomputeCentroids(partition, centroids, false,
+                partition.getNumberOfVectors());
+        return centroids;
+    }
+
+    /**
      * Dispatches to the requested interval strategy. Priority mirrors the CLI
-     * {@code CutCommand}: stability analysis, then relative, minimal, maximal,
-     * and finally standard interval analysis (which falls back when no flag is
-     * set). The two user partitions are intersected directly rather than being
-     * generated internally as the CLI does.
+     * {@code CutCommand}: stability analysis first (it intersects partitions
+     * iteratively with a relative intersection), then the explicitly selected
+     * strategy, with {@link CutStrategy#STANDARD} running the standard interval
+     * analysis like the no-flag CLI default. The two user partitions are
+     * intersected directly rather than being generated internally as the CLI
+     * does.
      *
      * @param p1
      *            the first partition (its cluster count drives most strategies)
@@ -265,16 +287,12 @@ public final class CutViewModel {
         if (analyseStab.peek().booleanValue()) {
             return CutEngine.simpleIntersection(p1, p2);
         }
-        if (relativeInt.peek().booleanValue()) {
-            return CutEngine.simpleIntersection(p1, p2);
-        }
-        if (minimalInt.peek().booleanValue()) {
-            return CutEngine.minimalIntersection(p1, p2);
-        }
-        if (maximalInt.peek().booleanValue()) {
-            return CutEngine.maximalIntersection(p1, p2);
-        }
-        return CutEngine.minimalInterval(p1, p2);
+        return switch (strategy.peek()) {
+        case RELATIVE -> CutEngine.simpleIntersection(p1, p2);
+        case MINIMAL -> CutEngine.minimalIntersection(p1, p2);
+        case MAXIMAL -> CutEngine.maximalIntersection(p1, p2);
+        case STANDARD -> CutEngine.minimalInterval(p1, p2);
+        };
     }
 
     /**
@@ -425,9 +443,7 @@ public final class CutViewModel {
     public void reset() {
         memoryBuffer.clear();
         uploadValid.update(_v -> memoryBuffer.validateCompare());
-        relativeInt.set(false);
-        minimalInt.set(false);
-        maximalInt.set(false);
+        strategy.set(CutStrategy.STANDARD);
         analyseStab.set(false);
         kStart1.set(0);
         analyseInt.set(false);
