@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import com.vaadin.flow.signals.Signal;
+import com.vaadin.flow.signals.local.ListSignal;
 import com.vaadin.flow.signals.local.ValueSignal;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -61,6 +62,14 @@ public final class FastClassifyViewModel
     private final ValueSignal<GraphModel> graphPoints;
     private final ValueSignal<String> statusText;
 
+    /**
+     * Progress log entries, one formatted line per evaluated cluster count and
+     * per new best partition found by the live search. Kept separate from
+     * {@link #statusText} so the Search tab can show the full history instead
+     * of a single overwriting line.
+     */
+    private final ListSignal<String> logLines = new ListSignal<>();
+
     /** Parameter signals bound two-way to the form fields by the view. */
     private final ValueSignal<Boolean> useAbsMatch = new ValueSignal<>(false);
     private final ValueSignal<Integer> kStopWhen = new ValueSignal<>(
@@ -77,7 +86,7 @@ public final class FastClassifyViewModel
 
     private final ValueSignal<Double> progress = new ValueSignal<>(0.0);
     private final ValueSignal<Boolean> progressIndeterminate = new ValueSignal<>(
-            true);
+            false);
     private final ValueSignal<Boolean> resultAvailable = new ValueSignal<>(
             false);
 
@@ -169,6 +178,16 @@ public final class FastClassifyViewModel
      */
     public ValueSignal<String> statusText() {
         return statusText;
+    }
+
+    /**
+     * Returns the list signal holding one formatted log line per evaluated
+     * cluster count and per new best partition. Appended as search events
+     * arrive and cleared when a new run starts, so the Search tab can render
+     * the progress history next to the status text.
+     */
+    public ListSignal<String> logLines() {
+        return logLines;
     }
 
     /**
@@ -301,6 +320,7 @@ public final class FastClassifyViewModel
         treeModel.update(_ -> null);
         graphPoints.update(_ -> GraphModel.empty());
         partitionModel.update(_ -> emptyPartition());
+        logLines.clear();
         statusText.set("Search started…");
 
         VectorSet vectorSet = data.peek().vectorSet();
@@ -318,18 +338,11 @@ public final class FastClassifyViewModel
         double[] scs = new double[n + 1];
 
         task = CompletableFuture.supplyAsync(() -> {
+            // The live search posts SearchProgress and SearchBestPartition
+            // events itself as each k is evaluated, so the graph, log and
+            // partition tab update during the run.
             Partition partition = SplitGLA.splitGLA(vectorSet, scmin, scs,
-                    config);
-
-            // Post per-k progress for every finite SC value so the graph fills
-            // up before completion.
-            for (int k = 1; k < scs.length; k++) {
-                double sc = scs[k];
-                if (Double.isFinite(sc)) {
-                    EventBus.get().post(
-                            new SearchProgress(DISPLAY, k, sc, false));
-                }
-            }
+                    config, boundForm.useAbsMatch(), DISPLAY);
 
             int k = partition.size();
             int l = vectorSet.getVectorLength();
@@ -396,13 +409,20 @@ public final class FastClassifyViewModel
             return;
         }
         if (event instanceof SearchBestPartition(_, var result)) {
+            logLines.insertLast("New best partition: k=" + result.kmin()
+                    + " (SC = "
+                    + String.format(java.util.Locale.ROOT, "%.2f",
+                            result.scmin())
+                    + ")");
             applyResult(result);
         } else if (event instanceof SearchCompleted(_, var result)) {
             applyResult(result);
         } else if (event instanceof SearchProgress(_, var k, var sc, _)) {
             appendPoint(k, sc);
-            statusText.set("Evaluated k=" + k + " (SC = "
-                    + String.format(java.util.Locale.ROOT, "%.2f", sc) + ")");
+            String line = "Evaluated k=" + k + " (SC = "
+                    + String.format(java.util.Locale.ROOT, "%.2f", sc) + ")";
+            logLines.insertLast(line);
+            statusText.set(line);
         }
     }
 

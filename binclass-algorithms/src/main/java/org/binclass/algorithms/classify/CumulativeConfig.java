@@ -66,8 +66,8 @@ public record CumulativeConfig(
      * Creates a CumulativeConfig with default values.
      * <p>
      * Default configuration mirrors the C globals in {@code vars.c}:
-     * {@code real_delta_value = 8000} with {@code fixed_delta = TRUE} (no
-     * delta flag keeps the value fixed), all flags disabled except
+     * {@code real_delta_value = 8000} with {@code fixed_delta = TRUE} (no delta
+     * flag keeps the value fixed), all flags disabled except
      * bayesianPredictive=true.
      * </p>
      *

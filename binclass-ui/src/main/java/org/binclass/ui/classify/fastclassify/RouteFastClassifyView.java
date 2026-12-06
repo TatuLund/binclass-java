@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Locale;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.card.Card;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
@@ -30,6 +31,7 @@ import com.vaadin.flow.component.tabs.TabSheet;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.signals.Signal;
+import com.vaadin.flow.signals.local.ValueSignal;
 import com.vaadin.flow.router.BeforeLeaveEvent;
 import com.vaadin.flow.router.BeforeLeaveObserver;
 import com.vaadin.flow.router.Menu;
@@ -51,6 +53,7 @@ import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.ReportTab;
 import org.binclass.ui.help.HelpSupport;
+import org.jsoup.Jsoup;
 
 /**
  * Fast Classify (Split-GLA) display — a fast k search seeded from the first two
@@ -92,6 +95,7 @@ public class RouteFastClassifyView extends VerticalLayout
     // percentage; setValue(1.0) shows a full bar on completion.
     private final ProgressBar progress = new ProgressBar(0, 1);
     private final Div statusText = new Div();
+    private final Div logText = new Div();
     private final VerticalLayout summaryContent = new VerticalLayout();
     private final Graph graphSC = new Graph();
     private final Partition partitionView = new Partition();
@@ -146,6 +150,12 @@ public class RouteFastClassifyView extends VerticalLayout
                 () -> progress.setIndeterminate(
                         viewModel.progressIndeterminate().get()));
         statusText.bindText(viewModel.statusText());
+
+        // Render one component per progress-log line. bindChildren handles
+        // additions, removals and reordering without recreating all children,
+        // so the log stays in sync with the view model's list signal as the
+        // search posts events.
+        logText.bindChildren(viewModel.logLines(), this::renderLogLine);
 
         // Refresh the download controls whenever a best partition appears or is
         // cleared. The controls are built lazily on first refresh so they only
@@ -253,6 +263,7 @@ public class RouteFastClassifyView extends VerticalLayout
         searchCard.setId("search-panel-fclassify");
         progress.setId("fclassify-progress");
         statusText.setId("fclassify-status");
+        logText.setId("fclassify-log");
         graphSC.setId("sc-graph-fclassify");
         partitionView.setId("partition-view-fclassify");
         reportComponent.setId("report-component-fclassify");
@@ -261,7 +272,7 @@ public class RouteFastClassifyView extends VerticalLayout
         buildDownloadControls();
 
         HorizontalLayout searchPanel = new HorizontalLayout(
-                new VerticalLayout(progress, statusText),
+                new VerticalLayout(progress, statusText, logText),
                 downloadControls);
         searchCard.add(searchPanel);
         fclassTabs.add("Search", searchCard);
@@ -435,6 +446,47 @@ public class RouteFastClassifyView extends VerticalLayout
         } catch (Exception e) {
             statusText.setText("Upload failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * Renders a single progress-log entry as a component, bolding the
+     * stochastic-complexity portion when present. Called by
+     * {@link Div#bindChildren} for each entry in the view model's list signal;
+     * must not return {@code null}.
+     *
+     * @param entry
+     *            the value signal holding the raw log line text
+     * @return a component rendering the sanitized line, never {@code null}
+     */
+    private Component renderLogLine(ValueSignal<String> entry) {
+        // peek() reads the value without registering a reactive dependency,
+        // which is what bindChildren expects from a child factory callback.
+        String clean = sanitize(entry.peek());
+        int idx = clean.indexOf("(SC = ");
+        if (idx >= 0) {
+            Div line = new Div();
+            Span prefix = new Span(clean.substring(0, idx));
+            Span sc = new Span(clean.substring(idx));
+            sc.getElement().getStyle().set("font-weight", "bold");
+            line.add(prefix, sc);
+            return line;
+        }
+        return new Div(clean);
+    }
+
+    /**
+     * Sanitizes a raw log line with JSoup content mode so any markup carried by
+     * the text is stripped before it is shown to the user.
+     *
+     * @param raw
+     *            the raw log line; may be {@code null} or blank
+     * @return the sanitized plain-text line, never {@code null}
+     */
+    private static String sanitize(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        return Jsoup.parseBodyFragment(raw).body().text();
     }
 
     @Override

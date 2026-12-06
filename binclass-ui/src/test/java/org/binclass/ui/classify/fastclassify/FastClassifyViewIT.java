@@ -65,6 +65,10 @@ class FastClassifyViewIT extends ComponentIT {
         assertThat(page.locator("#fclassify-tabs")).isVisible();
         assertThat(page.locator("#fclassify-progress")).isVisible();
 
+        // The progress log container for live best-partition updates renders
+        // on the Search tab.
+        assertThat(page.locator("#fclassify-log")).isVisible();
+
         // Each result tab hides its content until its header is selected, so
         // activate each tab before asserting it renders.
         page.locator("#fclassify-tabs [role=tab] >> text=Partition").click();

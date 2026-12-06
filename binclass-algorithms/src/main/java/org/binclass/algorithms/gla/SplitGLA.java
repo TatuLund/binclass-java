@@ -7,12 +7,18 @@ package org.binclass.algorithms.gla;
 import java.util.Objects;
 import java.util.Random;
 
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Centroid;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.dist.DistanceCalculator;
+import org.binclass.algorithms.events.PartitionResult;
+import org.binclass.algorithms.events.SearchBestPartition;
+import org.binclass.algorithms.events.SearchProgress;
+import org.binclass.algorithms.eventbus.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +48,7 @@ import org.slf4j.LoggerFactory;
  * </ul>
  * </p>
  */
+@NullMarked
 @SuppressWarnings({ "java:S117", "java:S3457" })
 public final class SplitGLA {
 
@@ -55,37 +62,96 @@ public final class SplitGLA {
     }
 
     /**
-     * Runs the Split-GLA algorithm to search for optimal k.
+     * Runs the Split-GLA algorithm to search for optimal k with the uniform
+     * prior, random worst-match seeding, and no live event posting.
      * <p>
-     * Equivalent to C function {@code split_gla()} from {@code splitgla.c}.
-     * Starts with 1 cluster, then iteratively splits the worst-matching cluster
-     * and refines with GLA until SC stagnates or max clusters reached.
-     * </p>
-     * <p>
-     * The algorithm:
-     * <ol>
-     * <li>Evaluate k=1 (single cluster, no refinement)</li>
-     * <li>Find worst-matching vector pair</li>
-     * <li>Initialize centroids from the pair</li>
-     * <li>Iterate: refine with GLA, evaluate SC, split worst class if
-     * improving</li>
-     * </ol>
+     * Convenience overload delegating to
+     * {@link #splitGLA(VectorSet, double[], double[], GLAConfig, boolean, String)}
+     * with {@code useAbsMatch = false} and {@code display = null}.
      * </p>
      *
      * @param vectors
-     *            the set of binary vectors to cluster (consumed — emptied
-     *            after)
+     *            the set of binary vectors to cluster
      * @param scmin
      *            output array for minimum SC value found [0]
      * @param scs
      *            output array of SC values indexed by k (1-based, size s+1)
-     * @return the final partition with cluster assignments at optimal k
+     * @param config
+     *            the GLA configuration
+     * @return the partition with the lowest SC found
      */
     public static Partition splitGLA(VectorSet vectors, double[] scmin,
             double[] scs, GLAConfig config) {
+        return splitGLA(vectors, scmin, scs, config, false, null);
+    }
+
+    /**
+     * Runs the Split-GLA algorithm to search for optimal k.
+     * <p>
+     * Equivalent to C functions {@code split_gla()} and
+     * {@code fclassify_vectors()} from {@code splitgla.c}: starts with a
+     * one-class evaluation, seeds two centroids from a worst-matching vector
+     * pair ({@code abs_worst_matching_vectors()} when {@code useAbsMatch},
+     * otherwise {@code worst_matching_vectors()}), then iteratively splits the
+     * worst-matching cluster and refines with GLA ({@code special_gla()}) until
+     * SC stagnates or the cluster bound is reached. As in C's
+     * {@code fclassify_vectors()}, the whole search is replicated
+     * {@code useAbsMatch ? 1 : 10} times sharing the {@code scmin} and
+     * {@code scs} accumulators, re-seeding from a fresh worst match each
+     * replication.
+     * </p>
+     * <p>
+     * SC values are computed with the standard stochastic-complexity formula
+     * ({@code stochastic_complexity()} from {@code distmin.c}) using the C "k
+     * is one too big" convention: a solution of {@code R} non-empty clusters is
+     * scored by passing {@code k = R + 1}, exactly as {@link AutomaticSearch}
+     * does. The per-{@code k} record follows C: {@code scs[R]} holds the best
+     * SC seen for a solution of {@code R} clusters, and {@code scs[1]} the
+     * one-cluster baseline.
+     * </p>
+     * <p>
+     * When {@code display} is non-{@code null}, live events are posted on the
+     * {@link EventBus} as in {@link AutomaticSearch}: a {@link SearchProgress}
+     * event after every evaluated {@code k} and a {@link SearchBestPartition}
+     * snapshot whenever a new best SC is found, so the UI can update the SC
+     * curve, the progress log and the partition tab while the search runs.
+     * </p>
+     * <p>
+     * Note on the loop bound: C stops purely on the stagnation counter
+     * ({@code while (kc < kstopwhen)}); this port additionally honours
+     * {@code config.kstopwhen()} as the maximum cluster count (the Web UI's
+     * documented {@code -S} semantics) and {@code config.kcStopWhen()} as the
+     * stagnation threshold (C's {@code kstopwhen} role, {@code -W} flag).
+     * </p>
+     *
+     * @param vectors
+     *            the set of binary vectors to cluster
+     * @param scmin
+     *            output array for minimum SC value found [0]; initialised to
+     *            {@code vectorLength + 1.0} as in C's
+     *            {@code fclassify_vectors()}
+     * @param scs
+     *            output array of SC values indexed by k (1-based, size s+1);
+     *            filled with the sentinel {@code Double.MAX_VALUE} first
+     * @param config
+     *            the GLA configuration
+     * @param useAbsMatch
+     *            when true, seed and split with the absolute worst-matching
+     *            pair and run a single replication (C's {@code use_abs_match},
+     *            {@code -A} flag); otherwise random worst matches with 10
+     *            replications
+     * @param display
+     *            display identifier for posted events, or {@code null} to skip
+     *            event posting
+     * @return the partition with the lowest SC found
+     */
+    public static Partition splitGLA(VectorSet vectors, double[] scmin,
+            double[] scs, GLAConfig config, boolean useAbsMatch,
+            @Nullable String display) {
         Objects.requireNonNull(vectors, VECTOR_SET_MUST_NOT_BE_NULL);
         Objects.requireNonNull(scmin, "scmin array must not be null");
         Objects.requireNonNull(scs, "scs array must not be null");
+        Objects.requireNonNull(config, "GLAConfig must not be null");
 
         int s = vectors.size();
         if (s < 2) {
@@ -93,117 +159,385 @@ public final class SplitGLA {
             return new Partition(1);
         }
 
-        Random random = new Random();
-        int l = getVectorLength(vectors);
+        SearchState st = new SearchState(vectors, config, useAbsMatch,
+                display, scmin, scs);
 
-        // Initialize SC array with sentinel values
-        for (int i = 0; i <= s; i++) {
-            scs[i] = Double.MAX_VALUE;
-        }
-
-        // Step 1: Evaluate k=1 (single cluster)
-        Partition P1 = new Partition(2); // Need at least 2 clusters for the
-                                         // formula
-        VectorSet cluster0 = P1.getElements(1); // Use cluster index 1 (second
-                                                // cluster)
-        vectors.copyTo(cluster0);
-        // Use L2-based MSE for k=1 (single cluster, no centroids yet, use
-        // simple SC). Pass k+1 because the formula expects "k is one too big"
-        double sc1 = DistanceCalculator.stochasticComplexity(P1, 2, l);
-        scs[1] = sc1;
-        if (sc1 < scmin[0]) {
-            scmin[0] = sc1;
-            logger.debug("k=1: SC = {:.4f} — best so far", sc1);
-        }
-
-        // Step 2: Find initial worst-matching pair
-        BinaryVector[] xy = worstMatchingVectors(vectors, random);
-        BinaryVector x = xy[0];
-        BinaryVector y = xy[1];
-
-        // Initialize centroids from the pair
-        InfiniteCentroids C = new InfiniteCentroids(3, l); // k+1 = 3 for k=2
-        setFirstCentroids(C, x, y);
-
-        int kc = 0; // stagnation counter
-        double scm = scmin[0]; // best SC seen so far (for relative improvement)
-
-        // Track best partition found so far
-        Partition bestP = P1.copy(); // Start with k=1 partition
-
-        // Step 3: Iterative split-and-refine loop
-        Partition P; // Initialize outside loop for later use
-        for (int k = 2; k <= config.kstopwhen() && k < s; k++) {
-            int newK = k + 1;
-            P = new Partition(newK);
-
-            // Refine with GLA from current centroids
-            double[] dmin = new double[1];
-            GLAEngine.gla(vectors, P, C, dmin, config);
-
-            // Use actual centroid count and MSE-based SC for model selection
-            int kActual = C.size();
-            double mse = DistanceCalculator.overallMse(P, C);
-            double sc = DistanceCalculator.stochasticComplexityWithDistortion(P,
-                    kActual, l,
-                    mse);
-            logger.debug("k={}: SC = {}, MSE = {}", kActual, sc, mse);
-
-            if (kActual <= s && sc < scs[kActual]) {
-                scs[kActual] = sc;
-            }
-
-            // Check for improvement over best
-            if (sc < scmin[0]) {
-                scmin[0] = sc;
-                scm = sc;
-                kc = 0;
-                bestP = P.copy(); // Save copy of best partition found
-                logger.debug("k={}: SC = {:.4f} — new best", kActual, sc);
-            } else if (sc < scm) {
-                scm = sc;
-                kc = 0;
-            } else {
-                kc++;
-            }
-
-            // Stop if stagnating or max reached
-            if (kc >= config.kcStopWhen() || k + 1 >= s) {
-                logger.debug("Stagnation detected at k={}, stopping", k);
+        // C fclassify_vectors(): replications = use_abs_match ? 1 : 10, each
+        // sharing the scmin/scs accumulators and re-seeding from a fresh
+        // worst-matching pair.
+        int replications = useAbsMatch ? 1 : 10;
+        for (int replication = 0; replication < replications; replication++) {
+            if (Thread.currentThread().isInterrupted()) {
                 break;
             }
-
-            // Find worst-matching class and split it
-            int wp = pointWorstClass(P, C); // Returns 1-based index
-            VectorSet cluster = P.getCluster(wp - 1); // Convert to 0-based for
-                                                      // getCluster()
-
-            // Skip clusters with fewer than 2 vectors (need at least 2 for
-            // splitting)
-            if (cluster.size() < 2) {
-                logger.debug("Skipping cluster {} with only {} vector(s)", wp,
-                        cluster.size());
-                kc++;
-                continue;
-            }
-
-            BinaryVector[] xyNew = absWorstMatchingVectors(cluster);
-            BinaryVector xNew = xyNew[0];
-            BinaryVector yNew = xyNew[1];
-
-            // Create new centroid array with k+2 centroids (split worst class)
-            InfiniteCentroids Cn = new InfiniteCentroids(k + 2, l);
-            setNewCentroids(Cn, C, xNew, yNew, wp - 1); // convert to 0-based
-                                                        // index
-
-            // Move vectors from old partition for next iteration
-            VectorSet Vnext = new VectorSet();
-            P.copyAllTo(Vnext);
-
-            C = Cn;
+            logger.debug("Split-GLA replication {}/{}", replication + 1,
+                    replications);
+            splitOnce(st);
         }
 
-        return bestP; // Return the partition with the best SC found
+        return st.bestP;
+    }
+
+    /**
+     * Shared mutable state of one split-GLA search across its replications: the
+     * accumulators callers pass in, the running best result, and the per-search
+     * inputs (vectors, config, event display, RNG). Initialising it performs
+     * C's {@code split_gla()} prologue: the {@code scmin} and {@code scs}
+     * sentinels and the deterministic one-cluster evaluation.
+     */
+    private static final class SearchState {
+        private final VectorSet vectors;
+        private final GLAConfig config;
+        private final boolean useAbsMatch;
+        @Nullable
+        private final String display;
+        private final int vectorCount;
+        private final int vectorLength;
+        /** One-cluster baseline SC; seeds C's per-replication {@code scm}. */
+        private final double baseline;
+        private final double[] scmin;
+        private final double[] scs;
+        private final Random random = new Random();
+
+        /** Best partition found so far across all replications. */
+        private Partition bestP;
+
+        private SearchState(VectorSet vectors, GLAConfig config,
+                boolean useAbsMatch, @Nullable String display, double[] scmin,
+                double[] scs) {
+            this.vectors = vectors;
+            this.config = config;
+            this.useAbsMatch = useAbsMatch;
+            this.display = display;
+            this.vectorCount = vectors.size();
+            this.vectorLength = getVectorLength(vectors);
+            this.scmin = scmin;
+            this.scs = scs;
+
+            // C fclassify_vectors(): scmin = vec_len + 1.0; scs[i] =
+            // unassigned.
+            scmin[0] = vectorLength + 1.0;
+            for (int i = 0; i <= vectorCount; i++) {
+                scs[i] = Double.MAX_VALUE;
+            }
+
+            // C split_gla() prologue: allocate_partition(2) holding all
+            // vectors in el[1], then stochastic_complexity(P, 2, l).
+            // Deterministic, so it runs once rather than per replication.
+            Partition oneCluster = new Partition(1);
+            VectorSet only = oneCluster.getElements(1); // 1-based cluster API
+            vectors.copyTo(only);
+            baseline = DistanceCalculator.stochasticComplexity(oneCluster, 2,
+                    vectorLength, config.jeffreysPrior());
+            scs[1] = Math.min(scs[1], baseline);
+            if (baseline < scmin[0]) {
+                scmin[0] = baseline;
+            }
+            bestP = oneCluster.copy();
+
+            postProgress(display, 1, baseline);
+            logger.debug("k=1: SC = {}", baseline);
+        }
+
+        /**
+         * Returns the length of binary vectors in a VectorSet.
+         *
+         * @param vs
+         *            the vector set
+         * @return the length (number of bits) of vectors in this set
+         */
+        private static int getVectorLength(VectorSet vs) {
+            BinaryVector[] all = vs.toArray(new BinaryVector[0]);
+            if (all.length == 0) {
+                throw new IllegalArgumentException(
+                        "Cannot determine vector length from empty VectorSet");
+            }
+            return all[0].length();
+        }
+    }
+
+    /**
+     * Runs one split-GLA replication (C's {@code split_gla()} body): seeds
+     * centroids from a fresh worst-matching pair, then iteratively refines with
+     * GLA, scores with the standard stochastic-complexity formula, and splits
+     * the worst-matching cluster until stagnation or the cluster bound.
+     *
+     * @param st
+     *            the shared search state to update
+     */
+    private static void splitOnce(SearchState st) {
+        // C: the use_abs_match switch selects abs_worst_matching_vectors()
+        // for BOTH the initial seed and every later class split. C allocates
+        // k+1 centroids for k = 2 but only uses two of them (its spare slot);
+        // Java arrays are 0-based with no spare, so k real clusters map to
+        // exactly k centroids.
+        BinaryVector[] xy = st.useAbsMatch
+                ? absWorstMatchingVectors(st.vectors)
+                : worstMatchingVectors(st.vectors, st.random);
+        InfiniteCentroids centroids = new InfiniteCentroids(2,
+                st.vectorLength);
+        setFirstCentroids(centroids, xy[0], xy[1]);
+
+        int kc = 0; // stagnation counter (C's kc)
+        double scm = st.baseline; // C: scm = sc after the k=1 evaluation
+
+        for (int k = 2; k <= st.config.kstopwhen() && k < st.vectorCount; k++) {
+            if (Thread.currentThread().isInterrupted()) {
+                return;
+            }
+
+            // C: P = allocate_partition(k+1) → k real classes.
+            Partition partition = new Partition(k);
+
+            // C: special_gla(V, P, C, &dmin) — the MAE-then-codelength
+            // variant, which GLAEngine.gla() mirrors. GLA compacts empty
+            // clusters out of both the partition and the centroid array, so
+            // they stay consistent.
+            double[] dmin = new double[1];
+            GLAEngine.gla(st.vectors, partition, centroids, dmin, st.config);
+
+            // C: sc = stochastic_complexity(P, k+1, l). Java scores a
+            // solution of R non-empty clusters with k = R + 1; a partition
+            // GLA left entirely empty scores NaN and simply stalls.
+            int kActual = countNonEmptyClusters(partition);
+            double sc = kActual == 0 ? Double.NaN
+                    : DistanceCalculator.stochasticComplexity(partition,
+                            kActual + 1, st.vectorLength,
+                            st.config.jeffreysPrior());
+            logger.debug("k={}: SC = {}", kActual, sc);
+
+            // C keeps the per-k minimum, indexed by the real cluster count.
+            if (kActual > 0 && kActual <= st.vectorCount
+                    && sc < st.scs[kActual]) {
+                st.scs[kActual] = sc;
+            }
+            postProgress(st.display, kActual, sc);
+
+            kc = updateBest(st,
+                    new Evaluated(k, kActual, sc, partition, centroids), scm,
+                    kc);
+            if (kc < 0) {
+                return; // stagnation or bound reached (C loop exit)
+            }
+            scm = Math.min(scm, sc);
+
+            // C: wp = point_worst_class(P, C); split the worst class.
+            InfiniteCentroids next = splitWorstClass(st, partition, centroids,
+                    k);
+            if (next != null) {
+                centroids = next;
+            } else {
+                kc++; // an unsplitable cluster counts as a stalled step
+            }
+        }
+    }
+
+    /**
+     * Applies C's improvement bookkeeping for one evaluated solution and
+     * reports whether the loop should continue.
+     *
+     * @param st
+     *            the shared search state
+     * @param k
+     *            the requested cluster count (for logging)
+     * @param kActual
+     *            the non-empty cluster count just scored
+     * @param sc
+     *            its stochastic complexity
+     * @param partition
+     *            the partition just refined
+     * @param st
+     *            the shared search state
+     * @param eval
+     *            the solution just scored
+     * @param scm
+     *            the replication's current relative best
+     * @param kc
+     *            the current stagnation counter, carried over from previous
+     *            iterations (C's {@code kc})
+     * @return the updated stagnation counter, or {@code -1} when the loop
+     *         should stop (stagnation limit or cluster bound reached)
+     */
+    private static int updateBest(SearchState st, Evaluated eval, double scm,
+            int kc) {
+        if (Double.isFinite(eval.sc()) && eval.sc() < st.scmin[0]) {
+            Partition snapshot = eval.partition().copy();
+            InfiniteCentroids centroidSnapshot = cloneCentroids(
+                    eval.centroids());
+            st.scmin[0] = eval.sc();
+            st.bestP = snapshot;
+            postBestPartition(st.display, eval.kActual(), eval.sc(), snapshot,
+                    centroidSnapshot, st.scs, st.vectorCount);
+            logger.debug("k={}: SC = {} — new best", eval.kActual(), eval.sc());
+            kc = 0;
+        } else if (Double.isFinite(eval.sc()) && eval.sc() < scm) {
+            kc = 0;
+        } else {
+            kc++;
+        }
+        if (kc >= st.config.kcStopWhen() || eval.k() + 1 >= st.vectorCount) {
+            logger.debug("Stagnation detected at k={}, stopping", eval.k());
+            return -1;
+        }
+        return kc;
+    }
+
+    /**
+     * One GLA-refined solution ready for scoring and improvement checks.
+     *
+     * @param k
+     *            the requested cluster count
+     * @param kActual
+     *            the non-empty cluster count after GLA
+     * @param sc
+     *            its stochastic complexity
+     * @param partition
+     *            the refined partition
+     * @param centroids
+     *            the centroids matching it
+     */
+    private record Evaluated(int k, int kActual, double sc, Partition partition,
+            InfiniteCentroids centroids) {
+    }
+
+    /**
+     * Splits the worst-matching class of {@code partition} (C's
+     * {@code point_worst_class} plus {@code set_new_centroids}) and returns the
+     * centroid array for the next iteration's {@code k + 1} clusters.
+     *
+     * @param st
+     *            the shared search state
+     * @param partition
+     *            the current partition with {@code k} clusters
+     * @param centroids
+     *            the centroids matching it
+     * @param k
+     *            the current cluster count
+     * @return the new centroid array, or {@code null} when the worst class
+     *         holds fewer than two vectors and cannot be split
+     */
+    @Nullable
+    private static InfiniteCentroids splitWorstClass(SearchState st,
+            Partition partition, InfiniteCentroids centroids, int k) {
+        int wp = pointWorstClass(partition, centroids); // 1-based
+        VectorSet cluster = partition.getCluster(wp - 1);
+
+        // Skip clusters with fewer than 2 vectors (need at least 2 for
+        // splitting); defensive deviation from C.
+        if (cluster.size() < 2) {
+            logger.debug("Skipping cluster {} with only {} vector(s)", wp,
+                    cluster.size());
+            return null;
+        }
+
+        BinaryVector[] xyNew = st.useAbsMatch
+                ? absWorstMatchingVectors(cluster)
+                : worstMatchingVectors(cluster, st.random);
+
+        // C: k++; Cn = allocate_centroids(k+1, l);
+        // set_new_centroids(Cn, C, x, y, wp). One extra centroid for the next
+        // iteration's k + 1 clusters.
+        InfiniteCentroids next = new InfiniteCentroids(k + 1,
+                st.vectorLength);
+        setNewCentroids(next, centroids, xyNew[0], xyNew[1], wp);
+        return next;
+    }
+
+    /**
+     * Counts the non-empty clusters of a partition over its 1-based cluster
+     * API.
+     *
+     * @param partition
+     *            the partition to inspect
+     * @return number of clusters holding at least one vector
+     */
+    private static int countNonEmptyClusters(Partition partition) {
+        int count = 0;
+        for (int i = 1; i <= partition.size(); i++) {
+            if (partition.getClusterSize(i) > 0) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Deep-copies a centroid array so a best-partition event snapshot stays
+     * valid after the search mutates its working centroids.
+     *
+     * @param source
+     *            the centroid array to copy
+     * @return an independent copy with identical values
+     */
+    private static InfiniteCentroids cloneCentroids(InfiniteCentroids source) {
+        int k = source.size();
+        int l = source.get(0).getLength();
+        InfiniteCentroids copy = new InfiniteCentroids(k, l);
+        for (int i = 0; i < k; i++) {
+            Centroid src = source.get(i);
+            Centroid dst = copy.get(i);
+            for (int j = 0; j < l; j++) {
+                dst.set(j, src.get(j));
+            }
+        }
+        return copy;
+    }
+
+    /**
+     * Posts a per-{@code k} {@link SearchProgress} event when a display
+     * identifier is supplied, mirroring {@link AutomaticSearch#run()}'s live
+     * progress reporting. A no-op when {@code display} is {@code null} or the
+     * SC value is not finite.
+     *
+     * @param display
+     *            display identifier, or {@code null} to skip
+     * @param k
+     *            the cluster count just evaluated
+     * @param sc
+     *            its stochastic complexity
+     */
+    private static void postProgress(@Nullable String display, int k,
+            double sc) {
+        if (display == null || !Double.isFinite(sc)) {
+            return;
+        }
+        EventBus.get().post(new SearchProgress(display, k, sc, false));
+    }
+
+    /**
+     * Posts a live {@link SearchBestPartition} snapshot when a new best SC is
+     * found, so the UI can refresh the partition tab mid-search, mirroring
+     * {@link AutomaticSearch}'s improvement reporting. A no-op when
+     * {@code display} is {@code null}.
+     *
+     * @param display
+     *            display identifier, or {@code null} to skip
+     * @param k
+     *            the cluster count of the new best
+     * @param sc
+     *            its stochastic complexity
+     * @param partition
+     *            the best partition (already copied, ownership transferred)
+     * @param centroids
+     *            the matching centroid snapshot
+     * @param scs
+     *            the live per-{@code k} SC array
+     * @param s
+     *            the total number of vectors
+     */
+    private static void postBestPartition(@Nullable String display, int k,
+            double sc, Partition partition, InfiniteCentroids centroids,
+            double[] scs, int s) {
+        if (display == null) {
+            return;
+        }
+        int[] ks = new int[s + 1];
+        for (int i = 0; i < ks.length; i++) {
+            ks[i] = i;
+        }
+        EventBus.get().post(new SearchBestPartition(display,
+                new PartitionResult(k, sc, partition.size(), scs, ks,
+                        partition, centroids)));
     }
 
     /**
@@ -420,22 +754,4 @@ public final class SplitGLA {
         }
     }
 
-    /**
-     * Returns the length of binary vectors in a VectorSet.
-     * <p>
-     * Convenience method to extract vector length from any vector in the set.
-     * </p>
-     *
-     * @param vectors
-     *            the vector set
-     * @return the length (number of bits) of vectors in this set
-     */
-    private static int getVectorLength(VectorSet vectors) {
-        BinaryVector[] all = vectors.toArray(new BinaryVector[0]);
-        if (all.length == 0) {
-            throw new IllegalArgumentException(
-                    "Cannot determine vector length from empty VectorSet");
-        }
-        return all[0].length();
-    }
 }

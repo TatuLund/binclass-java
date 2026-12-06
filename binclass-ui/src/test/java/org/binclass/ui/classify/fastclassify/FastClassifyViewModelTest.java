@@ -47,7 +47,15 @@ class FastClassifyViewModelTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws InterruptedException {
+        // The bus is a JVM-wide singleton and run() executes the search
+        // asynchronously: without draining the in-flight search first, its
+        // live SearchProgress events would be posted while the *next* test's
+        // view model is already registered, leaking into its signals.
+        for (int i = 0; i < 500 && viewModel.running().peek(); i++) {
+            Thread.sleep(10);
+        }
+        viewModel.cancel();
         viewModel.unregister();
     }
 
@@ -70,6 +78,67 @@ class FastClassifyViewModelTest {
         assertNotNull(viewModel.graphPoints().peek());
         assertEquals("", viewModel.statusText().peek());
         assertFalse(viewModel.canRun().map(s -> s).peek());
+    }
+
+    @Test
+    void progressIndeterminateStartsDeterminate() {
+        // Problem (1): the progress bar must be in its initial determinate
+        // state when the view opens, not already animating.
+        assertEquals(false, viewModel.progressIndeterminate().peek());
+        assertEquals(0.0, viewModel.progress().peek());
+    }
+
+    @Test
+    void logLinesStartEmpty() {
+        assertTrue(viewModel.logLines().peek().isEmpty());
+    }
+
+    @Test
+    void eventFiredProgressAppendsLogLine() {
+        viewModel.eventFired(new SearchProgress("fclassify", 2, 12.5, false));
+
+        var lines = viewModel.logLines().peekValues().toList();
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).contains("Evaluated k=2"),
+                "Log line should mention the evaluated k");
+        assertTrue(lines.get(0).contains("12.50"),
+                "Log line should carry the SC value");
+        assertEquals(lines.get(0), viewModel.statusText().peek(),
+                "Status text should mirror the latest log line");
+    }
+
+    @Test
+    void eventFiredBestPartitionAppendsLogLine() {
+        Partition partition = new Partition(2, 4);
+        partition.addElement(1, new BinaryVector(new int[] { 0, 1 }, 2));
+        partition.addElement(1, new BinaryVector(new int[] { 0, 0 }, 2));
+        partition.addElement(2, new BinaryVector(new int[] { 1, 1 }, 2));
+
+        PartitionResult result = new PartitionResult(2, 42.5, 2,
+                new double[] { Double.NaN, 50.0, 42.5 }, new int[] { 0, 1, 2 },
+                partition, new InfiniteCentroids(2, 2));
+        viewModel.eventFired(new SearchBestPartition("fclassify", result));
+
+        var lines = viewModel.logLines().peekValues().toList();
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).contains("New best partition"),
+                "Log line should flag the improvement");
+    }
+
+    @Test
+    void runClearsLogLines() {
+        viewModel.eventFired(new SearchProgress("fclassify", 2, 12.5, false));
+        assertEquals(1, viewModel.logLines().peek().size());
+
+        // A new run must start from an empty log.
+        viewModel.setData(vectors(4, 3));
+        viewModel.setForm(FastClassifyParametersForm.defaults());
+        viewModel.uploadValid().update(
+                _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
+        viewModel.run();
+
+        assertTrue(viewModel.logLines().peek().isEmpty(),
+                "run() should clear the progress log");
     }
 
     @Test

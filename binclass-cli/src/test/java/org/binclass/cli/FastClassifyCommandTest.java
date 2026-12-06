@@ -143,7 +143,8 @@ class FastClassifyCommandTest {
                     .thenReturn(mockVectorSet);
 
             Partition resultPartition = new Partition(2);
-            when(SplitGLA.splitGLA(any(), any(), any(), any()))
+            when(SplitGLA.splitGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(resultPartition);
 
             // Capture GLAConfig parameter
@@ -157,7 +158,7 @@ class FastClassifyCommandTest {
 
             // Verify - should call splitGLA with epsilon=0.01 from CLI switch
             mockedSplitGla.verify(() -> SplitGLA.splitGLA(any(), any(), any(),
-                    configCaptor.capture()));
+                    configCaptor.capture(), anyBoolean(), any()));
 
             GLAConfig capturedConfig = configCaptor.getValue();
             assertEquals(0.01, capturedConfig.epsilon());
@@ -177,7 +178,8 @@ class FastClassifyCommandTest {
                     .thenReturn(mockVectorSet);
 
             Partition resultPartition = new Partition(2);
-            when(SplitGLA.splitGLA(any(), any(), any(), any()))
+            when(SplitGLA.splitGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(resultPartition);
 
             // Capture GLAConfig parameter
@@ -191,7 +193,7 @@ class FastClassifyCommandTest {
 
             // Verify - should call splitGLA with kstopwhen=5 from CLI switch
             mockedSplitGla.verify(() -> SplitGLA.splitGLA(any(), any(), any(),
-                    configCaptor.capture()));
+                    configCaptor.capture(), anyBoolean(), any()));
 
             GLAConfig capturedConfig = configCaptor.getValue();
             assertEquals(5, capturedConfig.kstopwhen());
@@ -211,7 +213,8 @@ class FastClassifyCommandTest {
                     .thenReturn(mockVectorSet);
 
             Partition resultPartition = new Partition(2);
-            when(SplitGLA.splitGLA(any(), any(), any(), any()))
+            when(SplitGLA.splitGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(resultPartition);
 
             // Capture GLAConfig parameter
@@ -226,7 +229,7 @@ class FastClassifyCommandTest {
             // Verify - should call splitGLA with jeffreysPrior=true from CLI
             // switch
             mockedSplitGla.verify(() -> SplitGLA.splitGLA(any(), any(), any(),
-                    configCaptor.capture()));
+                    configCaptor.capture(), anyBoolean(), any()));
 
             GLAConfig capturedConfig = configCaptor.getValue();
             assertTrue(capturedConfig.jeffreysPrior());
@@ -279,7 +282,8 @@ class FastClassifyCommandTest {
                     "strainB");
             resultPartition.addElement(1, v1);
             resultPartition.addElement(2, v2);
-            when(SplitGLA.splitGLA(any(), any(), any(), any()))
+            when(SplitGLA.splitGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(resultPartition);
 
             int result = command.execute(args);
@@ -316,7 +320,8 @@ class FastClassifyCommandTest {
             BinaryVector v1 = new BinaryVector(new int[length], 0, length, 1,
                     "strainA");
             resultPartition.addElement(1, v1);
-            when(SplitGLA.splitGLA(any(), any(), any(), any()))
+            when(SplitGLA.splitGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(resultPartition);
 
             int result = command.execute(args);

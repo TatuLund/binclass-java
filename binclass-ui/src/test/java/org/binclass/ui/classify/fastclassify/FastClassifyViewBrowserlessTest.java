@@ -9,12 +9,14 @@ import java.lang.reflect.Field;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.sidenav.SideNav;
 import com.vaadin.flow.component.tabs.TabSheet;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
+import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.upload.Upload;
 import com.vaadin.flow.component.upload.UploadTester;
 import org.junit.jupiter.api.Test;
@@ -197,5 +199,22 @@ class RouteFastClassifyViewBrowserlessTest extends BrowserlessTest {
 
         assertNotNull(model, "treeModel should be populated after clicking");
         assertEquals(3, model.nodes().size());
+    }
+
+    @Test
+    void progressBarStartsDeterminateAndLogContainerExists() throws Exception {
+        // Problem (1): when the view opens the progress bar must be in its
+        // initial determinate state, not already indeterminate.
+        RouteFastClassifyView view = navigate(RouteFastClassifyView.class);
+        runPendingSignalsTasks();
+
+        ProgressBar progress = find(ProgressBar.class)
+                .withId("fclassify-progress").single();
+        assertFalse(progress.isIndeterminate());
+
+        // Problem (2): the search tab carries a log container that the view
+        // model's progress log binds to.
+        Div log = find(Div.class).withId("fclassify-log").single();
+        assertNotNull(log);
     }
 }

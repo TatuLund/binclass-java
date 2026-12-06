@@ -5,9 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
-import org.binclass.algorithms.core.BinaryVector;
-import org.binclass.algorithms.core.Centroid;
-import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.gla.GLAConfig;
@@ -100,28 +97,16 @@ public class FastClassifyCommand implements BaseCommand {
         log.info("Running Split-GLA algorithm on {} vectors",
                 vectorSet.size());
 
-        // Get actual vector length from first vector in set
-        int vectorLength = vectorSet.size() > 0
-                ? vectorSet.iterator().next().getLength()
-                : 16;
-
-        // Initialize centroids with first two vectors for binary split
-        InfiniteCentroids centroids = new InfiniteCentroids(2, vectorLength);
-
-        int idx = 0;
-        for (BinaryVector bv : vectorSet) {
-            if (idx >= 2)
-                break;
-            Centroid centroid = centroids.get(idx);
-            centroid.setEl(bv.getEl());
-            idx++;
-        }
-
-        // Run Split-GLA algorithm to find optimal number of clusters
+        // Run Split-GLA algorithm to find optimal number of clusters. The -A
+        // flag selects the absolute worst-matching seed/split pair (C's
+        // use_abs_match, a single replication per fclassify_vectors()); the
+        // CLI posts no live events, hence the null display. Split-GLA
+        // initialises scmin/scs itself, mirroring C's fclassify_vectors().
         double[] scmin = new double[1];
         double[] scs = new double[vectorSet.size() + 1];
 
-        Partition result = SplitGLA.splitGLA(vectorSet, scmin, scs, config);
+        Partition result = SplitGLA.splitGLA(vectorSet, scmin, scs, config,
+                useAbsMatch, null);
 
         log.info("Split-GLA complete: found {} clusters", result.size());
 
