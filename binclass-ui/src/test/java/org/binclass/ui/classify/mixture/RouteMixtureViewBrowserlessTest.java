@@ -9,6 +9,7 @@ import java.lang.reflect.Field;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.textfield.IntegerField;
@@ -28,7 +29,7 @@ import com.vaadin.browserless.ViewPackages;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchBestPartition;
-import org.binclass.components.partition.Centroid;
+import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.tree.Tree;
 import org.binclass.components.tree.TreeModel;
 
@@ -91,6 +92,16 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
         selectTab(view, 3);
     }
 
+    /**
+     * Selects the Search tab (index 0), which hosts the download controls.
+     * Needed before asserting the download anchors' enabled state because a
+     * non-selected tab's content is detached and its {@code isEnabled()}
+     * reports false through the detached parent chain.
+     */
+    private void selectSearchTab(RouteMixtureView view) throws Exception {
+        selectTab(view, 0);
+    }
+
     /** Selects a tab of the view's tab sheet by index in MockedUI. */
     private static void selectTab(RouteMixtureView view, int index)
             throws Exception {
@@ -98,6 +109,34 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
         tabs.setAccessible(true);
         ((com.vaadin.flow.component.tabs.TabSheet) tabs.get(view))
                 .setSelectedIndex(index);
+    }
+
+    /** Reads the view's private download-controls layout for assertions. */
+    @SuppressWarnings("null")
+    private static HorizontalLayout downloadControls(RouteMixtureView view)
+            throws Exception {
+        Field field = RouteMixtureView.class
+                .getDeclaredField("downloadControls");
+        field.setAccessible(true);
+        return (HorizontalLayout) field.get(view);
+    }
+
+    /**
+     * Reads the view's private partition download anchor. BrowserlessTest's
+     * find() only sees visible components, so the anchor is read reflectively
+     * while the download controls are hidden.
+     */
+    @SuppressWarnings("null")
+    private static DownloadAnchor partitionDownload(RouteMixtureView view)
+            throws Exception {
+        HorizontalLayout controls = downloadControls(view);
+        return controls.getChildren()
+                .filter(DownloadAnchor.class::isInstance)
+                .map(DownloadAnchor.class::cast)
+                .filter(anchor -> "mixture-partition-download"
+                        .equals(anchor.getId().orElse(null)))
+                .findFirst()
+                .orElseThrow();
     }
 
     /**
@@ -251,16 +290,28 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
-    void partitionTabReceivesCentroidsOnCompletion() throws Exception {
+    void partitionDownloadAppearsAndEnablesOnCompletion() throws Exception {
         RouteMixtureView view = loadedView();
         selectPartitionTab(view);
+        runPendingSignalsTasks();
+
+        // Before completion the controls are hidden and the anchor disabled.
+        assertFalse(downloadControls(view).isVisible());
+        assertFalse(partitionDownload(view).isEnabled());
+
         completeFitWithCentroids(view);
 
-        // The centroid view renders one Centroid per fitted mixture
-        // component. (The Partition component renders its own per-cluster
-        // centroids too, so the components are addressed by id.)
-        find(Centroid.class).withId("centroid-view-0").single();
-        find(Centroid.class).withId("centroid-view-1").single();
+        // The partition download is the more relevant control here: the EM
+        // partition cannot be reproduced by a later GLA search. The controls
+        // live on the Search tab, so re-select it before asserting the anchor
+        // is enabled — isEnabled() walks the detached parent chain of a
+        // non-selected tab and reports false even though the anchor itself is
+        // enabled.
+        selectSearchTab(view);
+        assertTrue(downloadControls(view).isVisible());
+        DownloadAnchor partitionDownload = find(DownloadAnchor.class)
+                .withId("mixture-partition-download").single();
+        assertTrue(partitionDownload.isEnabled());
     }
 
     @Test
@@ -278,24 +329,27 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
-    void partitionTabClearsCentroidsWhenResultCleared() throws Exception {
+    void partitionDownloadHidesWhenResultCleared() throws Exception {
         RouteMixtureView view = loadedView();
-        selectPartitionTab(view);
+        selectSearchTab(view);
         completeFitWithCentroids(view);
-        assertNotNull(
-                find(Centroid.class).withId("centroid-view-0").single());
+        DownloadAnchor partitionDownload = partitionDownload(view);
+        assertTrue(partitionDownload.isEnabled());
 
-        // Clearing the result resets both the centroid signal and the
-        // partition model, the same way a new run() does.
+        // Clearing the result resets the centroid signal, the partition
+        // model, and the result flag, the same way a new run() does, and
+        // hides the download controls again.
         MixtureViewModel vm = viewModel(view);
         vm.centroids().set(null);
         vm.partitionModel().update(
                 _ -> new org.binclass.components.partition.PartitionModel(
                         Double.NaN, 0, 0, Double.NaN,
                         java.util.List.of()));
+        vm.resultAvailable().set(false);
         runPendingSignalsTasks();
 
-        assertEquals(0, find(Centroid.class).all().size());
+        assertFalse(downloadControls(view).isVisible());
+        assertFalse(partitionDownload.isEnabled());
     }
 
     private RouteMixtureView viewWithRunningFit() throws Exception {

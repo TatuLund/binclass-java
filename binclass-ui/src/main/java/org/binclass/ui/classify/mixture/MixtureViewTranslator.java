@@ -25,9 +25,9 @@ import org.binclass.ui.classify.gla.GlaViewTranslator;
  * original C code does: every vector is placed into the component with the
  * highest posterior probability of belonging, via
  * {@link MixtureClassifier#computeAssignments(VectorSet, InfiniteCentroids)}
- * (the Java twin of C {@code build_cluster()} / {@code class_of_vector()}).
- * The resulting partition is then delegated for the per-cluster presentation
- * work — names, distortion, lazy vectors — to
+ * (the Java twin of C {@code build_cluster()} / {@code class_of_vector()}). The
+ * resulting partition is then delegated for the per-cluster presentation work —
+ * names, distortion, lazy vectors — to
  * {@link GlaViewTranslator#toPartitionModel}. The header metric is the
  * stochastic complexity of the assignment computed with
  * {@link DistanceCalculator#stochasticComplexity(Partition, int, int)}.
@@ -46,9 +46,9 @@ public final class MixtureViewTranslator {
      * <p>
      * Each vector is placed into the one-based cluster of the component with
      * the highest posterior probability of belonging; ties keep the lowest
-     * index. This mirrors the final clustering phase of the original C
-     * mixture classifier. The resulting partition's stochastic complexity
-     * (uniform prior) becomes the header metric shown on the Partition tab.
+     * index. This mirrors the final clustering phase of the original C mixture
+     * classifier. The resulting partition's stochastic complexity (uniform
+     * prior) becomes the header metric shown on the Partition tab.
      * </p>
      *
      * @param vectors

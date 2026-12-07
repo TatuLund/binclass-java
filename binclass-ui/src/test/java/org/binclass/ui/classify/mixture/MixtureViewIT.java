@@ -69,7 +69,6 @@ class MixtureViewIT extends ComponentIT {
         // activate each tab before asserting it renders.
         page.locator("#mixture-tabs [role=tab] >> text=Partition").click();
         assertThat(page.locator("#partition-view")).isVisible();
-        assertThat(page.locator("#centroid-view")).isVisible();
 
         page.locator("#mixture-tabs [role=tab] >> text=Report").click();
         assertThat(page.locator("#report-component-mixture")).isVisible();
@@ -116,6 +115,5 @@ class MixtureViewIT extends ComponentIT {
 
         page.locator("#mixture-tabs [role=tab] >> text=Partition").click();
         assertThat(page.locator("#partition-view")).isVisible();
-        assertThat(page.locator("#centroid-view")).isVisible();
     }
 }

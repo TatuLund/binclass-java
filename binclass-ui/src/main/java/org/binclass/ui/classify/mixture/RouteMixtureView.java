@@ -39,10 +39,10 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.io.CentroidWriter;
+import org.binclass.algorithms.io.PartitionWriter;
 import org.binclass.components.download.DownloadAnchor;
-import org.binclass.components.partition.Centroid;
-import org.binclass.components.partition.CentroidData;
 import org.binclass.components.partition.Partition;
+import org.binclass.components.partition.PartitionModel;
 import org.binclass.components.report.ReportComponent;
 import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
@@ -91,14 +91,14 @@ public class RouteMixtureView extends VerticalLayout
     private final Div statusText = new Div();
     private final VerticalLayout summaryContent = new VerticalLayout();
     private final Partition partitionView = new Partition();
-    private final VerticalLayout centroidView = new VerticalLayout();
     private final ReportComponent reportComponent = new ReportComponent();
     private final Tree dendrogram = new Tree();
     private final Button generateTreeButton = new Button("Generate dendrogram");
     private final Scroller dendrogramScroller = new Scroller();
 
-    // Download controls for the fitted centroids, shown once a fit completes.
-    // Built lazily so they only exist after a result.
+    // Download controls for the fitted partition and centroids, shown once a
+    // fit completes. Built lazily so they only exist after a result.
+    private DownloadAnchor partitionDownload;
     private DownloadAnchor centroidsDownload;
     private HorizontalLayout downloadControls;
 
@@ -126,17 +126,9 @@ public class RouteMixtureView extends VerticalLayout
         runButton.bindEnabled(viewModel.canRun());
         partitionView.setId("partition-view");
         partitionView.bindPartitionModel(viewModel.partitionModel());
-        centroidView.setId("centroid-view");
         reportComponent.setId("report-component-mixture");
         reportBinding = ReportTab.bind(reportComponent,
                 viewModel.partitionModel());
-
-        // Rebuild the fitted-centroid view whenever a result arrives. One
-        // Centroid is rendered per mixture component, mirroring how the
-        // Partition tab shows one centroid per cluster.
-        Signal.effect(this, () -> {
-            renderCentroids(viewModel.centroids().get());
-        });
 
         generateTreeButton.setEnabled(true);
         generateTreeButton.setId("generate-tree-mixture");
@@ -259,7 +251,6 @@ public class RouteMixtureView extends VerticalLayout
         searchCard.setId("search-panel-mixture");
         progress.setId("mixture-progress");
         statusText.setId("mixture-status");
-        centroidView.setId("centroid-view");
         reportComponent.setId("report-component-mixture");
         dendrogramScroller.setId("mixture-dendrogram-scroller");
 
@@ -270,13 +261,10 @@ public class RouteMixtureView extends VerticalLayout
                 downloadControls);
         searchCard.add(searchPanel);
         mixTabs.add("Search", searchCard);
-        // Partition tab shows the fitted partition (one cluster per component)
-        // plus the per-component centroids below it.
-        VerticalLayout partitionContent = new VerticalLayout(partitionView,
-                centroidView);
-        partitionContent.setSpacing(true);
-        partitionContent.setSizeFull();
-        mixTabs.add("Partition", partitionContent);
+        // The Partition component renders the fitted partition (one cluster
+        // per mixture component), including each cluster's members, so no
+        // separate standalone centroid view is needed.
+        mixTabs.add("Partition", partitionView);
         mixTabs.add("Report", reportComponent);
 
         VerticalLayout dendrogramPanel = new VerticalLayout(
@@ -340,29 +328,12 @@ public class RouteMixtureView extends VerticalLayout
     }
 
     /**
-     * Renders one {@link Centroid} per fitted mixture component into the
-     * centroid area of the Partition tab. Called reactively whenever the view
-     * model publishes a new fit; a null result clears the area so it stays
-     * unpopulated before a run.
-     */
-    private void renderCentroids(@Nullable InfiniteCentroids centroids) {
-        centroidView.removeAll();
-        if (centroids == null) {
-            return;
-        }
-        for (int i = 0; i < centroids.size(); i++) {
-            Centroid c = new Centroid();
-            c.setId("centroid-view-" + i);
-            c.setData(new CentroidData(centroids.get(i).getEl()));
-            centroidView.add(c);
-        }
-    }
-
-    /**
-     * Builds the centroids download control shown on the Search tab once a fit
-     * completes. Streams its content in memory from the centroid writer, so no
-     * temp file is written to disk. The control stays disabled until
-     * {@link #refreshDownloadState()} runs after a result arrives.
+     * Builds the partition and centroids download controls shown on the Search
+     * tab once a fit completes. Each control streams its content in memory from
+     * the algorithm writers, so no temp file is written to disk. The controls
+     * stay disabled until {@link #refreshDownloadState()} runs after a result
+     * arrives. The partition download is the more relevant of the two here: the
+     * EM partition cannot be reproduced by a later GLA search.
      */
     private void buildDownloadControls() {
         if (downloadControls != null) {
@@ -370,6 +341,14 @@ public class RouteMixtureView extends VerticalLayout
         }
 
         String base = downloadFileName();
+        partitionDownload = new DownloadAnchor("Download partition", () -> {
+            PartitionModel model = viewModel.partitionModel().peek();
+            return model == null ? new byte[0]
+                    : PartitionWriter.toBytes(ReportTab.toPartition(model));
+        });
+        partitionDownload.setDownloadFileName(base + ".partition");
+        partitionDownload.setId("mixture-partition-download");
+
         centroidsDownload = new DownloadAnchor("Download centroids", () -> {
             InfiniteCentroids c = viewModel.bestCentroids();
             return c == null ? new byte[0] : CentroidWriter.toBytes(c);
@@ -377,14 +356,15 @@ public class RouteMixtureView extends VerticalLayout
         centroidsDownload.setDownloadFileName(base + ".centroids");
         centroidsDownload.setId("mixture-centroids-download");
 
-        downloadControls = new HorizontalLayout(centroidsDownload);
+        downloadControls = new HorizontalLayout(partitionDownload,
+                centroidsDownload);
         downloadControls.setVisible(false);
     }
 
     /**
      * Refreshes the download controls' visibility and enabled state after a
-     * result arrives. The control appears only when a fit has completed; it
-     * stays disabled until then.
+     * result arrives. The controls appear only when a fit has completed; they
+     * stay disabled until then.
      */
     private void refreshDownloadState() {
         if (downloadControls == null) {
@@ -392,6 +372,9 @@ public class RouteMixtureView extends VerticalLayout
         }
         boolean available = viewModel.resultAvailable().peek();
         downloadControls.setVisible(available);
+        if (partitionDownload != null) {
+            partitionDownload.setEnabled(available);
+        }
         if (centroidsDownload != null) {
             centroidsDownload.setEnabled(available);
         }
