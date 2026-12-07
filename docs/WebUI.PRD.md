@@ -15,11 +15,14 @@
 
 ## 0a. Implementation status (read first)
 
-This document is both a **plan** and, where noted, a record of what is already built. The UI currently ships as a
-**skeleton**: every display is a `@Route` view that extends `VerticalLayout` and renders an `H1` title plus a single
-placeholder `Span` body (`id="<route>-body"`). There are no `ViewModel`s, `FormLayout` parameter forms, `TabSheet`s,
-`Graph`/`Partition` components or `EventBus` wiring yet — those chapters (§3 … §16) describe the **full** implementation
-each display will grow into. Keep the two states straight:
+This document is both a **plan** and, where noted, a record of what is already built. The UI is **mixed**: nine
+displays are fully built — GLA Search (§3), Local Search (§4), Cumulative (§5), Semi-Cumulative (§6), Fast Classify
+(§7), Mixture (§9), Compare (§12), Dendrogram (§15) and Cut (§16) — each with a `FormLayout` parameter form, a
+`ViewModel` bound to signals, translators and (where the algorithm runs in the background) `EventBus` wiring, plus the
+shared `ReportComponent`, `DownloadAnchor` and help-dialog mechanisms. **Five displays still ship as skeletons** — Identify
+(§8), Bootstrap (§10), Centroid Manager (§11), Function Plot (§13) and Data Generator (§14) are `@Route` views that extend
+`VerticalLayout` and render an `H1` title plus a single placeholder `Span` body (`id="<route>-body"`); their chapters
+describe the **full** implementation each will grow into. Keep the two states straight:
 
 | Concern | Current skeleton state | Planned (per-display chapters) |
 |---------|------------------------|--------------------------------|
@@ -405,7 +408,7 @@ current-route highlight in the drawer follows routing automatically once each vi
 
 > **Status:** implemented — `RouteGlaView` renders a labelled parameter form with enum selects, tooltips,
 > a *Run* button that hides the form and reveals a results tab sheet (Search / SC Graph / Partition /
-> Dendrogram / Summary), plus a run-summary tab echoing the resolved configuration. The translator and EventBus wiring
+> Report / Dendrogram / Summary), plus a run-summary tab echoing the resolved configuration. The translator and EventBus wiring
 > described below are complete.
 
 The flagship display. Mirrors `ClassifyCommand.execute()`: range search **and** automatic search,
@@ -615,8 +618,10 @@ The GLA display embeds one `ReportComponent` instance (`id="report-component-gla
 
 ## 4. Display B — Local Search (`ClassifyCommand` `-r7`/`-r8`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Local Search")` title and a placeholder body
-> (`id="local-search-body"`). The parameter form, results area (including an on-demand Dendrogram tab), translator and EventBus wiring described below are not yet built.
+> **Status:** built — `RouteLocalSearchView` renders an upload-driven parameter form with a *Run* button that hides the form and
+> reveals a results tab sheet (Search | SC Graph | Partition | Dendrogram | Summary | Report) including partition/centroids
+> downloads; `LocalSearchViewModel`, `LocalSearchViewTranslator`, the styled `OperatorLog` component and the EventBus wiring
+> described below are complete.
 
 A focused view on heuristic local search (cycler `-r7`, adaptive `-r8`) which route through
 `LocalSearch.localSearch()` instead of a single GLA variant. Shares the GLA parameter form; narrows scope to
@@ -717,8 +722,9 @@ The Local Search view should follow the **same test structure as §3.7** — Bro
 
 ## 5. Display C — Cumulative Classification (`CumulativeCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Cumulative Classification")` title and a placeholder body
-> (`id="cumulative-body"`). The parameter form, progress bar, log area, translator and EventBus wiring described below are now built.
+> **Status:** built — `RouteCumulativeView` renders an upload-driven parameter form, a determinate progress bar and new-cluster
+> log area, and a results tab sheet (Search | Partition | Report | Dendrogram | Summary) with partition download;
+> `CumulativeViewModel` (EventBus wiring), `CumulativeViewTranslator` and the shared `ReportComponent` are complete.
 > Resolved decisions: events posted at 10% intervals (ProgressBar advances in 10% steps); log appends one line per new cluster with bold
 > SC when the SC-optimising variant is used; single `-I`/`-O` input; no SC Graph tab; DownloadAnchor for partition only; shared Partition +
 > ReportComponent. The `#cumulative-log` Div renders one line per new-cluster event via `ListSignal<String>` + `Div.bindChildren`, with the
@@ -876,11 +882,11 @@ shared Partition + ReportComponent, determinate 10% progress, and `defaults()` s
 
 ## 6. Display D — Semi-Cumulative Classification (`SemiCumulativeCommand`, `sclassify`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Semi-Cumulative Classification")` title and a placeholder body
-> (`id="sclassify-body"`). The parameter form (now using an `Upload` instead of a bare `TextField`, mirroring §3/§4), progress bar, SC graph,
-> partition area, on-demand Dendrogram tab, Report tab and EventBus wiring described below are not yet built.
-> Applies the same MVVM/skeleton approach as §5; join-GLA also emits new-cluster events, so the `ListSignal<String>` + `Div.bindChildren` log-area
-> pattern (child factory reading with `.peek()`, bold SC when optimising) is reusable if a per-k decision log is added.
+> **Status:** built — `RouteSemiCumulativeView` renders an upload-driven parameter form with a *Run* button that hides the form and
+> reveals a results tab sheet (Search | SC Graph | Partition | Dendrogram | Summary | Report) including partition/centroids
+> downloads; `SemiCumulativeViewModel`, `SemiCumulativeViewTranslator` and the EventBus wiring described below are complete.
+> Joins the same MVVM pattern as §5/§7; join-GLA also emits new-cluster events, so the `ListSignal<String>` + `Div.bindChildren` log-area
+> pattern (child factory reading with `.peek()`, bold SC when optimising) remains reusable if a per-k decision log is added.
 
 Join-GLA search: grow from a 2-cluster seed using join operations with SC selection.
 
@@ -939,9 +945,9 @@ RouteSemiCumulativeView extends VerticalLayout   (@Route("sclassify"))
 
 ## 7. Display E — Fast Classify / Split-GLA (`FastClassifyCommand`, `fclassify`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Fast Classify")` title and a placeholder body
-> (`id="fclassify-body"`). The parameter form (now using an `Upload` instead of a bare `TextField`, mirroring §3/§4), progress bar, SC graph,
-> partition area, on-demand Dendrogram tab, Report tab and EventBus wiring described below are not yet built.
+> **Status:** built — `RouteFastClassifyView` renders an upload-driven parameter form with a *Run* button that hides the form and
+> reveals a results tab sheet (Search | SC Graph | Partition | Dendrogram | Summary | Report) including partition/centroids
+> downloads; `FastClassifyViewModel`, `FastClassifyViewTranslator` and the EventBus wiring described below are complete.
 
 Split-GLA hybrid for a fast k search seeded from the first two vectors.
 
@@ -999,55 +1005,133 @@ RouteFastClassifyView extends VerticalLayout   (@Route("fclassify"))
 ## 8. Display F — Identify nearest centroid (`IdentifyCommand`)
 
 > **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Identify")` title and a placeholder body
-> (`id="identify-body"`). The parameter form, partition area, log area, translator and EventBus wiring described below are not yet built.
+> (`id="identify-body"`). The parameter form, tabs, ViewModel and upload logic described below are not yet built.
+> Input is provided through an `Upload` of three files (header, data, centroids) rather than filebase `TextField`s, mirroring §12/§13.
+> When the centroid log carries more than one centroid set, a `k` selector becomes enabled and the chosen `k` is validated against the
+> sets present in the file (see §8.3). Compute is synchronous (fast), so the ViewModel needs no EventBus wiring — the view binds
+> directly to a result signal, mirroring §12.6.
 
 Classify a fresh set of vectors against an existing centroid model (no search). Useful as a "classify new
 samples" panel embedded in other displays, but also standalone.
 
 ### 8.1 Algorithm entry point
-- `Classifier.identifyVectors(vectorSet, partition, centroids, epsilon)` (Shannon codelength) or
-  `Classifier.identifyVectorsFast(vectorSet, partition, centroids)` (Hamming).
+- `Classifier.identifyVectors(vectorSet, partition, centroids, epsilon)` (Shannon codelength),
+  `Classifier.identifyVectorsFast(vectorSet, partition, centroids)` (Hamming), or
+  `NearestNeighbor.mseNearestNeighbor(vectorSet, partition, centroids)` (mean squared distance / MSE).
+- The selected centroid record (from §8.3) becomes the `InfiniteCentroids` model; a fresh `new Partition(k)` is populated by the
+  classifier call and its assigned classes drive the Partition/Report/Dendrogram tabs.
 
 ### 8.2 Parameters → control
 
 | Flag | Type | Control | Default |
 |------|------|---------|---------|
 | `-E` epsilon | double | `NumberField` <0.5 | 0.001 |
-| `-f` distanceType | enum | `Select` (1 HAM, else Shannon) | 1 |
-| `-J` jeffreysPrior | bool | `Checkbox` | false |
-| `-w` classWeights | bool | `Checkbox` | false |
-| `-t` trashcan | bool | `Checkbox` | false |
-| `-M` exactMatchesOnly | bool | `Checkbox` | false |
+| `-f` distanceType | enum | `Select` (Shannon, Hamming, Mean squared distance) | Shannon |
+| `k` (derived) | int | `IntegerField`, **enabled only when the centroid log holds >1 set** | first set's k |
+
+> **Dropped for now:** the CLI also parses `-J` jeffreysPrior, `-w` classWeights, `-t` trashcan and `-M` exactMatchesOnly, but none
+> reaches the classification call (`Classifier.identifyVectors`/`identifyVectorsFast`/`NearestNeighbor.mseNearestNeighbor` do not
+> accept them). These four checkboxes are dropped from the view until matching algorithm support lands; only epsilon and distanceType
+> ship for now.
+
+### 8.3 Upload & file matching
+- **One `Upload`, three files.** A single Vaadin `Upload` (`id="identify-uploader"`) with `setMaxFiles(3)` and accepted extensions
+  `.header`, `.hdr`, `.data`, `.dat`, `.centroids`. It uses the existing `MultiFileMemoryBuffer` (keeps each uploaded file by name in
+  memory, no temp files) so all three are available together. After every file finishes the view re-validates; *Run* enables only when
+  exactly **three** buffers are present — one header (`.hdr`/`.header`), one data file (`.data`/`.dat`), and one centroid log
+  (`.centroids`). This mirrors §12.3/§13.3; add a dedicated `validateIdentify()` to `MultiFileMemoryBuffer` (it already owns the
+  private `isHeader`/name helpers) returning an `UploadValidation` true only when one of each file type is buffered.
+- **One shared header.** The uploaded header is parsed once with `FormatParser.parseHeader(headerText)`; its offsets (`vecoffs`,
+  `length`, …) drive parsing of the buffered data lines into a `VectorSet` (reuse `DataLoader.parseDataLine`). No filebase string is
+  needed — each file's text comes straight from its buffered upload.
+- **Centroid log parsing.** The centroid log is parsed independently by `CentroidReader.loadAll` — for in-memory use parse the
+  buffered `.centroids` text directly (add a `loadAll(String content)` overload, or write to a temp file) so no filebase path is
+  needed, exactly as §13.3. Every record declares a positive cluster count `k` and a vector length `d`; each record must have
+  `d` equal to the header's declared length or *Run* is disabled with a reason (e.g. *"centroid set declares length 50 but header
+  declares 47"*).
+- **`k` selection (multi-set files).** `CentroidReader.loadAll` returns one record per saved centroid set (the `saveBestPerK` format).
+  `k` denotes the **cluster count** of a set (the record's declared number of centroids). When `loadAll` returns **more than one**
+  record, an `IntegerField k` (`id="identify-k"`) is enabled and populated with the available cluster counts; when it returns a
+  single record the field stays disabled and that record is used as-is. The chosen `k` is validated against the sets present: *Run*
+  enables only when at least one record's cluster count equals the selected `k`, otherwise a reason such as *"the centroid file has
+  sets for k = 2, 3, 4"* disables *Run*. The selected record's `InfiniteCentroids` is then the model passed to the classifier call.
+- **Parse-error feedback.** As in §12, a file that fails to parse against the shared header surfaces an error **notification**
+  (`Notification.show(...)`) naming which file failed and why, distinct from merely disabling *Run*.
 
 ### 8.4 UI skeleton
 
 ```
 RouteIdentifyView extends VerticalLayout   (@Route("identify"))
 ├─ FormLayout paramsForm            id="identify-params"
-│   ├─ TextField        filebase     id="filebase"          (vectors to classify)
-│   ├─ TextField        centroidFile id="centroid-file"     (existing model, -L style)
+│   ├─ Upload           uploader     id="identify-uploader"   (3 files: …header, …data, …centroids)
+│   ├─ IntegerField     k            id="identify-k"          (enabled only when centroid log has >1 set)
 │   ├─ NumberField      epsilon      id="epsilon"
-│   ├─ Select           distanceType id="distance-type"
-│   ├─ Checkbox         jeffreysPrior id="jeffreys-prior"
-│   ├─ Checkbox         classWeights id="class-weights"
-│   ├─ Checkbox         trashcan     id="trashcan"
-│   ├─ Checkbox         exactMatches id="exact-matches"
+│   ├─ Select           distanceType id="distance-type"        (Shannon, Hamming, Mean squared distance)
 │   └─ Button           run          id="run-identify"
-├─ Partition partitionView            id="partition-view"    (assigned classes)
+├─ TabSheet             identifyTabs id="identify-tabs"       (Partition | Report | Dendrogram)
+│   ├─ "Partition"   → partitionView      id="partition-view"      (assigned classes)
+│   │   └─ DownloadAnchor download        id="identify-download"   (partition → .partition, §18.5)
+│   ├─ "Report"      → ReportComponent    id="report-component-identify"
+│   └─ "Dendrogram"  → generateTree Button id="generate-tree-identify" (enabled after classify)
+│                     + Tree dendrogram   id="dendrogram-identify"  (bound to treeModel signal)
 └─ Div          logText               id="identify-log"      (JSoup-sanitized)
 ```
 
+**Why `Upload` not `TextField`:** the view needs three related files (header, data, centroid log) rather than free-form filebase
+strings; an `Upload` keeps them together in memory via `MultiFileMemoryBuffer`, validates the set before *Run* enables, and lets the
+centroid log drive the optional `k` selector.
+
+**TabSheet (Partition | Report | Dendrogram):** following the pattern in §4.3/§5.4, results render in a `TabSheet` rather than a flat
+layout. The *Partition* tab hosts the agnostic `Partition` component plus a `DownloadAnchor` (§18.5) that streams the resulting
+partition via `PartitionWriter.toBytes(partition)`; *Report* embeds one `ReportComponent`
+(`id="report-component-identify"`) bound to the displayed partition; *Dendrogram* exposes a *Generate dendrogram* button
+(`id="generate-tree-identify"`) above a `Tree` component bound to a `treeModel` signal, posting
+`TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` on a background task when clicked (mirrors §4.5/§6.4).
+
+### 8.5 ViewModel + flow (synchronous, no EventBus)
+- **`IdentifyViewModel`.** A lightweight MVVM holder in `binclass-ui/.../tools/identify/` with **no `EventBusListener`** and **no
+  background executor** — identifying vectors against a fixed centroid model is fast enough to run on the UI thread, mirroring
+  `CompareViewModel` (§12.6). It exposes:
+  - `Signal<Boolean> canRun()` — true when three files are uploaded, all parse against the shared header, lengths match, and (when the
+    centroid log holds >1 set) the selected `k` matches one of the record cluster counts; false otherwise (with a reason for the
+    tooltip);
+  - `ValueSignal<Partition> result` — set synchronously by `run()` after classifying the parsed `VectorSet` against the selected
+    `InfiniteCentroids` with the chosen distance metric;
+  - `void run()` — reads the buffered files, builds the `VectorSet` from the shared header offsets, selects the centroid record
+    matching `k` (or the sole record), dispatches to `Classifier.identifyVectors`/`identifyVectorsFast`/
+    `NearestNeighbor.mseNearestNeighbor` per the distanceType, and updates the `result` signal so the view re-renders.
+- **Flow.** `#run-identify` click → view calls `viewModel.run()`. The view binds the `Partition` component and the
+  `ReportComponent` to the `result` signal via `Signal.effect`, so both update together when a result arrives. The *Generate
+  dendrogram* button enables once `result` is non-null; clicking it posts `TreeBuilder.makeTreePnn(partition, centroids,
+  false)` to the single-threaded executor and updates the `treeModel` signal that drives the `Tree` component. On *New search* (when
+  added) the buffers are cleared and the form restored.
+- **Dendrogram generation** runs on the executor (like §4.5); it is lazy — the partition and report show immediately while the
+  dendrogram is generated only when asked. `jeffreysPrior` is hard-coded `false` for now (the flag is dropped per §8.2); thread it
+  through if/when §8.2 regains it.
+
 ### 8.6 Testing
-- **Unit:** distanceType→`identifyVectors`/`Fast` branch; epsilon validation.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate a result and assert the partition tab receives the assigned classes. (Partition rendering already covered in `binclass-components`.)
+- **Unit — `IdentifyViewModelTest` (`binclass-ui`).** Form → result mapping: distanceType selects the
+  `identifyVectors`/`identifyVectorsFast`/`mseNearestNeighbor` branch; epsilon validation; `k` selection picks the record whose
+  cluster count matches the chosen `k` and rejects a `k` absent from the file. `canRun()` transitions from disabled (missing/extra
+  files, length mismatch, unmatched `k`) to enabled (3 valid files, matching `k`).
+- **BrowserlessTests — `RouteIdentifyViewBrowserlessTest` (`binclass-ui`).** Drive the upload of three files and assert *Run* enables
+  only when one header, one data file and one centroid log are present; assert the `k` field is disabled for a single-set centroid
+  log and enabled (with the available counts) for a multi-set log, and that a `k` not present in the file disables *Run* with a
+  reason; fabricate a classified `Partition` and assert the Partition tab receives the assigned classes, the Report tab renders, and
+  the *Generate dendrogram* button enables; clicking it builds a `TreeModel` that populates `#dendrogram-identify`. (Partition /
+  Report / Tree rendering already covered in `binclass-components`.)
+- **Playwright IT — `IdentifyViewIT` (`binclass-ui`).** Every control renders (upload, k field, epsilon, distance-type select with
+  Shannon/Hamming/Mean squared distance); a real run shows the partition tab, the download anchor produces its file, and the
+  dendrogram tab's *Generate dendrogram* button enables then builds a tree.
 
 ---
 
 ## 9. Display G — Mixture Classifier / EM (`MixtureCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Mixture Classifier")` title and a placeholder body
-> (`id="mixture-body"`). The parameter form (now using an `Upload` instead of a bare `TextField`, mirroring §3/§4), progress bar,
-> centroid area, on-demand Dendrogram tab, Report tab and EventBus wiring described below are not yet built.
+> **Status:** built — `RouteMixtureView` renders an upload-driven parameter form with a *Run* button that hides the form and
+> reveals a results tab sheet (Search | Partition with the fitted `Centroid` view | Report | Dendrogram | Summary — no SC Graph
+> tab, per §9) including a centroids download; `MixtureViewModel`, `MixtureViewTranslator` and the EventBus wiring described
+> below are complete.
 
 Fit a Gaussian-mixture-like (Bernoulli) model via EM and return fitted centroids.
 
@@ -1415,8 +1499,11 @@ control becomes enabled. (Stock Vaadin `Grid`, not a custom component.)
 
 ## 15. Display M — Tree / Dendrogram (`TreeCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Dendrogram")` title and a placeholder body
-> (`id="tree-body"`). The parameter form, scroller/tree area and translator described below are not yet built.
+> **Status:** built — `RouteTreeView` renders an upload-driven parameter form (`.partition` + shared header, `useHellinger`
+> select, `jeffreysPrior` checkbox) with a *Run* button that builds the dendrogram **synchronously** through
+> `RouteTreeViewViewModel`; the `Tree` component re-renders from the VM's tree-model signal. No EventBus wiring or background
+> search is needed — centroids are recomputed in memory and `TreeBuilder.makeTreePnn`/`makeTreePnn2` run on the UI thread,
+> as described below.
 
 Build a hierarchical dendrogram from a partition (or by classifying raw vectors when none exists). Reuses the
 existing `Tree` web component and `TreeModel`.
@@ -1465,8 +1552,10 @@ SVG rendering already covered in `binclass-components`.)
 
 ## 16. Display N — Cut / Interval Analysis (`CutCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Cut / Interval Analysis")` title and a placeholder body
-> (`id="cut-body"`). The parameter form, summary text, partition area and translator described below are not yet built.
+> **Status:** built — `RouteCutView` renders an upload-driven parameter form (two `.partition` files + shared header, a
+> `CutStrategy` select replacing the three mutually-exclusive strategy flags, stability/interval kstart fields, delta) with a
+> *Run* button that intersects the two uploaded partitions **synchronously** through `CutViewModel`; a summary Div, the
+> resulting `Partition` view and a `DownloadAnchor` for the intersection result re-render from the VM's result signal.
 
 Trim/partition via interval intersection strategies (relative/minimal/maximal/stability). Reuses `Partition`.
 
@@ -1523,12 +1612,17 @@ receives it and the download control becomes enabled. (Partition rendering alrea
 
 ## 17. Embedded — Report Generation (`ReportCommand`, no separate display)
 
-> **Status:** not yet built. No `ReportComponent` exists and none of the displays currently expose a Report tab; this chapter
-> describes the component each classifier display will embed once implemented.
+> **Status:** built — `ReportComponent` (with `FrequencyTable`, `ClassInfoComponent` and the extracted `AffinityMatrix`)
+> exists in `binclass-components`, and `ReportTab.bind(report, partitionSignal)` reconstructs an algorithm `Partition` from
+> the bound view-model signal and feeds it to the component. A Report tab is embedded in GLA (`report-component-gla`),
+> Local Search (`report-component-localsearch`), Cumulative (`report-component-cumulative`), Semi-Cumulative
+> (`report-component-sclassify`), Fast Classify (`report-component-fclassify`) and Mixture
+> (`report-component-mixture`); Cut does not currently embed one.
 
 Per the request, *report* is not a top-level SideNav item. Its output (frequency tables, class-nearness
 matrix, summary stats) belongs to whichever classifier produced the partition. Provide a **Report tab** on the
-classifier displays that share a partition (GLA Search, Local Search, Semi-Cumulative, Fast Classify, Cut).
+classifier displays that share a partition (GLA Search, Local Search, Cumulative, Semi-Cumulative, Fast Classify,
+Mixture; Cut still pending).
 
 ### 17.1 Algorithm entry point
 - `ReportOptions` is a record whose boolean fields map to the four flags in §17.2; it exposes `showTotalFrequencies()`, `showPerClassFrequencies()` and `showNearness()` (plus a `DEFAULT`). Pass one into `ReportGenerator.generateReport(partition, centroids, ReportOptions)` → String.
@@ -1614,9 +1708,11 @@ The report was reorganized so dense tables stay compact instead of forcing exten
 
 ## 18. Cross-cutting concerns
 
-> **Status:** the mechanisms below are *planned*, not yet wired into the skeleton views — none of the displays currently
-> expose a ViewModel, `ValueSignal` binding, `canRun()` validation, download controls or a search gate. Each is described
-> here so it can be added per display as §3 … §16 are implemented.
+> **Status:** mostly wired — the built displays (§3 … §7, §9, §12, §15, §16) each expose a ViewModel with `ValueSignal`
+> binding, `canRun()` validation reflected on the *Run* button, and `DownloadAnchor` result controls; §18.8's help dialog is
+> implemented for all routes. Still missing: the per-user search gate (§1.7/§18.2) and everything specific to the skeleton
+> displays (Identify §8, Bootstrap §10, Centroids §11, Function Plot §13, Data Generator §14) — add per those displays as
+> their chapters are implemented.
 
 ### 18.1 Routing & `@Layout`
 - `MainLayout extends AppLayout` annotated `@Layout`; every display view is a `@Route("…")` `VerticalLayout`.
