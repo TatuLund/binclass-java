@@ -154,8 +154,8 @@ public record SemiCumulativeParametersForm(
 
     /**
      * Whether every exposed field holds a valid value. Combines the epsilon
-     * range check, the join-target lower bound and C's {@code -T > 1.0} rule
-     * so callers can gate the Run button on a single predicate.
+     * range check, the join-target lower bound and C's {@code -T > 1.0} rule so
+     * callers can gate the Run button on a single predicate.
      *
      * @return {@code true} when the form is fully valid
      */

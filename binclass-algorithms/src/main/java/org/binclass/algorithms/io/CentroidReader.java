@@ -143,6 +143,47 @@ public final class CentroidReader {
 
         String[] lines = Files.readAllLines(Path.of(inputFile))
                 .toArray(new String[0]);
+        return parseAllRecords(lines, inputFile);
+    }
+
+    /**
+     * Parses all centroid records from in-memory content written by
+     * {@link CentroidWriter#saveBestPerK}. Behaves exactly like
+     * {@link #loadAll(String)} but takes the file content instead of a path, so
+     * the UI can parse a buffered {@code .centroids} upload without writing it
+     * to a temp file first.
+     *
+     * @param content
+     *            the raw content of the multi-record centroid file
+     * @return the parsed records in file order, or an empty list when none are
+     *         present
+     * @throws IOException
+     *             if a record is malformed
+     */
+    public static List<InfiniteCentroids> loadAllFromContent(String content)
+            throws IOException {
+        String[] lines = content.split("\\R");
+        return parseAllRecords(lines, "<uploaded centroid log>");
+    }
+
+    /**
+     * Shared record parser used by {@link #loadAll(String)} and
+     * {@link #loadAllFromContent(String)}. Reads one {@link InfiniteCentroids}
+     * record per blank-line-separated block: a cluster-count line, a
+     * vector-length line, then one space-separated line per centroid.
+     *
+     * @param lines
+     *            the file content split into lines
+     * @param source
+     *            a human-readable label naming the source, used in error
+     *            messages
+     * @return the parsed records in file order, or an empty list when none are
+     *         present
+     * @throws IOException
+     *             if a record is malformed
+     */
+    private static List<InfiniteCentroids> parseAllRecords(String[] lines,
+            String source) throws IOException {
         List<InfiniteCentroids> records = new ArrayList<>();
         int pos = 0;
 
@@ -159,20 +200,20 @@ public final class CentroidReader {
             if (k <= 0) {
                 throw new IOException(
                         "Number of centroids must be positive in: "
-                                + inputFile);
+                                + source);
             }
 
             while (pos < lines.length && isBlankOrComment(lines[pos])) {
                 pos++;
             }
             if (pos >= lines.length) {
-                throw new IOException("Missing vector length in: " + inputFile);
+                throw new IOException("Missing vector length in: " + source);
             }
 
             int d = parseIntToken(lines[pos++]);
             if (d <= 0) {
                 throw new IOException(
-                        "Vector length must be positive in: " + inputFile);
+                        "Vector length must be positive in: " + source);
             }
 
             InfiniteCentroids centroids = new InfiniteCentroids(k, d);
@@ -183,7 +224,7 @@ public final class CentroidReader {
                 if (pos >= lines.length) {
                     throw new IOException(
                             "Unexpected end of file at centroid " + (i + 1)
-                                    + " in: " + inputFile);
+                                    + " in: " + source);
                 }
 
                 Centroid c = centroids.get(i);
@@ -195,7 +236,7 @@ public final class CentroidReader {
                         throw new IOException(
                                 "Missing value at position " + (j + 1)
                                         + " of centroid " + (i + 1)
-                                        + " in: " + inputFile);
+                                        + " in: " + source);
                     }
                     el[j] = parseDoubleToken(tokens.nextToken());
                 }

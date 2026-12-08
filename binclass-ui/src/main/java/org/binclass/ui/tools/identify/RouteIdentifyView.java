@@ -4,24 +4,281 @@
  */
 package org.binclass.ui.tools.identify;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import com.vaadin.flow.component.DetachEvent;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.orderedlayout.Scroller;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
-import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.select.Select;
+import com.vaadin.flow.component.shared.Tooltip;
+import com.vaadin.flow.component.tabs.TabSheet;
+import com.vaadin.flow.component.textfield.IntegerField;
+import com.vaadin.flow.component.textfield.NumberField;
+import com.vaadin.flow.component.upload.Upload;
+import com.vaadin.flow.server.streams.UploadHandler;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.signals.Signal;
+import com.vaadin.flow.shared.Registration;
+import org.jsoup.Jsoup;
+import org.jspecify.annotations.NullMarked;
+import org.binclass.algorithms.io.PartitionWriter;
+import org.binclass.components.download.DownloadAnchor;
+import org.binclass.components.partition.Partition;
+import org.binclass.components.report.ReportComponent;
+import org.binclass.components.tree.Tree;
+import org.binclass.ui.classify.ReportTab;
 import org.binclass.ui.help.HelpSupport;
 
 /**
- * Identify nearest centroid display — classifies a fresh set of vectors against
- * an existing centroid model.
+ * Identify nearest centroid display — classifies a fresh set of vectors
+ * against an existing centroid model (no search). Input is provided through an
+ * {@code Upload} of three files (header, data, centroids) rather than filebase
+ * {@code TextField}s; when the centroid log carries more than one centroid
+ * set, a {@code k} selector becomes enabled and the chosen {@code k} is
+ * validated against the sets present in the file.
+ * <p>
+ * Follows the MVVM pattern from {@code docs/WebUI.PRD.md} §8: owns an
+ * {@link IdentifyViewModel}, binds its components to the VM's signals once,
+ * forwards user actions as commands, and reacts to results through the view
+ * model's result signals. The classify compute is synchronous, so no EventBus
+ * wiring is needed; only the optional dendrogram generation runs on the view
+ * model's executor.
+ * </p>
  */
+@NullMarked
 @Route("identify")
 @Menu(title = "Identify", order = 6, icon = "vaadin:eye")
 public class RouteIdentifyView extends VerticalLayout {
 
+    private final transient IdentifyViewModel viewModel = new IdentifyViewModel();
+
+    private final FormLayout paramsForm = new FormLayout();
+    private final Upload uploader = new Upload(createUploadHandler());
+    private final IntegerField kField = new IntegerField();
+    private final NumberField epsilonField = new NumberField();
+    private final Select<IdentifyDistanceType> distanceTypeSelect = new Select<>();
+    private final Button runButton = new Button("Run");
+    private final Button newSearchButton = new Button("New search");
+
+    private final TabSheet identifyTabs = new TabSheet();
+    private final Partition partitionView = new Partition();
+    private final ReportComponent reportComponent = new ReportComponent();
+    private final Tree dendrogram = new Tree();
+    private final Button generateTreeButton = new Button("Generate dendrogram");
+    private final Scroller dendrogramScroller = new Scroller();
+    private final DownloadAnchor downloadAnchor;
+    private final Div logText = new Div();
+
+    @SuppressWarnings("null")
+    private Registration reportBinding;
+
+    @SuppressWarnings("null")
     public RouteIdentifyView() {
-        add(HelpSupport.headerRow("identify", "Identify"));
-        Span body = new Span("Identify display goes here.");
-        body.setId("identify-body");
-        add(body);
+        setId("identify-view");
+        setSpacing(true);
+        setPadding(true);
+        setSizeFull();
+
+        downloadAnchor = createDownloadAnchor();
+        logText.setId("identify-log");
+        buildParamsForm();
+        buildTabs();
+        bindSignals();
+
+        add(HelpSupport.headerRow("identify", "Identify"), paramsForm,
+                identifyTabs, logText);
+    }
+
+    private void buildParamsForm() {
+        paramsForm.setId("identify-params");
+        uploader.setId("identify-uploader");
+        uploader.setMaxFiles(3);
+        uploader.setAcceptedFileExtensions(".header", ".hdr", ".data", ".dat",
+                ".centroids");
+        Tooltip.forComponent(uploader).setText(
+                "Upload exactly three files: one .header/.hdr file, one "
+                        + ".data/.dat file and one .centroids centroid log. "
+                        + "Selecting all three at once is recommended.");
+
+        kField.setId("identify-k");
+        kField.setLabel("k (cluster count)");
+        kField.setMin(1);
+        kField.setEnabled(false);
+        kField.setTooltipText(
+                "Enabled only when the centroid log holds more than one "
+                        + "centroid set; pick the cluster count of the set "
+                        + "to classify against.");
+        kField.addValueChangeListener(event -> {
+            Integer value = event.getValue();
+            viewModel.selectedK().set(value);
+        });
+
+        epsilonField.setId("epsilon");
+        epsilonField.setLabel("epsilon (-E)");
+        epsilonField.setValue(viewModel.epsilon().peek());
+        epsilonField.setTooltipText(
+                "Tolerance threshold for the Shannon codelength distance "
+                        + "comparison, in the open interval (0, 0.5).");
+        epsilonField.addValueChangeListener(event -> {
+            Double value = event.getValue();
+            viewModel.epsilon().set(value);
+        });
+
+        distanceTypeSelect.setId("distance-type");
+        distanceTypeSelect.setLabel("distance type");
+        distanceTypeSelect.setItems(IdentifyDistanceType.values());
+        distanceTypeSelect.setValue(IdentifyDistanceType.SHANNON);
+        distanceTypeSelect
+                .setTooltipText(
+                        "Distance metric used to pick the nearest centroid: "
+                                + "Shannon codelength, Hamming, or mean "
+                                + "squared distance.");
+        distanceTypeSelect
+                .addValueChangeListener(event -> viewModel.distanceType()
+                        .set(event.getValue()));
+
+        runButton.setId("run-identify");
+        newSearchButton.setId("new-search");
+
+        paramsForm.add(uploader, kField, epsilonField, distanceTypeSelect,
+                runButton, newSearchButton);
+        // The uploader spans the full form width so all files sit on one row.
+        paramsForm.setColspan(uploader, 2);
+    }
+
+    private void buildTabs() {
+        identifyTabs.setId("identify-tabs");
+        identifyTabs.setWidthFull();
+
+        partitionView.setId("partition-view");
+        reportComponent.setId("report-component-identify");
+        generateTreeButton.setId("generate-tree-identify");
+        dendrogram.setId("dendrogram-identify");
+        dendrogramScroller.setId("identify-dendrogram-scroller");
+
+        VerticalLayout partitionTab = new VerticalLayout(partitionView,
+                downloadAnchor);
+        partitionTab.setSpacing(true);
+        identifyTabs.add("Partition", partitionTab);
+        identifyTabs.add("Report", reportComponent);
+
+        VerticalLayout dendrogramPanel = new VerticalLayout(
+                generateTreeButton, dendrogram);
+        dendrogramPanel.setSpacing(true);
+        dendrogramScroller.setContent(dendrogramPanel);
+        identifyTabs.add("Dendrogram", dendrogramScroller);
+    }
+
+    private void bindSignals() {
+        partitionView.bindPartitionModel(viewModel.partitionModel());
+        reportBinding = ReportTab.bind(reportComponent,
+                viewModel.partitionModel());
+
+        // Re-validate the buffered triple after every file finishes so the k
+        // selector and the Run gate reflect the current upload.
+        uploader.addAllFinishedListener(_ -> viewModel.refreshUpload());
+
+        // The k selector is enabled only when the centroid log holds more
+        // than one set; its helper text lists the available cluster counts
+        // and Run gates on the selected k matching one of them.
+        Signal.effect(this, () -> {
+            List<Integer> ks = viewModel.availableKs().get();
+            boolean multiSet = ks.size() > 1;
+            kField.setEnabled(multiSet);
+            kField.setHelperText(multiSet
+                    ? "The centroid file has sets for k = "
+                            + ks.stream().map(String::valueOf)
+                                    .collect(Collectors.joining(", "))
+                            + " — select one."
+                    : "");
+        });
+
+        // Surface the run-block reason as the Run button's tooltip so the
+        // user learns why Run is disabled (missing files, unmatched k, …).
+        Signal.effect(this, () -> Tooltip.forComponent(runButton)
+                .setText(viewModel.canRunReason().get()));
+
+        runButton.bindEnabled(viewModel.canRun());
+        runButton.addClickListener(_ -> {
+            viewModel.run();
+            showParseErrorIfNeeded();
+        });
+        newSearchButton.addClickListener(_ -> viewModel.reset());
+
+        generateTreeButton.bindEnabled(viewModel.canGenerateTree());
+        generateTreeButton.addClickListener(_ -> viewModel.generateTree());
+        dendrogram.bindModel(viewModel.treeModel());
+
+        // Surface parse errors as notifications so the user knows they picked
+        // the wrong files.
+        Signal.effect(this, () -> {
+            String error = viewModel.parseError().get();
+            if (!error.isBlank()) {
+                Notification.show(error);
+            }
+        });
+
+        // Render the sanitized run log whenever it changes.
+        Signal.effect(this, () -> {
+            String text = viewModel.log().get();
+            logText.setText(text == null || text.isBlank() ? ""
+                    : Jsoup.parseBodyFragment(text).body().text());
+        });
+    }
+
+    /**
+     * Returns the download control for the classified partition. The anchor
+     * streams the serialized partition in memory via
+     * {@link PartitionWriter#toBytes(org.binclass.algorithms.core.Partition)},
+     * so no temp file is written; it stays disabled until a result exists.
+     */
+    private DownloadAnchor createDownloadAnchor() {
+        DownloadAnchor anchor = new DownloadAnchor("Download partition", () -> {
+            org.binclass.algorithms.core.Partition partition = viewModel
+                    .result().peek();
+            return partition == null ? new byte[0]
+                    : PartitionWriter.toBytes(partition);
+        });
+        anchor.setDownloadFileName("identify.partition");
+        anchor.setId("identify-download");
+        anchor.setEnabled(true);
+        return anchor;
+    }
+
+    private void showParseErrorIfNeeded() {
+        String error = viewModel.parseError().peek();
+        if (!error.isBlank()) {
+            Notification.show(error);
+        }
+    }
+
+    private UploadHandler createUploadHandler() {
+        return event -> {
+            try (InputStream in = event.getInputStream()) {
+                viewModel.memoryBuffer().receiveBytes(event.getFileName(),
+                        in.readAllBytes());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+    }
+
+    @Override
+    protected void onDetach(DetachEvent detachEvent) {
+        super.onDetach(detachEvent);
+        if (reportBinding != null) {
+            reportBinding.remove();
+            reportBinding = null;
+        }
+        viewModel.cancel();
     }
 }

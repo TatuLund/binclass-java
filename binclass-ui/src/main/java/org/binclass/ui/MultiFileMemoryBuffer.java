@@ -188,6 +188,36 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
     }
 
     /**
+     * Validates that exactly three files were uploaded for the identify
+     * display: one header ({@code .hdr}/{@code .header}), one data file
+     * ({@code .data}/{@code .dat}) and one centroid log ({@code .centroids}).
+     * An empty buffer or any other combination is reported as invalid with a
+     * short reason the view can display next to the Run button.
+     *
+     * @return the validation result describing the current upload set
+     */
+    public UploadValidation validateIdentify() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>(
+                buffers.keySet());
+        if (names.isEmpty()) {
+            return new UploadValidation(false,
+                    "Upload your .header, .data and .centroids files.");
+        }
+        long headers = names.stream().filter(MultiFileMemoryBuffer::isHeader)
+                .count();
+        long datas = names.stream().filter(MultiFileMemoryBuffer::isData)
+                .count();
+        long centroids = names.stream()
+                .filter(MultiFileMemoryBuffer::isCentroids).count();
+        if (names.size() != 3 || headers != 1 || datas != 1
+                || centroids != 1) {
+            return new UploadValidation(false, "Upload exactly one .header "
+                    + "file, one .data file and one .centroids file.");
+        }
+        return new UploadValidation(true, "");
+    }
+
+    /**
      * Validates that exactly two files were uploaded for a tree display: one
      * {@code .partition} file and one header file. An empty buffer or any other
      * combination is reported as invalid with a short reason the view can
@@ -269,5 +299,9 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
         String lower = name.toLowerCase();
         return lower.endsWith(".partition") && !lower.endsWith("partition1")
                 && !lower.endsWith("partition2");
+    }
+
+    private static boolean isCentroids(String name) {
+        return name.toLowerCase().endsWith(".centroids");
     }
 }

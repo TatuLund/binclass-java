@@ -457,7 +457,7 @@ and maps back to the code via `fromCode(int)` (falling back to the default for u
 
 | Enum | Codes shown in the select | Maps to `GLAConfig` field |
 |------|---------------------------|---------------------------|
-| `DistanceType` | 1 Hamming, 2 L1 (Manhattan), 3 L2 (Euclidean), 4 Shannon Codelength, 5 L1 + Codelength, 6 L2 + Codelength, 7 Codelength + SR, 8 Codelength + SA | `distanceType` |
+| `DistanceType` | 1 Hamming, 2 L1 (Manhattan), 3 L2 (Euclidean), 4 Shannon Codelength, 5 L1 + Codelength, 6 L2 + Codelength, 7 Codelength + SR, 8 Codelength + SA | `distanceType` | 
 | `CentroidType` | 1 Classic, 2 Random Seed, 3 Semi-Random, 4 Random, 5 PNN | `centroidType` |
 | `Heuristic` | 1 Split-Join 1, 2 Replace-Worst, 3 Replace-Smallest, 4 Random-Swap, 5 Split-Join 2, 6 Random-Swap 2, 7 Cycler (all operators), 8 Adaptive | `heuristic` |
 
@@ -1004,8 +1004,13 @@ RouteFastClassifyView extends VerticalLayout   (@Route("fclassify"))
 
 ## 8. Display F — Identify nearest centroid (`IdentifyCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Identify")` title and a placeholder body
-> (`id="identify-body"`). The parameter form, tabs, ViewModel and upload logic described below are not yet built.
+> **Status:** implemented — `RouteIdentifyView` (`@Route("identify")`) renders the upload-driven params form (`#identify-params`),
+> the `k` selector, epsilon and distance-type controls, *Run*/*New search* buttons, the Partition | Report | Dendrogram TabSheet
+> and the JSoup-sanitized log `Div`. `MultiFileMemoryBuffer.validateIdentify()` gates *Run* on one header + one data + one
+> `.centroids` file; `CentroidReader.loadAllFromContent` parses the buffered centroid log; a multi-set log enables the `k`
+> selector listing the record cluster counts and *Run* disables with a reason when the chosen `k` matches no record.
+> `IdentifyViewModel` classifies synchronously (Shannon/Hamming/MSE per the distance type), and only dendrogram generation uses
+> its single-threaded executor. Covered by `IdentifyViewModelTest`, `RouteIdentifyViewBrowserlessTest` and `IdentifyViewIT`.
 > Input is provided through an `Upload` of three files (header, data, centroids) rather than filebase `TextField`s, mirroring §12/§13.
 > When the centroid log carries more than one centroid set, a `k` selector becomes enabled and the chosen `k` is validated against the
 > sets present in the file (see §8.3). Compute is synchronous (fast), so the ViewModel needs no EventBus wiring — the view binds
