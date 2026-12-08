@@ -408,16 +408,22 @@ public final class FastClassifyViewModel
         if (finished) {
             return;
         }
-        if (event instanceof SearchBestPartition(_, var result)) {
+        // The EventBus is a JVM-wide singleton; ignore search events emitted
+        // under a different display key so other views' searches cannot
+        // overwrite this view's signals.
+        if (event instanceof SearchBestPartition(String display, var result)
+                && DISPLAY.equals(display)) {
             logLines.insertLast("New best partition: k=" + result.kmin()
                     + " (SC = "
                     + String.format(java.util.Locale.ROOT, "%.2f",
                             result.scmin())
                     + ")");
             applyResult(result);
-        } else if (event instanceof SearchCompleted(_, var result)) {
+        } else if (event instanceof SearchCompleted(String display, var result)
+                && DISPLAY.equals(display)) {
             applyResult(result);
-        } else if (event instanceof SearchProgress(_, var k, var sc, _)) {
+        } else if (event instanceof SearchProgress(String display, int k,
+                double sc, _) && DISPLAY.equals(display)) {
             appendPoint(k, sc);
             String line = "Evaluated k=" + k + " (SC = "
                     + String.format(java.util.Locale.ROOT, "%.2f", sc) + ")";

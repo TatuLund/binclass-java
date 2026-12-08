@@ -5,13 +5,20 @@
 package org.binclass.algorithms.gla;
 
 import java.util.Objects;
+import java.util.Random;
 
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Centroid;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.dist.DistanceCalculator;
+import org.binclass.algorithms.events.PartitionResult;
+import org.binclass.algorithms.events.SearchBestPartition;
+import org.binclass.algorithms.events.SearchProgress;
+import org.binclass.algorithms.eventbus.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,174 +26,529 @@ import org.slf4j.LoggerFactory;
  * Join-GLA algorithm with Pairwise Nearest Neighbor (PNN) merging.
  * <p>
  * Mirrors functions from {@code joingla.c} in the original C codebase. The
- * Join-GLA algorithm starts with many clusters and iteratively merges the
- * closest pair until a threshold is reached, then refines with GLA.
+ * Join-GLA algorithm seeds centroids with {@code set_first_centroids_pnn2()}
+ * and then searches in the coarse-to-fine direction: every iteration joins a
+ * pair of clusters ({@code join_two_classes()} or
+ * {@code join_two_classes_rand()}) and refines the coarser partition with GLA,
+ * scoring each evaluated k with the stochastic complexity from
+ * {@code distmin.c}.
  * </p>
  * <p>
  * Key methods:
  * <ul>
- * <li>{@link #joinGLA(VectorSet, double[], double[])} — main search loop</li>
+ * <li>{@link #joinGLA(VectorSet, double[], double[], GLAConfig, boolean, String)}
+ * — main search loop (mirrors C {@code use_join_gla()}/{@code join_gla()})</li>
  * <li>{@link #setFirstCentroidsPNN2(VectorSet, double)} — weighted PNN
  * merging</li>
  * <li>{@link #setFirstCentroidsPNN(VectorSet, double)} — simple 50/50
  * merge</li>
  * <li>{@link #joinTwoClasses(InfiniteCentroids, Partition)} — merge closest
- * pair</li>
+ * pair (mirrors C {@code join_two_classes()})</li>
+ * <li>{@link #joinTwoClassesRand(InfiniteCentroids, Partition, Random)} — join
+ * a random centroid with its closest neighbour (mirrors C
+ * {@code join_two_classes_rand()})</li>
  * </ul>
  * </p>
  */
 @SuppressWarnings({ "java:S117", "java:S3457" })
+@NullMarked
 public final class JoinGLA {
 
     private static final String VECTOR_SET_MUST_NOT_BE_NULL = "VectorSet must not be null";
 
+    private static final String PARTITION_MUST_NOT_BE_NULL = "Partition must not be null";
+
     private static final Logger logger = LoggerFactory.getLogger(JoinGLA.class);
 
-    /** Minimum number of clusters to maintain */
-    private static final int MIN_CLUSTERS = 1;
+    /** Minimum number of clusters used when seeding initial centroids. */
+    private static final int SEED_MIN_CLUSTERS = 1;
+
+    /**
+     * Stop joining once this many clusters or fewer remain, matching C's
+     * {@code while (k > 3)} bound in {@code join_gla()}. C counts centroid
+     * slots with a spare slot ({@code C->k} = real clusters + 1), so its loop
+     * evaluates solutions down to 2 real clusters before stopping; this mirrors
+     * that by evaluating down to 2 clusters.
+     */
+    private static final int MIN_CLUSTERS = 2;
+
+    /**
+     * Number of replications when not using the deterministic (-A) match,
+     * matching C {@code use_join_gla()}: {@code use_abs_match ? 1 : 10}.
+     */
+    private static final int REPLICATIONS = 10;
+
+    /**
+     * Sentinel for "no SC recorded for this k yet", matching C's
+     * {@code unassigned_sc()} filter in report.c. {@link Double#MAX_VALUE} is
+     * used as the sentinel value; callers must treat it as "unassigned".
+     */
+    private static final double UNASSIGNED_SC = Double.MAX_VALUE;
 
     private JoinGLA() {
         // Utility class — prevent instantiation
     }
 
     /**
-     * Runs the Join-GLA algorithm to search for optimal k by merging.
+     * Runs the Join-GLA algorithm to search for optimal k by merging, with the
+     * uniform (non-Jeffreys) prior, the random join variant and no live event
+     * posting.
      * <p>
-     * Equivalent to C function {@code join_gla()} from {@code joingla.c}.
-     * Starts with many clusters (one per vector), then iteratively merges the
-     * closest pair until threshold reached, refining with GLA at each step.
-     * </p>
-     * <p>
-     * The algorithm:
-     * <ol>
-     * <li>Initialize centroids using PNN merging from all vectors</li>
-     * <li>Evaluate SC for current k</li>
-     * <li>Merge closest pair of clusters</li>
-     * <li>Refine with GLA and evaluate SC</li>
-     * <li>Repeat until minimum cluster count reached</li>
-     * </ol>
+     * Convenience overload delegating to
+     * {@link #joinGLA(VectorSet, double[], double[], GLAConfig, boolean, String)}
+     * with {@code useAbsMatch = false} and {@code display = null}.
      * </p>
      *
      * @param vectors
-     *            the set of binary vectors to cluster (consumed — emptied
-     *            after)
+     *            the set of binary vectors to cluster
      * @param scmin
      *            output array for minimum SC value found [0]
      * @param scs
      *            output array of SC values indexed by k (1-based, size s+1)
-     * @return the final partition with cluster assignments at optimal k
+     * @param config
+     *            the GLA configuration
+     * @return the partition with the lowest SC found
      */
     public static Partition joinGLA(VectorSet vectors, double[] scmin,
             double[] scs, GLAConfig config) {
+        return joinGLA(vectors, scmin, scs, config, false, null);
+    }
+
+    /**
+     * Runs the Join-GLA algorithm to search for optimal k by merging.
+     * <p>
+     * Equivalent to C functions {@code use_join_gla()} and {@code join_gla()}
+     * from {@code joingla.c}: seeds the initial centroids with
+     * {@code set_first_centroids_pnn2()} at the GLA threshold, evaluates the
+     * seeded partition with {@code special_gla()} and scores it with the
+     * stochastic complexity from {@code distmin.c}, then repeatedly joins a
+     * pair of clusters and refines the coarser partition until only 3 clusters
+     * remain, keeping the best solution by SC.
+     * </p>
+     * <p>
+     * When {@code useAbsMatch} is {@code true} (the C {@code -A} flag), each
+     * join uses the deterministic closest-pair merge
+     * ({@code join_two_classes()}) and the whole search is run once; otherwise
+     * the random merge {@code join_two_classes_rand()} is used and the search
+     * is replicated {@value #REPLICATIONS} times sharing the {@code scmin} and
+     * {@code scs} accumulators, exactly as C's {@code use_join_gla()} does.
+     * </p>
+     * <p>
+     * SC values are computed with the standard stochastic-complexity formula
+     * ({@code stochastic_complexity()} from {@code distmin.c}) using the C "k
+     * is one too big" convention: a solution of {@code R} non-empty clusters is
+     * scored by passing {@code k = R + 1}, exactly as {@link SplitGLA} and
+     * {@link AutomaticSearch} do. The per-{@code k} record follows C:
+     * {@code scs[R]} holds the best SC seen for a solution of {@code R}
+     * clusters. Both {@code scmin[0]} (initialised to {@code 2 * l} as in C)
+     * and unrecorded entries of {@code scs} (initialised to the C
+     * {@code unassigned_sc()} sentinel) are set up here, so callers may pass
+     * zeroed arrays.
+     * </p>
+     * <p>
+     * When {@code display} is non-{@code null}, live events are posted on the
+     * {@link EventBus} as in {@link SplitGLA}: a {@link SearchProgress} event
+     * after every evaluated {@code k} and a {@link SearchBestPartition}
+     * snapshot whenever a new best SC is found.
+     * </p>
+     *
+     * @param vectors
+     *            the set of binary vectors to cluster
+     * @param scmin
+     *            output array for minimum SC value found [0]
+     * @param scs
+     *            output array of SC values indexed by k (1-based, size s+1)
+     * @param config
+     *            the GLA configuration
+     * @param useAbsMatch
+     *            whether to use the deterministic closest-pair join (-A);
+     *            {@code false} selects the random join with replications
+     * @param display
+     *            display identifier for live events, or {@code null} to skip
+     * @return the partition with the lowest SC found
+     */
+    public static Partition joinGLA(VectorSet vectors, double[] scmin,
+            double[] scs, GLAConfig config, boolean useAbsMatch,
+            @Nullable String display) {
         Objects.requireNonNull(vectors, VECTOR_SET_MUST_NOT_BE_NULL);
         Objects.requireNonNull(scmin, "scmin array must not be null");
         Objects.requireNonNull(scs, "scs array must not be null");
 
         int s = vectors.size();
-        if (s < MIN_CLUSTERS) {
-            logger.warn("Join-GLA requires at least {} vectors, got {}",
-                    MIN_CLUSTERS, s);
+        if (s < 2) {
+            logger.warn("Join-GLA requires at least 2 vectors, got {}", s);
             return new Partition(1);
         }
 
-        int l = getVectorLength(vectors);
+        SearchState st = new SearchState(vectors, scmin, scs, config,
+                useAbsMatch, display);
 
-        // Initialize SC array with sentinel values
-        for (int i = 0; i <= s; i++) {
-            scs[i] = Double.MAX_VALUE;
+        int replications = useAbsMatch ? 1 : REPLICATIONS;
+        for (int replication = 0; replication < replications; replication++) {
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
+            logger.debug("Join-GLA replication {}/{}", replication + 1,
+                    replications);
+            joinOnce(st);
         }
 
-        // Step 1: Initialize centroids using PNN2 (weighted merging)
-        InfiniteCentroids C = setFirstCentroidsPNN2(vectors,
-                config.pnnThreshold());
+        Partition best = st.bestP;
+        if (best == null) {
+            logger.warn("Join-GLA found no solution below 2 * vec_len");
+            return new Partition(1);
+        }
+        return best;
+    }
+
+    /**
+     * Shared mutable state of one Join-GLA search across its replications: the
+     * accumulators callers pass in, the running best result, and the per-search
+     * inputs (vectors, config, event display, RNG). Constructing it performs C
+     * {@code use_join_gla()}'s prologue: {@code scmin} starts at
+     * {@code 2 * vec_len} and {@code scs[]} at the {@code unassigned_sc()}
+     * sentinel, both shared across the replications.
+     */
+    private static final class SearchState {
+        private final VectorSet vectors;
+        private final GLAConfig config;
+        private final boolean useAbsMatch;
+        @Nullable
+        private final String display;
+        private final int vectorCount;
+        private final int vectorLength;
+        private final double[] scmin;
+        private final double[] scs;
+        private final Random random = new Random();
+
+        /**
+         * C's {@code FC} static cache: after the first replication the seed
+         * centroids are reused instead of re-seeding from PNN2.
+         */
+        @Nullable
+        private InfiniteCentroids seed;
+
+        /**
+         * Best partition found so far (C's parfile rewrite); {@code null} when
+         * no evaluated solution ever beat the {@code 2 * l} scmin
+         * initialisation, mirroring C leaving the parfile empty.
+         */
+        @Nullable
+        private Partition bestP;
+
+        private SearchState(VectorSet vectors, double[] scmin, double[] scs,
+                GLAConfig config, boolean useAbsMatch,
+                @Nullable String display) {
+            this.vectors = vectors;
+            this.config = config;
+            this.useAbsMatch = useAbsMatch;
+            this.display = display;
+            this.vectorCount = vectors.size();
+            this.vectorLength = getVectorLength(vectors);
+            this.scmin = scmin;
+            this.scs = scs;
+
+            scmin[0] = vectorLength * 2.0;
+            for (int i = 0; i <= vectorCount; i++) {
+                scs[i] = UNASSIGNED_SC;
+            }
+        }
+    }
+
+    /**
+     * Runs one Join-GLA replication, mirroring C {@code join_gla()}: seeds from
+     * {@code set_first_centroids_pnn2()} on the first replication (reusing the
+     * state's seed cache afterwards, like C's {@code FC}), evaluates with
+     * {@code specialGla()}, scores with {@code stochastic_complexity()}, joins
+     * a pair of clusters and refines the coarser partition until down to 2
+     * clusters, updating the shared {@code scmin}/{@code scs} accumulators and
+     * the best partition.
+     */
+    private static void joinOnce(SearchState st) {
+        // Seed centroids from PNN2 (C set_first_centroids_pnn2()), either on
+        // the first replication or from the FC cache.
+        InfiniteCentroids C = st.seed != null
+                ? cloneCentroids(st.seed)
+                : setFirstCentroidsPNN2(st.vectors,
+                        st.config.pnnThreshold());
+        st.seed = cloneCentroids(C);
         int k = C.size();
 
         logger.debug("Initial clusters after PNN2: {}", k);
 
-        // Step 2: Refine with GLA and evaluate SC
+        // C assigns V to P through special_gla(); refine the seeded
+        // centroids over all vectors.
         Partition P = new Partition(k);
-        VectorSet cluster0 = P.getElements(1);
-        vectors.copyTo(cluster0);
-
-        logger.debug("Initial k={}, partition.size()={}", k, P.size());
-        for (int i = 1; i <= P.size(); i++) {
-            logger.debug("  Cluster {}: size={}", i, P.getClusterSize(i));
-        }
-
         double[] dmin = new double[1];
-        GLAEngine.gla(vectors, P, C, dmin, config);
+        GLAEngine.specialGla(st.vectors, P, C, dmin, st.config);
 
-        // Use L2-based MSE (not codelength) for MDL-based SC calculation
-        // Codelength doesn't work well for MDL because uniform centroids have
-        // low codelengths
-        double mse = DistanceCalculator.overallMse(P, C);
-        int actualK = P.size();
-        logger.debug(
-                "After GLA - k={}, partition.size()={}, centroids.size()={}",
-                k, P.size(), C.size());
-        for (int i = 1; i <= P.size(); i++) {
-            logger.debug("  Cluster {}: size={}", i, P.getClusterSize(i));
+        scsAndRecord(st, P, C);
+
+        joinCentroids(C, P, st);
+        VectorSet V = partitionToSet(P);
+
+        // C's loop: while (k > 3) { k--; reallocate P; refine; score; join }.
+        // C's k counts slots (real clusters + 1), so the loop evaluates down
+        // to 2 real clusters; MIN_CLUSTERS mirrors that bound.
+        while (k > MIN_CLUSTERS) {
+            k--;
+            P = new Partition(k);
+            GLAEngine.specialGla(V, P, C, dmin, st.config);
+
+            scsAndRecord(st, P, C);
+
+            joinCentroids(C, P, st);
+            V = partitionToSet(P);
         }
-        // MDL distortion-based cost. The Shannon-prior variant returns a
-        // per-vector average that grows monotonically with k (class-labeling
-        // entropy dominates), so its minimum is always at k=1 and Join-GLA
-        // collapses to a single cluster; the distortion term gives an interior
-        // minimum at the true cluster count.
-        double sc = DistanceCalculator.stochasticComplexityWithDistortion(P,
-                actualK, l, mse);
+    }
 
-        if (sc < scs[k]) {
-            scs[k] = sc;
+    /**
+     * Scores a refined partition with the standard stochastic-complexity
+     * formula using C's "k is one too big" convention — an R-cluster solution
+     * is scored with {@code k = R + 1}, honouring the configured prior via
+     * {@link GLAConfig#jeffreysPrior()} — and records it into the shared
+     * {@code scs}/{@code scmin} accumulators, updating
+     * {@code SearchState.bestP} and posting a live best-partition snapshot
+     * whenever a new best SC is found (C's parfile rewrite).
+     */
+    private static void scsAndRecord(SearchState st, Partition P,
+            InfiniteCentroids C) {
+        // The special GLA's final assignment pass may leave empty clusters
+        // behind (C's remove_empty() always refills them, but its scoring
+        // would abort on an empty class the same way). Score a compacted
+        // copy holding only the non-empty clusters so the real cluster count
+        // drives both the score and the per-k record index, as in SplitGLA.
+        // A partition left entirely empty scores NaN and records nothing.
+        int k = countNonEmptyClusters(P);
+        Partition scoreP = k < P.size() ? compactNonEmptyClusters(P) : P;
+        double sc = k <= 0 ? Double.NaN
+                : DistanceCalculator.stochasticComplexity(scoreP, k + 1,
+                        st.vectorLength, st.config.jeffreysPrior());
+        if (k >= 1 && k <= st.vectorCount && sc < st.scs[k]) {
+            st.scs[k] = sc;
         }
-        if (sc < scmin[0]) {
-            scmin[0] = sc;
-            logger.debug("Initial: SC = {:.4f} — best so far", sc);
+        if (sc < st.scmin[0]) {
+            st.scmin[0] = sc;
+            st.bestP = scoreP.copy();
+            logger.debug("k={}: SC = {} — best so far", k, sc);
+            postBestPartition(st.display, k, sc, scoreP, C, st.scs,
+                    st.vectorCount);
         }
+        postProgress(st.display, k, sc);
+    }
 
-        // Step 3: Iterative merge loop - track the best partition by SC score
-        Partition bestP = P.copy(); // Make a copy to avoid reference aliasing
-        double bestSC = sc;
+    /**
+     * Builds a compacted copy of a partition holding only its non-empty
+     * clusters, densely renumbered from 1. Used to score partitions that the
+     * refinement left with empty clusters, where the SC formula would otherwise
+     * abort on an empty class.
+     *
+     * @param partition
+     *            the partition to compact (not modified)
+     * @return a new partition with the non-empty clusters renumbered 1..R
+     */
+    // Package-private for testing.
+    static Partition compactNonEmptyClusters(Partition partition) {
+        int k = countNonEmptyClusters(partition);
+        Partition compacted = new Partition(k);
+        int target = 1;
+        for (int i = 1; i <= partition.size(); i++) {
+            if (partition.getClusterSize(i) > 0) {
+                for (BinaryVector v : partition.getElements(i)
+                        .toArray(new BinaryVector[0])) {
+                    compacted.addElement(target, v.copy());
+                }
+                target++;
+            }
+        }
+        return compacted;
+    }
 
-        int maxIterations = s + 1; // safety limit to prevent infinite loops
-        while (k > MIN_CLUSTERS && maxIterations-- > 0) {
-            // Merge closest pair - modifies both C and P in-place
+    /**
+     * Performs one join step: the deterministic closest-pair merge when
+     * {@code useAbsMatch} is set (C {@code join_two_classes()}), the random
+     * merge otherwise (C {@code join_two_classes_rand()}).
+     */
+    private static void joinCentroids(InfiniteCentroids C, Partition P,
+            SearchState st) {
+        if (st.useAbsMatch) {
             joinTwoClasses(C, P);
-            k = C.size(); // Update k based on actual centroid count after merge
+        } else {
+            joinTwoClassesRand(C, P, st.random);
+        }
+    }
 
-            logger.debug("Merged to {} clusters", k);
-
-            // Refine with GLA using the updated partition (not a new empty one)
-            Partition Pnew = P;
-            VectorSet Vnext = partitionToSet(P);
-            double[] dminNew = new double[1];
-            GLAEngine.gla(Vnext, Pnew, C, dminNew, config);
-
-            // Use L2-based MSE (not codelength) for MDL-based SC calculation.
-            // The Shannon-prior variant returns a per-vector average that grows
-            // monotonically with k (class-labeling entropy dominates), so its
-            // minimum is always at k=1 and Join-GLA collapses to a single
-            // cluster; the distortion term gives an interior minimum at the
-            // true cluster count.
-            double mseNew = DistanceCalculator.overallMse(Pnew, C);
-            int actualKNew = Pnew.size();
-            double scNew = DistanceCalculator
-                    .stochasticComplexityWithDistortion(Pnew, actualKNew, l,
-                            mseNew);
-            logger.debug("k={}: SC = {}, MSE = {}", k, scNew, mseNew);
-
-            if (scNew < scs[k]) {
-                scs[k] = scNew;
+    /**
+     * Counts the non-empty clusters of a partition over its 1-based cluster
+     * API.
+     *
+     * @param partition
+     *            the partition to inspect
+     * @return number of clusters holding at least one vector
+     */
+    private static int countNonEmptyClusters(Partition partition) {
+        int count = 0;
+        for (int i = 1; i <= partition.size(); i++) {
+            if (partition.getClusterSize(i) > 0) {
+                count++;
             }
-            if (scNew < bestSC) {
-                bestSC = scNew;
-                bestP = Pnew.copy(); // Make a copy to preserve this partition
-                logger.debug("k={}: SC = {:.4f} — new best", k, scNew);
-            }
+        }
+        return count;
+    }
 
-            P = Pnew;
+    /**
+     * Deep-copies a centroid array so a cached seed or best-partition snapshot
+     * stays valid after the search mutates its working centroids.
+     *
+     * @param source
+     *            the centroid array to copy
+     * @return an independent copy with identical values
+     */
+    private static InfiniteCentroids cloneCentroids(InfiniteCentroids source) {
+        int k = source.size();
+        int l = source.get(0).getLength();
+        InfiniteCentroids copy = new InfiniteCentroids(k, l);
+        for (int i = 0; i < k; i++) {
+            Centroid src = source.get(i);
+            Centroid dst = copy.get(i);
+            for (int j = 0; j < l; j++) {
+                dst.set(j, src.get(j));
+            }
+        }
+        return copy;
+    }
+
+    /**
+     * Posts a per-{@code k} {@link SearchProgress} event when a display
+     * identifier is supplied, mirroring {@link SplitGLA}'s live progress
+     * reporting. A no-op when {@code display} is {@code null} or the SC value
+     * is not finite.
+     *
+     * @param display
+     *            display identifier, or {@code null} to skip
+     * @param k
+     *            the cluster count just evaluated
+     * @param sc
+     *            its stochastic complexity
+     */
+    private static void postProgress(@Nullable String display, int k,
+            double sc) {
+        if (display == null || !Double.isFinite(sc)) {
+            return;
+        }
+        EventBus.get().post(new SearchProgress(display, k, sc, false));
+    }
+
+    /**
+     * Posts a live {@link SearchBestPartition} snapshot when a new best SC is
+     * found, so the UI can refresh the partition tab mid-search. A no-op when
+     * {@code display} is {@code null}.
+     *
+     * @param display
+     *            display identifier, or {@code null} to skip
+     * @param k
+     *            the cluster count of the new best
+     * @param sc
+     *            its stochastic complexity
+     * @param partition
+     *            the best partition (already copied, ownership transferred)
+     * @param centroids
+     *            the matching centroid snapshot
+     * @param scs
+     *            the live per-{@code k} SC array
+     * @param s
+     *            the total number of vectors
+     */
+    private static void postBestPartition(@Nullable String display, int k,
+            double sc, Partition partition, InfiniteCentroids centroids,
+            double[] scs, int s) {
+        if (display == null) {
+            return;
+        }
+        int[] ks = new int[s + 1];
+        for (int i = 0; i < ks.length; i++) {
+            ks[i] = i;
+        }
+        EventBus.get().post(new SearchBestPartition(display,
+                new PartitionResult(k, sc, partition.size(), scs, ks,
+                        partition, centroids)));
+    }
+
+    /**
+     * Merges a randomly chosen centroid with its closest neighbour.
+     * <p>
+     * Equivalent to C function {@code join_two_classes_rand()} from
+     * {@code joingla.c}. Picks {@code imin = floor(r * k)} with a fresh random
+     * {@code r}, finds the nearest centroid {@code jmin}, then merges the two
+     * clusters by their exact mean and removes the second centroid. Unlike
+     * {@link #joinTwoClasses} this variant does not depend on the partition's
+     * cluster order for the merge choice, which is what makes the
+     * random-replication search explore different join sequences.
+     * </p>
+     *
+     * @param centroids
+     *            the centroid array (modified — k decreases by 1)
+     * @param partition
+     *            the current partition with cluster assignments
+     * @param random
+     *            random number generator for the centroid selection
+     */
+    public static void joinTwoClassesRand(InfiniteCentroids centroids,
+            Partition partition, Random random) {
+        Objects.requireNonNull(centroids, "InfiniteCentroids must not be null");
+        Objects.requireNonNull(partition, PARTITION_MUST_NOT_BE_NULL);
+
+        int k = centroids.size();
+        if (k < 2) {
+            logger.warn("Cannot merge: less than 2 clusters");
+            return;
         }
 
-        return bestP;
+        int l = getCentroidLength(centroids);
+
+        // C: r = give_true_random(); imin = (int)(r * k), clamped to 0..k-1.
+        int imin = random.nextInt(k);
+
+        // Find the centroid nearest imin.
+        double dmin = Double.MAX_VALUE;
+        int jmin = -1;
+        for (int j = 0; j < k; j++) {
+            if (j == imin) {
+                continue;
+            }
+            double d = edistance2(centroids.get(imin), centroids.get(j), l);
+            if (d < dmin) {
+                dmin = d;
+                jmin = j;
+            }
+        }
+
+        // Get vectors from both clusters as arrays (convert 0-based to 1-based)
+        BinaryVector[] vi = partition.getElements(imin + 1)
+                .toArray(new BinaryVector[0]);
+        BinaryVector[] vj = partition.getElements(jmin + 1)
+                .toArray(new BinaryVector[0]);
+
+        // Compute the exact mean of all vectors in both clusters
+        double[] newCentroid = computeMergedCentroid(vi, vj, l);
+
+        // Update centroid imin with the merged values
+        Centroid cI = centroids.get(imin);
+        for (int j = 0; j < l; j++) {
+            cI.set(j, newCentroid[j]);
+        }
+
+        // Move all vectors from cluster jmin to cluster imin
+        moveVectors(partition, vj, imin + 1, jmin + 1);
+
+        // Remove centroid jmin by shifting the last centroid into its place
+        removeLastCentroid(centroids, jmin, k, l);
+
+        // Keep the partition in sync
+        partition.removeCluster(jmin + 1);
+
+        logger.debug("Rand-joined centroids {} and {}, distance = {}",
+                imin, jmin, dmin);
     }
 
     /**
@@ -240,11 +602,11 @@ public final class JoinGLA {
         int currentN = n;
 
         // Iteratively merge closest pair until threshold reached
-        while (currentN > MIN_CLUSTERS) {
+        while (currentN > SEED_MIN_CLUSTERS) {
             PairInfo pair = findClosestPair(centroids, l, currentN);
             if (pair.dmin >= threshold) {
                 logger.debug(
-                        "PNN2: Stopping at {} clusters, dmin = {:.4f} >= threshold",
+                        "PNN2: Stopping at {} clusters, dmin = {} >= threshold",
                         currentN, pair.dmin);
                 break;
             }
@@ -301,11 +663,11 @@ public final class JoinGLA {
         int currentN = n;
 
         // Iteratively merge closest pair until threshold reached
-        while (currentN > MIN_CLUSTERS) {
+        while (currentN > SEED_MIN_CLUSTERS) {
             PairInfo pair = findClosestPair(centroids, l, currentN);
             if (pair.dmin >= threshold) {
                 logger.debug(
-                        "PNN: Stopping at {} clusters, dmin = {:.4f} >= threshold",
+                        "PNN: Stopping at {} clusters, dmin = {} >= threshold",
                         currentN, pair.dmin);
                 break;
             }
@@ -338,7 +700,7 @@ public final class JoinGLA {
     public static void joinTwoClasses(InfiniteCentroids centroids,
             Partition partition) {
         Objects.requireNonNull(centroids, "InfiniteCentroids must not be null");
-        Objects.requireNonNull(partition, "Partition must not be null");
+        Objects.requireNonNull(partition, PARTITION_MUST_NOT_BE_NULL);
 
         int k = centroids.size();
         if (k < 2) {
@@ -366,7 +728,7 @@ public final class JoinGLA {
             }
         }
 
-        logger.debug("Joining clusters {} and {}, distance = {:.4f}", imin,
+        logger.debug("Joining clusters {} and {}, distance = {}", imin,
                 jmin, dmin);
 
         // Get vectors from both clusters as arrays (convert 0-based to 1-based)
@@ -431,9 +793,8 @@ public final class JoinGLA {
      * @return squared Euclidean distance
      */
     public static double edistance2(Centroid a, Centroid b, int l) {
-        if (a == null || b == null) {
-            throw new NullPointerException("Centroids must not be null");
-        }
+        Objects.requireNonNull(a, "Centroid a must not be null");
+        Objects.requireNonNull(b, "Centroid b must not be null");
         double sum = 0.0;
         for (int i = 0; i < l; i++) {
             double diff = a.getElement(i) - b.getElement(i);
@@ -454,7 +815,7 @@ public final class JoinGLA {
      * @return a new VectorSet containing all vectors from all clusters
      */
     public static VectorSet partitionToSet(Partition partition) {
-        Objects.requireNonNull(partition, "Partition must not be null");
+        Objects.requireNonNull(partition, PARTITION_MUST_NOT_BE_NULL);
 
         VectorSet result = new VectorSet();
         int k = partition.size();
@@ -482,12 +843,7 @@ public final class JoinGLA {
      * @return the length (number of dimensions) of centroids
      */
     private static int getCentroidLength(InfiniteCentroids centroids) {
-        Centroid c = centroids.get(0);
-        if (c == null) {
-            throw new IllegalArgumentException(
-                    "Cannot determine centroid length from empty array");
-        }
-        return c.getLength();
+        return centroids.get(0).getLength();
     }
 
     /**

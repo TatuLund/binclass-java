@@ -68,13 +68,15 @@ public final class SemiCumulativeViewModel
             false);
     private final ValueSignal<Boolean> jeffreysPrior = new ValueSignal<>(false);
     private final ValueSignal<Integer> joinTarget = new ValueSignal<>(2);
-    private final ValueSignal<Double> glaThreshold = new ValueSignal<>(1.0);
+    /** Defaults to C's {@code gla_treshold} initial value (vars.c: 1.1). */
+    private final ValueSignal<Double> glaThreshold = new ValueSignal<>(1.1);
 
     /** Reactive form validity derived from the parameter signals above. */
     private final Signal<Boolean> formValid = Signal.computed(() -> {
         double eps = epsilon.get();
         boolean epsOk = decreasingEpsilon.get() || (eps > 0.0 && eps < 0.5);
-        return epsOk && joinTarget.get() >= 2;
+        // C's parse_sclassify validates -T > 1.0.
+        return epsOk && joinTarget.get() >= 2 && glaThreshold.get() > 1.0;
     });
 
     private final ValueSignal<Double> progress = new ValueSignal<>(0.0);
@@ -304,9 +306,10 @@ public final class SemiCumulativeViewModel
      * Runs join-GLA on the single-threaded executor. The Run button's enabled
      * state is bound to {@link #canRun()} by the view, which disables it while
      * a search runs and re-enables it on completion or cancellation. Builds the
-     * config from the stored form, runs {@link JoinGLA#joinGLA}, posts per-k
-     * progress for every finite SC value, then best-partition and completed
-     * events carrying the recomputed centroids.
+     * config from the stored form and runs {@link JoinGLA#joinGLA}, which posts
+     * per-k progress and best-partition snapshots live as it evaluates them;
+     * this method then posts a final completed event carrying the recomputed
+     * centroids.
      */
     @SuppressWarnings("unused")
     public void run() {
@@ -339,18 +342,12 @@ public final class SemiCumulativeViewModel
         double[] scs = new double[n + 1];
 
         task = CompletableFuture.supplyAsync(() -> {
+            // The 6-arg overload mirrors C use_join_gla(): the -A checkbox
+            // selects the deterministic join (1 replication) vs the random
+            // join (10 replications), and the display id makes the search
+            // post live progress/snapshot events on this same bus.
             Partition partition = JoinGLA.joinGLA(vectorSet, scmin, scs,
-                    config);
-
-            // Post per-k progress for every finite SC value so the graph fills
-            // up before completion.
-            for (int k = 1; k < scs.length; k++) {
-                double sc = scs[k];
-                if (Double.isFinite(sc)) {
-                    EventBus.get().post(
-                            new SearchProgress(DISPLAY, k, sc, false));
-                }
-            }
+                    config, boundForm.useAbsMatch(), DISPLAY);
 
             int k = partition.size();
             int l = vectorSet.getVectorLength();
@@ -416,11 +413,17 @@ public final class SemiCumulativeViewModel
         if (finished) {
             return;
         }
-        if (event instanceof SearchBestPartition(_, var result)) {
+        // The EventBus is a JVM-wide singleton; ignore search events emitted
+        // under a different display key so other views' searches cannot
+        // overwrite this view's signals.
+        if (event instanceof SearchBestPartition(String display, var result)
+                && DISPLAY.equals(display)) {
             applyResult(result);
-        } else if (event instanceof SearchCompleted(_, var result)) {
+        } else if (event instanceof SearchCompleted(String display, var result)
+                && DISPLAY.equals(display)) {
             applyResult(result);
-        } else if (event instanceof SearchProgress(_, var k, var sc, _)) {
+        } else if (event instanceof SearchProgress(String display, int k,
+                double sc, _) && DISPLAY.equals(display)) {
             appendPoint(k, sc);
             statusText.set("Evaluated k=" + k + " (SC = "
                     + String.format(Locale.ROOT, "%.2f", sc) + ")");

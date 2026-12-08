@@ -334,8 +334,12 @@ class TreeBuilderTest {
     // DistanceCalculator.stochasticComplexity over the same vectors.
     // ------------------------------------------------------------------
 
-    private static final double LEAF_SC = 2.084962500721156;
-    private static final double ROOT_SC = 2.453445297804259;
+    // Values include ALL vector bit columns (C scores bits 1..d-1 of a
+    // length-d+1 array, i.e. every bit); an earlier revision of
+    // DistanceCalculator skipped bit 0 and produced 2.084962500721156 /
+    // 2.453445297804259 instead.
+    private static final double LEAF_SC = 2.877443751081734;
+    private static final double ROOT_SC = 3.680167946706389;
 
     private static Partition twoClusterPartition() {
         Partition partition = new Partition(2);

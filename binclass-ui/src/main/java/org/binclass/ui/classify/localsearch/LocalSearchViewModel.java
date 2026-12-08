@@ -63,6 +63,9 @@ import org.binclass.ui.classify.gla.GlaViewTranslator;
 @NullMarked
 public final class LocalSearchViewModel implements EventBus.EventBusListener {
 
+    /** Display key attached to this view's searches; filters the shared bus. */
+    private static final String DISPLAY = "localsearch";
+
     /** Loaded vectors plus their configuration, held as a single signal. */
     public record LoadedData(VectorSet vectorSet) {
     }
@@ -492,13 +495,12 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         progressIndeterminate.set(true);
 
         if (config.maxIter() > 0) {
-            RangeSearch search = new RangeSearch(vectorSet, config,
-                    "localsearch");
+            RangeSearch search = new RangeSearch(vectorSet, config, DISPLAY);
             task = CompletableFuture
                     .supplyAsync(() -> search.run(kstart, kstop), executor);
         } else {
             AutomaticSearch search = new AutomaticSearch(vectorSet, config,
-                    "localsearch");
+                    DISPLAY);
             task = CompletableFuture.supplyAsync(search::run, executor);
         }
         task.whenComplete((result, error) -> {
@@ -549,18 +551,24 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         if (finished) {
             return;
         }
-        if (event instanceof SearchBestPartition(_, var result)) {
+        // The EventBus is a JVM-wide singleton; ignore search events emitted
+        // under a different display key so other views' searches cannot
+        // overwrite this view's signals.
+        if (event instanceof SearchBestPartition(String display, var result)
+                && DISPLAY.equals(display)) {
             applyResult(result);
-        } else if (event instanceof SearchCompleted(_, var result)) {
+        } else if (event instanceof SearchCompleted(String display, var result)
+                && DISPLAY.equals(display)) {
             applyResult(result);
             appendOperatorStatistics();
-        } else if (event instanceof SearchProgress(_, var k, var sc, _)) {
+        } else if (event instanceof SearchProgress(String display, int k,
+                double sc, _) && DISPLAY.equals(display)) {
             appendPoint(k, sc);
             statusText.set("Evaluated k=" + k + " (SC = "
                     + String.format(Locale.ROOT, "%.2f", sc) + ")");
             updateProgress(k);
-        } else if (event instanceof OperatorSuccess(_, var k, var code,
-                var delta, var operator)) {
+        } else if (event instanceof OperatorSuccess(String display, int k,
+                _, _, String operator) && DISPLAY.equals(display)) {
             recordOperator(k, operator);
         }
     }

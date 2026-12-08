@@ -276,7 +276,7 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
         PartitionResult result = new PartitionResult(1, 42.5, 2,
                 new double[] { Double.NaN, 50.0, 42.5 }, new int[] { 0, 1, 2 },
                 partition, new InfiniteCentroids(2, 3));
-        vm.eventFired(new SearchBestPartition("local-search", result));
+        vm.eventFired(new SearchBestPartition("localsearch", result));
         runPendingSignalsTasks();
 
         // After a result exists, the button becomes enabled.

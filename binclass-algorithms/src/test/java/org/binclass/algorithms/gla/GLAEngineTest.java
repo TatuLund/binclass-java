@@ -737,7 +737,131 @@ class GLAEngineTest {
                 "empty cluster should be filled");
         VectorSet all = new VectorSet();
         partition.copyAllTo(all);
-        assertEquals(4, all.size(), "all vectors must be preserved");
+        assertEquals(4, all.size());
+    }
+
+    /**
+     * Verifies the two-phase special GLA ({@code special_gla()} in
+     * {@code glainf.c}) separates two clearly distinct pure clusters: every
+     * vector is assigned exactly once, clusters stay pure, and the final
+     * average codelength written to {@code dmin[0]} converges to (near) zero.
+     */
+    @Test
+    void testSpecialGlaSeparatesPureClusters() {
+        VectorSet vectors = new VectorSet();
+        for (int i = 0; i < 10; i++) {
+            vectors.addElement(new BinaryVector(new int[] { 0, 0, 0 }, 3));
+            vectors.addElement(new BinaryVector(new int[] { 1, 1, 1 }, 3));
+        }
+        InfiniteCentroids centroids = createInfiniteCentroids(new double[][] {
+                { 0.1, 0.1, 0.1 }, { 0.9, 0.9, 0.9 } });
+
+        Partition partition = new Partition(2);
+        double[] dmin = new double[1];
+
+        GLAEngine.specialGla(vectors, partition, centroids, dmin,
+                configFor(false, false));
+
+        // Every vector assigned exactly once (no duplication from the
+        // nearest-neighbour helpers, which only append).
+        VectorSet all = new VectorSet();
+        partition.copyAllTo(all);
+        assertEquals(20, all.size(),
+                "each vector must be assigned exactly once");
+
+        // Pure clusters: perfectly predicted bits cost nothing, so the only
+        // remaining cost is the class-weight coding -log2(weight) of an
+        // equal-sized 2-cluster split, i.e. -log2(1/2) = 1 bit per vector.
+        assertTrue(Double.isFinite(dmin[0]), "dmin must be finite");
+        assertEquals(1.0, dmin[0], 1e-9,
+                "pure 2-cluster split should converge to the weight coding "
+                        + "floor of 1.0, got " + dmin[0]);
+
+        // Purity: each cluster holds only one of the two vector kinds.
+        for (int i = 1; i <= partition.size(); i++) {
+            for (BinaryVector v : partition.getElements(i)) {
+                assertTrue(isAllBit(v, 0) || isAllBit(v, 1),
+                        "cluster contains an unexpected vector kind");
+            }
+        }
+    }
+
+    /**
+     * Verifies the special GLA handles a cluster count above the phase-1
+     * MAE-round threshold (k &gt; 6 triggers the 6-round schedule) without
+     * duplicating or losing vectors.
+     */
+    @Test
+    void testSpecialGlaAbovePhaseOneThreshold() {
+        int[][] codes = {
+                { 1, 1, 0, 0, 0, 0 },
+                { 1, 0, 1, 0, 0, 0 },
+                { 1, 0, 0, 1, 0, 0 },
+                { 1, 0, 0, 0, 1, 0 },
+                { 1, 0, 0, 0, 0, 1 },
+                { 0, 1, 1, 0, 0, 0 },
+                { 0, 1, 0, 1, 0, 0 },
+                { 0, 1, 0, 0, 1, 0 }
+        };
+        VectorSet vectors = new VectorSet();
+        double[][] centroidData = new double[codes.length][6];
+        for (int c = 0; c < codes.length; c++) {
+            vectors.addElement(new BinaryVector(codes[c], 6));
+            for (int j = 0; j < 6; j++) {
+                centroidData[c][j] = codes[c][j];
+            }
+        }
+        InfiniteCentroids centroids = createInfiniteCentroids(centroidData);
+
+        Partition partition = new Partition(codes.length);
+        double[] dmin = new double[1];
+
+        GLAEngine.specialGla(vectors, partition, centroids, dmin,
+                configFor(false, false));
+
+        VectorSet all = new VectorSet();
+        partition.copyAllTo(all);
+        assertEquals(codes.length, all.size(),
+                "every vector must be assigned exactly once");
+        assertTrue(Double.isFinite(dmin[0]), "dmin must be finite");
+    }
+
+    /**
+     * Verifies the special GLA rejects null arguments (its four inputs are all
+     * mandatory, matching the C {@code internal_error} checks).
+     */
+    @Test
+    void testSpecialGlaRejectsNullArguments() {
+        VectorSet vectors = createRandomVectorSet(4, 2);
+        InfiniteCentroids centroids = createInfiniteCentroids(
+                new double[][] { { 0.2, 0.8 }, { 0.8, 0.2 } });
+        Partition partition = new Partition(2);
+        double[] dmin = new double[1];
+
+        assertThrows(NullPointerException.class,
+                () -> GLAEngine.specialGla(null, partition, centroids, dmin,
+                        GLAConfig.DEFAULT));
+        assertThrows(NullPointerException.class,
+                () -> GLAEngine.specialGla(vectors, null, centroids, dmin,
+                        GLAConfig.DEFAULT));
+        assertThrows(NullPointerException.class,
+                () -> GLAEngine.specialGla(vectors, partition, null, dmin,
+                        GLAConfig.DEFAULT));
+        assertThrows(NullPointerException.class,
+                () -> GLAEngine.specialGla(vectors, partition, centroids, null,
+                        GLAConfig.DEFAULT));
+    }
+
+    /**
+     * Checks whether every bit of a vector equals the given value.
+     */
+    private boolean isAllBit(BinaryVector v, int bit) {
+        for (int j = 0; j < 3; j++) {
+            if (v.get(j) != bit) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

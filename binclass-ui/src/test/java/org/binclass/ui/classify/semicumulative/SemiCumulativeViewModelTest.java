@@ -225,14 +225,14 @@ class SemiCumulativeViewModelTest {
     }
 
     @Test
-    void joinGlaConfigBuildsRoundedHeuristicCountAndThreshold() {
+    void joinGlaConfigBuildsUnroundedHeuristicCountAndThreshold() {
         SemiCumulativeParametersForm form = new SemiCumulativeParametersForm(
                 "test", true, 0.1, false, true, 4, 2.5);
         viewModel.setForm(form);
 
         GLAConfig config = form.toConfig(vectors(6, 3).size());
 
-        assertTrue(config.rounded());
+        assertFalse(config.rounded());
         assertEquals(4, config.heuristicCount());
         assertEquals(2.5, config.pnnThreshold());
     }

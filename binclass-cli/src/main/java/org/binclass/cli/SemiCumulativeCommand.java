@@ -53,8 +53,14 @@ public class SemiCumulativeCommand implements BaseCommand {
         int joinTarget = parseOptionInt(opts, "-j",
                 "Invalid join_target: " + opts.get("-j"), 2);
 
+        // C vars.c initialises gla_treshold to 1.1 and parse_sclassify
+        // validates "-T" > 1.0.
         double glaThreshold = parseOptionDouble(opts, "-T",
-                "Invalid gla_threshold: " + opts.get("-T"), 1.0);
+                "Invalid gla_threshold: " + opts.get("-T"), 1.1);
+        if (glaThreshold <= 1.0) {
+            throw new IllegalArgumentException(
+                    "Option -T must be greater than 1.0, got " + glaThreshold);
+        }
 
         String filebase = opts.getOrDefault("filebase", args.command());
 
@@ -76,7 +82,7 @@ public class SemiCumulativeCommand implements BaseCommand {
         int n = vectorSet.size();
         GLAConfig glaConfig = new GLAConfig(
                 epsilon, // epsilon threshold
-                1.8, // pnnThreshold (default)
+                glaThreshold, // pnnThreshold from -T flag (C -T validation)
                 1, // heuristic (standard)
                 1, // alternateMode
                 1, // centroidType (CLASSIC)
@@ -86,8 +92,8 @@ public class SemiCumulativeCommand implements BaseCommand {
                 n, // total vectors
                 20, // kstopwhen (-S flag, default 20)
                 5, // kcStopWhen (-W flag, default 5)
-                false, // weights (not used in semi-cumulative)
-                true, // rounded (binary vectors)
+                false, // weights (C use_class_weights, set only by -w)
+                false, // rounded (C rounded_centroids, set only by -R)
                 jeffreysPrior, // Jeffreys prior from -J flag
                 false, // trashcan mode not enabled
                 false, // analyseMissing disabled
@@ -109,8 +115,11 @@ public class SemiCumulativeCommand implements BaseCommand {
         double[] scmin = new double[1]; // minimum SC value found
         double[] scs = new double[n + 1]; // SC values indexed by k (1-based)
 
-        // Run Join-GLA algorithm (matches C source joingla.c)
-        Partition partition = JoinGLA.joinGLA(vectorSet, scmin, scs, glaConfig);
+        // Run Join-GLA algorithm (matches C source joingla.c): the -A flag
+        // selects the deterministic join (one replication); without it the
+        // random join runs ten replications sharing scmin/scs.
+        Partition partition = JoinGLA.joinGLA(vectorSet, scmin, scs, glaConfig,
+                useAbsMatch, null);
 
         log.info("Join-GLA complete: optimal k={}, minimum SC={}",
                 partition.size(), scmin[0]);

@@ -50,7 +50,8 @@ public record SemiCumulativeParametersForm(
                 false,
                 false,
                 2,
-                1.0);
+                // C vars.c initialises gla_treshold to 1.1.
+                1.1);
     }
 
     /**
@@ -64,6 +65,7 @@ public record SemiCumulativeParametersForm(
      */
     public GLAConfig toConfig(int vectorCount) {
         double eps = decreasingEpsilon ? epsilon : validateEpsilon(epsilon);
+        validateGlaThreshold(glaThreshold);
         return new GLAConfig(
                 eps, // epsilon threshold
                 glaThreshold, // pnnThreshold (-T)
@@ -76,8 +78,8 @@ public record SemiCumulativeParametersForm(
                 vectorCount, // total vectors
                 20, // kstopwhen (-S flag, default 20)
                 5, // kcStopWhen (-W flag, default 5)
-                false, // weights (not used in semi-cumulative)
-                true, // rounded (binary vectors)
+                false, // weights (C use_class_weights, set only by -w)
+                false, // rounded (C rounded_centroids, set only by -R)
                 jeffreysPrior, // Jeffreys prior from -J flag
                 false, // trashcan mode not enabled
                 false, // analyseMissing disabled
@@ -123,6 +125,22 @@ public record SemiCumulativeParametersForm(
     }
 
     /**
+     * Validates the PNN merge threshold against C's parse_sclassify rule that
+     * {@code -T} must be greater than 1.0.
+     *
+     * @param candidate
+     *            the glaThreshold value to check
+     * @throws IllegalArgumentException
+     *             when the threshold is not greater than 1.0
+     */
+    private static void validateGlaThreshold(double candidate) {
+        if (candidate <= 1.0) {
+            throw new IllegalArgumentException(
+                    "glaThreshold must be greater than 1.0: " + candidate);
+        }
+    }
+
+    /**
      * Whether the convergence threshold is valid for the current
      * decreasing-epsilon mode: a bare value passes through unchanged when
      * {@code -E} toggling is on, otherwise it must lie in the open interval
@@ -136,12 +154,12 @@ public record SemiCumulativeParametersForm(
 
     /**
      * Whether every exposed field holds a valid value. Combines the epsilon
-     * range check with the join-target lower bound so callers can gate the Run
-     * button on a single predicate.
+     * range check, the join-target lower bound and C's {@code -T > 1.0} rule
+     * so callers can gate the Run button on a single predicate.
      *
      * @return {@code true} when the form is fully valid
      */
     public boolean isValid() {
-        return isValidEpsilon() && joinTarget >= 2;
+        return isValidEpsilon() && joinTarget >= 2 && glaThreshold > 1.0;
     }
 }

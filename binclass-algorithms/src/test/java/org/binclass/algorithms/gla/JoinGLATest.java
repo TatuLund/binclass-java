@@ -13,6 +13,7 @@ import org.binclass.algorithms.core.Centroid;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
+import org.binclass.algorithms.dist.DistanceCalculator;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -803,5 +804,74 @@ class JoinGLATest {
             assertTrue(result.getClusterSize(i) >= 0,
                     "Cluster size must be non-negative");
         }
+    }
+
+    /**
+     * Regression for C's join-loop floor: {@code while (k > 3)} in
+     * {@code joingla.c} counts slots (real clusters + one spare), so solutions
+     * of R = 2 real clusters ARE evaluated and recorded. A Java floor of 3 left
+     * {@code scs[2]} at the unassigned sentinel forever.
+     * <p>
+     * The data forces the full descent: eight distinct two-hot 6-bit vectors
+     * are pairwise at squared L2 distance &ge; 2, above the default PNN
+     * threshold of 1.8, so PNN2 seeds all 8 clusters and the join loop must
+     * merge all the way down to record level R = 2.
+     */
+    @Test
+    void testJoinGLAScoresLevelDownToTwoRealClusters() {
+        int[][] codes = {
+                { 1, 1, 0, 0, 0, 0 },
+                { 1, 0, 1, 0, 0, 0 },
+                { 1, 0, 0, 1, 0, 0 },
+                { 1, 0, 0, 0, 1, 0 },
+                { 1, 0, 0, 0, 0, 1 },
+                { 0, 1, 1, 0, 0, 0 },
+                { 0, 1, 0, 1, 0, 0 },
+                { 0, 1, 0, 0, 1, 0 }
+        };
+        VectorSet vectors = new VectorSet();
+        for (int[] code : codes) {
+            vectors.addElement(new BinaryVector(code, 6));
+        }
+
+        double[] scmin = new double[1];
+        double[] scs = new double[vectors.size() + 1];
+        JoinGLA.joinGLA(vectors, scmin, scs, GLAConfig.DEFAULT, true, null);
+
+        assertTrue(scs[2] < Double.MAX_VALUE,
+                "level R=2 must be scored (C evaluates down to 2 real "
+                        + "clusters), got sentinel " + scs[2]);
+        assertTrue(scs[2] > 0.0,
+                "R=2 SC should be positive, got " + scs[2]);
+    }
+
+    /**
+     * Regression for empty-cluster scoring: the special GLA's final assignment
+     * pass can leave empty clusters behind, and the SC formulas abort on an
+     * empty class. {@code compactNonEmptyClusters} must strip the empty
+     * clusters and renumber densely so scoring succeeds with the real cluster
+     * count driving both the score and the k index.
+     */
+    @Test
+    void testCompactNonEmptyClustersEnablesScoring() {
+        Partition partition = new Partition(3);
+        partition.addElement(1, new BinaryVector(new int[] { 0, 0 }, 2));
+        partition.addElement(3, new BinaryVector(new int[] { 1, 1 }, 2));
+        // cluster 2 intentionally left empty
+
+        // The SC formula aborts on the empty middle cluster...
+        assertThrows(IllegalStateException.class,
+                () -> DistanceCalculator.stochasticComplexity(partition, 4, 2));
+
+        // ...while the compacted copy scores fine with k = R + 1.
+        Partition compacted = JoinGLA.compactNonEmptyClusters(partition);
+        assertEquals(2, compacted.size(),
+                "compaction must keep only filled clusters");
+        assertEquals(1, compacted.getClusterSize(1));
+        assertEquals(1, compacted.getClusterSize(2));
+
+        double sc = DistanceCalculator.stochasticComplexity(compacted, 3, 2);
+        assertTrue(Double.isFinite(sc) && sc > 0.0,
+                "compacted partition should score, got " + sc);
     }
 }

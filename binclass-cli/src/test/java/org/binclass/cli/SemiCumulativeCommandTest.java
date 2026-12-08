@@ -2,6 +2,7 @@ package org.binclass.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -11,7 +12,6 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.binclass.algorithms.classify.CumulativeConfig;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
@@ -56,7 +56,8 @@ class SemiCumulativeCommandTest {
             // Mock JoinGLA.joinGLa to return a valid partition
             Partition mockPartition = new org.binclass.algorithms.core.Partition(
                     2);
-            when(JoinGLA.joinGLA(any(), any(), any(), any()))
+            when(JoinGLA.joinGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(mockPartition);
             // Capture parameters passed to joinGLA
             ArgumentCaptor<VectorSet> vectorSetCaptor = ArgumentCaptor
@@ -72,7 +73,8 @@ class SemiCumulativeCommandTest {
             // Verify - should call joinGLA with vectorSet and GLAConfig
             mockedJoinGLA.verify(
                     () -> JoinGLA.joinGLA(vectorSetCaptor.capture(), any(),
-                            any(), configCaptor.capture()));
+                            any(), configCaptor.capture(), anyBoolean(),
+                            any()));
 
             VectorSet capturedVectorSet = vectorSetCaptor.getValue();
             assertEquals(mockVectorSet, capturedVectorSet);
@@ -173,14 +175,70 @@ class SemiCumulativeCommandTest {
         TestUtils.setupOptions(args, TestUtils.createOptions("-T", "1.5"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
 
+        try (var mockedLoader = mockStatic(DataLoader.class);
+                var mockedJoinGLA = mockStatic(JoinGLA.class)) {
+            mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
+                    .thenReturn(mockVectorSet);
+            Partition mockPartition = new org.binclass.algorithms.core.Partition(
+                    2);
+            when(JoinGLA.joinGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
+                    .thenReturn(mockPartition);
+
+            // Capture the config so the -T value can be verified
+            ArgumentCaptor<GLAConfig> configCaptor = ArgumentCaptor.forClass(
+                    GLAConfig.class);
+
+            // Execute - should use GLA threshold of 1.5 as pnnThreshold
+            int result = command.execute(args);
+
+            assertEquals(0, result);
+
+            mockedJoinGLA.verify(
+                    () -> JoinGLA.joinGLA(any(), any(), any(),
+                            configCaptor.capture(), anyBoolean(), any()));
+            // C parity: -T feeds the PNN seed merge threshold.
+            assertEquals(1.5, configCaptor.getValue().pnnThreshold());
+        }
+    }
+
+    @Test
+    void testExecuteRejectsGlaThresholdAtOrBelowOne() throws Exception {
+        // C parse_sclassify validates "-T" > 1.0.
+        TestUtils.setupOptions(args, TestUtils.createOptions("-T", "1.0"));
+        VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
+
         try (var mockedLoader = mockStatic(DataLoader.class)) {
             mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
                     .thenReturn(mockVectorSet);
 
-            // Execute - should use GLA threshold of 1.5
+            assertThrows(IllegalArgumentException.class,
+                    () -> command.execute(args));
+        }
+    }
+
+    @Test
+    void testExecutePassesAbsMatchToJoinGla() throws Exception {
+        // The -A flag must reach joinGLA so the deterministic join runs.
+        TestUtils.setupOptions(args, TestUtils.createOptions("-A", ""));
+        VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
+
+        try (var mockedLoader = mockStatic(DataLoader.class);
+                var mockedJoinGLA = mockStatic(JoinGLA.class)) {
+            mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
+                    .thenReturn(mockVectorSet);
+            Partition mockPartition = new org.binclass.algorithms.core.Partition(
+                    2);
+            when(JoinGLA.joinGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
+                    .thenReturn(mockPartition);
+
             int result = command.execute(args);
 
             assertEquals(0, result);
+
+            mockedJoinGLA.verify(() -> JoinGLA.joinGLA(any(), any(), any(),
+                    any(), eq(true), any()));
         }
     }
 
@@ -208,11 +266,18 @@ class SemiCumulativeCommandTest {
                     "strainB");
             partition.addElement(1, v1);
             partition.addElement(2, v2);
-            when(JoinGLA.joinGLA(any(), any(), any(), any()))
+            when(JoinGLA.joinGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(partition);
 
             int result = command.execute(args);
             assertEquals(0, result);
+
+            // The command must invoke the 6-arg joinGLA overload that
+            // carries the -A flag and the event display.
+            mockedJoinGLA.verify(
+                    () -> JoinGLA.joinGLA(any(), any(), any(), any(),
+                            anyBoolean(), any()));
 
             Path expected = tempDir.resolve("data.partition");
             assertTrue(Files.exists(expected),
@@ -244,11 +309,16 @@ class SemiCumulativeCommandTest {
             BinaryVector v1 = new BinaryVector(new int[length], 0, length, 1,
                     "strainA");
             partition.addElement(1, v1);
-            when(JoinGLA.joinGLA(any(), any(), any(), any()))
+            when(JoinGLA.joinGLA(any(), any(), any(), any(), anyBoolean(),
+                    any()))
                     .thenReturn(partition);
 
             int result = command.execute(args);
             assertEquals(0, result);
+
+            mockedJoinGLA.verify(
+                    () -> JoinGLA.joinGLA(any(), any(), any(), any(),
+                            anyBoolean(), any()));
 
             Path expected = tempDir.resolve("custom.partition");
             assertTrue(Files.exists(expected),

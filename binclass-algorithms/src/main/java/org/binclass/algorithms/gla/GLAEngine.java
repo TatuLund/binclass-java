@@ -404,6 +404,107 @@ public final class GLAEngine {
         }
     }
 
+    /** C's convergence threshold EPS from const.h, used by special_gla(). */
+    private static final double SPECIAL_GLA_EPS = 0.0000001;
+
+    /**
+     * Runs the special two-phase GLA used by Join-GLA and Split-GLA.
+     * <p>
+     * Equivalent to C function {@code special_gla()} from {@code glainf.c}.
+     * Unlike
+     * {@link #gla(VectorSet, Partition, InfiniteCentroids, double[], GLAConfig)}
+     * this faithfully mirrors the original two-phase schedule: <b>Phase 1</b>
+     * runs {@code t} rounds of MAE (L1) nearest-neighbour assignment with
+     * empty-cell repair and centroid recomputation between rounds, where
+     * {@code t} depends on the cluster count (1 round for up to 6 clusters, 6
+     * for 7..21, 9 for 22..41, 11 above 41). <b>Phase 2</b> iterates
+     * codelength-based refinement — empty-cell repair, centroid recomputation,
+     * reassignment and average-codelength evaluation — until the average
+     * codelength improvement falls to or below C's fixed {@code EPS} (1e-7);
+     * {@code decreasingEpsilon} does not affect this stopping rule in the
+     * original code either. The final average codelength is written to
+     * {@code dmin[0]} (C's {@code *dmin} output).
+     * </p>
+     * <p>
+     * The partition is expected to be empty on entry (C allocates a fresh
+     * partition); the nearest-neighbour helpers only add elements, so the
+     * partition is cleared after every round-trip through a VectorSet.
+     * </p>
+     *
+     * @param vectors
+     *            the vector set to cluster
+     * @param partition
+     *            the target partition to populate with assignments
+     * @param centroids
+     *            the centroid array (refined in-place, may shrink when empty
+     *            cells cannot be repaired)
+     * @param dmin
+     *            output array receiving the final average codelength at [0]
+     * @param config
+     *            GLA configuration (rounded centroids, weights, empty-cell-fix
+     *            behaviour)
+     */
+    public static void specialGla(VectorSet vectors, Partition partition,
+            InfiniteCentroids centroids, double[] dmin, GLAConfig config) {
+        Objects.requireNonNull(vectors, VECTOR_SET_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(partition, PARTITION_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroids, INFINITE_CENTROIDS_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(dmin, "dmin array must not be null");
+
+        int k = centroids.size();
+        if (k == 0) {
+            throw new IllegalArgumentException(
+                    "Need at least one centroid for special GLA");
+        }
+
+        logger.debug("Running special GLA with {} vectors and {} clusters",
+                vectors.size(), k);
+
+        // Phase 1: Minimize L1. C picks the round count by cluster count.
+        int t = k > 41 ? 11 : k > 21 ? 9 : k > 6 ? 6 : 1;
+
+        NearestNeighbor.maeNearestNeighbor(vectors, partition, centroids);
+
+        int s = 1;
+        while (s < t && !Thread.currentThread().isInterrupted()) {
+            s++;
+            removeEmpty(partition, centroids, config);
+            k = centroids.size();
+            recomputeCentroids(partition, centroids, config.rounded(),
+                    config.n());
+            vectors = partitionToSet(partition);
+            clearPartition(partition, partition.size());
+            NearestNeighbor.maeNearestNeighbor(vectors, partition, centroids);
+        }
+
+        removeEmpty(partition, centroids, config);
+        recomputeCentroids(partition, centroids, config.rounded(), config.n());
+        double d = averageCodelength(partition, centroids, false);
+
+        // Phase 2: Minimize codelength until the improvement drops to EPS.
+        // C's loop has no iteration cap; the interrupt check keeps it
+        // cancellable from the UI/CLI.
+        boolean improvement = true;
+        while (improvement && !Thread.currentThread().isInterrupted()) {
+            removeEmpty(partition, centroids, config);
+            recomputeCentroids(partition, centroids, config.rounded(),
+                    config.n());
+            vectors = partitionToSet(partition);
+            clearPartition(partition, partition.size());
+            NearestNeighbor.infNearestNeighbor(vectors, partition, centroids,
+                    config.weights());
+            double nd = averageCodelength(partition, centroids, true);
+            if (Math.abs(nd - d) > SPECIAL_GLA_EPS) {
+                d = nd;
+            } else {
+                improvement = false;
+            }
+        }
+
+        dmin[0] = d;
+        logger.debug("Special GLA converged with d={}", d);
+    }
+
     /**
      * Runs the stochastic relaxation variant of GLA.
      * <p>

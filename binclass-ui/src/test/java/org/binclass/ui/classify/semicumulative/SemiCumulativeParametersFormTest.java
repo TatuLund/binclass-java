@@ -31,7 +31,8 @@ class SemiCumulativeParametersFormTest {
         assertEquals(GLAConfig.DEFAULT.epsilon(), form.epsilon());
         assertFalse(form.jeffreysPrior());
         assertEquals(2, form.joinTarget());
-        assertEquals(1.0, form.glaThreshold());
+        // C vars.c initialises gla_treshold to 1.1.
+        assertEquals(1.1, form.glaThreshold());
     }
 
     @Test
@@ -43,16 +44,18 @@ class SemiCumulativeParametersFormTest {
     }
 
     @Test
-    void toConfigRoundsBinaryCentroids() {
+    void toConfigDoesNotRoundCentroids() {
+        // C's rounded_centroids defaults to FALSE and is only enabled by the
+        // -R flag, which sclassify does not expose.
         GLAConfig config = SemiCumulativeParametersForm.defaults().toConfig(32);
 
-        assertTrue(config.rounded());
+        assertFalse(config.rounded());
     }
 
     @Test
     void toConfigMapsJoinTargetToHeuristicCount() {
         SemiCumulativeParametersForm form = new SemiCumulativeParametersForm(
-                "test", false, 0.1, false, false, 5, 1.0);
+                "test", false, 0.1, false, false, 5, 1.1);
 
         GLAConfig config = form.toConfig(32);
 
@@ -91,7 +94,7 @@ class SemiCumulativeParametersFormTest {
     @Test
     void decreasingEpsilonSkipsValidation() {
         SemiCumulativeParametersForm form = new SemiCumulativeParametersForm(
-                "test", false, 0.6, true, false, 2, 1.0);
+                "test", false, 0.6, true, false, 2, 1.1);
 
         // A bare decreasing-epsilon value passes validation unchanged.
         assertEquals(0.6, form.toConfig().epsilon());
@@ -115,7 +118,24 @@ class SemiCumulativeParametersFormTest {
         assertTrue(SemiCumulativeParametersForm.defaults().isValid());
 
         SemiCumulativeParametersForm lowTarget = new SemiCumulativeParametersForm(
-                "test", false, 0.1, false, false, 1, 1.0);
+                "test", false, 0.1, false, false, 1, 1.1);
         assertFalse(lowTarget.isValid());
+    }
+
+    @Test
+    void toConfigValidatesGlaThresholdAboveOne() {
+        // C parse_sclassify rejects -T values that are not > 1.0.
+        SemiCumulativeParametersForm tooLow = new SemiCumulativeParametersForm(
+                "test", false, 0.1, false, false, 2, 1.0);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> tooLow.toConfig(10));
+    }
+
+    @Test
+    void isValidRequiresGlaThresholdAboveOne() {
+        SemiCumulativeParametersForm tooLow = new SemiCumulativeParametersForm(
+                "test", false, 0.1, false, false, 2, 0.5);
+        assertFalse(tooLow.isValid());
     }
 }

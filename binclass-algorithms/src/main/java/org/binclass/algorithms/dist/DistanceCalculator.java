@@ -584,12 +584,14 @@ public final class DistanceCalculator {
             h -= MathUtils.log2Gamma(classSizes[j] + 0.5);
         }
 
-        // The part for coding the bits
+        // The part for coding the bits. C mirrors these loops 1-based over a
+        // length-d+1 array (bits at indices 1..d-1); the Java bit-frequency
+        // array is 0-based, so all d bits are at indices 0..d-1 here.
         int[] bitFreqs;
         for (int j = 1; j < k; j++) {
             VectorSet classVectors = partition.getElements(j);
             bitFreqs = computeBitFrequencies(classVectors, d);
-            for (int i = 1; i < d; i++) {
+            for (int i = 0; i < d; i++) {
                 h += MathUtils.log2Factorial(classSizes[j]);
                 h -= MathUtils.log2Gamma(bitFreqs[i] + 0.5);
                 h -= MathUtils.log2Gamma((classSizes[j] - bitFreqs[i]) + 0.5);
@@ -657,13 +659,15 @@ public final class DistanceCalculator {
                     "Division by zero in stochasticComplexityUniform");
         }
 
-        // The part for coding the bits
+        // The part for coding the bits. C mirrors these loops 1-based over a
+        // length-d+1 array (bits at indices 1..d-1); the Java bit-frequency
+        // array is 0-based, so all d bits are at indices 0..d-1 here.
         double h2 = 0.0;
         int[] bitFreqs;
         for (int j = 1; j < k; j++) {
             VectorSet classVectors = partition.getElements(j);
             bitFreqs = computeBitFrequencies(classVectors, d);
-            for (int i = 1; i < d; i++) {
+            for (int i = 0; i < d; i++) {
                 h2 += MathUtils.log2Factorial(classSizes[j] + 1);
                 h2 -= MathUtils.log2Factorial(bitFreqs[i]);
                 h2 -= MathUtils.log2Factorial(classSizes[j] - bitFreqs[i]);
