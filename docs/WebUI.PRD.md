@@ -1404,8 +1404,17 @@ CSS file imported via `@StyleSheet`.
 
 ## 13. Display K — Function Plot / SC vs k (`FunctionCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Function Plot")` title and a placeholder body
-> (`id="function-body"`). The parameter form, SC graph, table area and translator described below are not yet built.
+> **Status:** built — `RouteFunctionView` (`@Route("function")`) renders an upload-driven params form (`#function-params` with a
+> three-file `Upload`, the `-w` class-weights checkbox and a `-f` distance-type select seeded to code 5), a determinate progress
+> bar and status text, **one `Graph` per measure** (SC uniform, SC Jeffreys, Shannon entropy, codelength — ids
+> `graph-sc-uniform`/`graph-sc-jeffreys`/`graph-shannon`/`graph-codelength`) inside a responsive CSS Grid `Div`
+> (`#function-graphs`, rules in `styles.css`: one per row on narrow screens, two per row on wide ones), a
+> JSoup-sanitized table (`#function-table`) and a `DownloadAnchor` (`#function-download`) that streams the raw table as
+> CSV via OpenCSV. `FunctionViewModel` runs `InfoFunctions.calculateFunctionValues` (a new structured-result overload — the
+> view never parses the rendered String) on a single-threaded executor and reacts to the new `FunctionProgress` /
+> `FunctionCompleted` / `FunctionError` EventBus events; `MultiFileMemoryBuffer.validateFunction()` gates *Run* on one
+> `.centroids` + one header + one data file. Covered by `InfoFunctionsTest`, `FunctionViewModelTest` and
+> `RouteFunctionViewBrowserlessTest`.
 
 Render SC (and Shannon entropy) as a function of k from a `.centroids` file. Naturally reuses the `Graph`
 component; this display is the consumer that feeds it.
@@ -1716,7 +1725,7 @@ The report was reorganized so dense tables stay compact instead of forcing exten
 > **Status:** mostly wired — the built displays (§3 … §7, §9, §12, §15, §16) each expose a ViewModel with `ValueSignal`
 > binding, `canRun()` validation reflected on the *Run* button, and `DownloadAnchor` result controls; §18.8's help dialog is
 > implemented for all routes. Still missing: the per-user search gate (§1.7/§18.2) and everything specific to the skeleton
-> displays (Identify §8, Bootstrap §10, Centroids §11, Function Plot §13, Data Generator §14) — add per those displays as
+> displays (Bootstrap §10, Centroids §11, Data Generator §14) — add per those displays as
 > their chapters are implemented.
 
 ### 18.1 Routing & `@Layout`

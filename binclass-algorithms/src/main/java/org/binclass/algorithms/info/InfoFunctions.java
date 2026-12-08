@@ -4,9 +4,11 @@
  */
 package org.binclass.algorithms.info;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 import org.binclass.algorithms.core.AlgorithmConfig;
 import org.binclass.algorithms.core.BinaryVector;
@@ -199,7 +201,8 @@ public final class InfoFunctions {
         sb.append("\nCALCULATING:\n");
 
         ScArrays sc = new ScArrays(scu, scj, cl2, cl);
-        scoreRecords(sb, records, vectors, distanceType, useClassWeights, sc);
+        scoreRecords(sb, records, vectors, distanceType, useClassWeights, sc,
+                null);
 
         sb.append("\nFUNCTION:\n\n");
         int n = printCurve(sb, sc, maxK);
@@ -209,6 +212,135 @@ public final class InfoFunctions {
         fitFunctionLogl(sb, scu, n);
 
         return sb.toString();
+    }
+
+    /**
+     * Computes the same values as {@link #calculateFunctions} but returns a
+     * structured {@link FunctionResult} instead of rendered text, so callers
+     * (such as the Function Plot display) never parse the formatted output.
+     *
+     * @param records
+     *            the centroid records, one per cluster count, in ascending
+     *            order
+     * @param vectors
+     *            the binary vectors to assign to centroids
+     * @param distanceType
+     *            the distance type used for nearest-neighbor assignment (see
+     *            {@link DistanceCalculator} constants)
+     * @param useClassWeights
+     *            if true, weighted codelength is used for assignment and
+     *            scoring
+     * @return the contiguous FUNCTION curve rows; never {@code null}
+     */
+    public static FunctionResult calculateFunctionValues(
+            List<InfiniteCentroids> records, VectorSet vectors,
+            int distanceType, boolean useClassWeights) {
+        return calculateFunctionValues(records, vectors, distanceType,
+                useClassWeights, null);
+    }
+
+    /**
+     * Computes the same values as {@link #calculateFunctions} but returns a
+     * structured {@link FunctionResult} and invokes {@code progressListener}
+     * once per scored centroid record, so long-running callers can report
+     * progress.
+     *
+     * @param records
+     *            the centroid records, one per cluster count, in ascending
+     *            order
+     * @param vectors
+     *            the binary vectors to assign to centroids
+     * @param distanceType
+     *            the distance type used for nearest-neighbor assignment (see
+     *            {@link DistanceCalculator} constants)
+     * @param useClassWeights
+     *            if true, weighted codelength is used for assignment and
+     *            scoring
+     * @param progressListener
+     *            invoked after every scored centroid record with the row it
+     *            produced, or {@code null} to skip progress reporting
+     * @return the contiguous FUNCTION curve rows; never {@code null}
+     */
+    public static FunctionResult calculateFunctionValues(
+            List<InfiniteCentroids> records, VectorSet vectors,
+            int distanceType, boolean useClassWeights,
+            Consumer<FunctionRow> progressListener) {
+        Objects.requireNonNull(records, "Records must not be null");
+        Objects.requireNonNull(vectors, "Vectors must not be null");
+
+        int t = vectors.size();
+        if (t == 0) {
+            throw new IllegalArgumentException("No vectors to score");
+        }
+        MathUtils.prepareLog2Factorials(2 * t);
+
+        int maxK = maxK(records);
+        ScArrays sc = newScArrays(maxK);
+        scoreRecords(new StringBuilder(), records, vectors, distanceType,
+                useClassWeights, sc, progressListener);
+        return new FunctionResult(curveRows(sc, maxK));
+    }
+
+    /**
+     * Allocates the per-measure best arrays indexed by real cluster count
+     * (1..maxK), every slot seeded with the {@link Double#MAX_VALUE} "not
+     * scored" sentinel. Index 0 is unused.
+     */
+    private static ScArrays newScArrays(int maxK) {
+        double[] scu = new double[maxK + 1];
+        double[] scj = new double[maxK + 1];
+        double[] cl2 = new double[maxK + 1];
+        double[] cl = new double[maxK + 1];
+        for (int i = 1; i <= maxK; i++) {
+            scu[i] = Double.MAX_VALUE;
+            scj[i] = Double.MAX_VALUE;
+            cl2[i] = Double.MAX_VALUE;
+            cl[i] = Double.MAX_VALUE;
+        }
+        return new ScArrays(scu, scj, cl2, cl);
+    }
+
+    /**
+     * Extracts the contiguous FUNCTION curve: every index from 1 upward while
+     * its SC(uniform) value has been scored, mirroring {@link #printCurve}.
+     */
+    private static List<FunctionRow> curveRows(ScArrays sc, int maxK) {
+        List<FunctionRow> rows = new ArrayList<>();
+        int i = 1;
+        while (i <= maxK && sc.scu[i] < Double.MAX_VALUE) {
+            rows.add(new FunctionRow(i, sc.scu[i], sc.scj[i], sc.cl2[i],
+                    sc.cl[i]));
+            i++;
+        }
+        return rows;
+    }
+
+    /**
+     * One row of the FUNCTION curve: the number of clusters and the four
+     * information-theoretic measures scored at that cluster count. Measures
+     * that were never scored keep the {@link Double#MAX_VALUE} sentinel.
+     */
+    public record FunctionRow(int k, double scUniform, double scJeffreys,
+            double shannonEntropy, double averageCodelength) {
+    }
+
+    /**
+     * Structured result of {@link #calculateFunctionValues}: the contiguous
+     * FUNCTION curve rows in ascending cluster-count order.
+     */
+    public record FunctionResult(List<FunctionRow> rows) {
+
+        public FunctionResult {
+            rows = List.copyOf(Objects.requireNonNull(rows,
+                    "Rows must not be null"));
+        }
+
+        /**
+         * Returns an empty result so callers can always bind it.
+         */
+        public static FunctionResult empty() {
+            return new FunctionResult(List.of());
+        }
     }
 
     /** A no-argument double supplier used by {@link #guard}. */
@@ -366,7 +498,8 @@ public final class InfoFunctions {
     private static void scoreRecords(StringBuilder sb,
             List<InfiniteCentroids> records, VectorSet vectors,
             int distanceType,
-            boolean useClassWeights, ScArrays sc) {
+            boolean useClassWeights, ScArrays sc,
+            Consumer<FunctionRow> progressListener) {
         // Snapshot the vector count once. Each record's nearest-neighbor
         // assignment reuses the same shared set; guard against a dispatch path
         // that mutates it (e.g. empties it), which would make later records
@@ -408,6 +541,11 @@ public final class InfoFunctions {
             }
             if (rs.cl < sc.cl[idx]) {
                 sc.cl[idx] = rs.cl;
+            }
+
+            if (progressListener != null) {
+                progressListener.accept(
+                        new FunctionRow(idx, rs.scu, rs.scj, rs.cl2, rs.cl));
             }
         }
     }

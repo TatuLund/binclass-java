@@ -293,4 +293,63 @@ final class InfoFunctionsTest {
         }
         assertTrue(foundR2, "CALCULATING table should contain a row for R=2");
     }
+
+    @Test
+    void calculateFunctionValuesProducesCurveAndProgress() {
+        // Two groups of vectors that map cleanly onto two centroids.
+        VectorSet vectors = new VectorSet();
+        for (int i = 0; i < 2; i++) {
+            vectors.addElement(new BinaryVector(new int[] { 1, 1, 0, 0 }, 4));
+        }
+        for (int i = 0; i < 2; i++) {
+            vectors.addElement(new BinaryVector(new int[] { 0, 0, 1, 1 }, 4));
+        }
+
+        // The FUNCTION curve is contiguous from k = 1 (mirroring the CLI), so
+        // the input needs a k = 1 record as well: a flat centroid that every
+        // vector maps onto.
+        InfiniteCentroids oneCluster = new InfiniteCentroids(1, 4);
+        for (int i = 0; i < 4; i++) {
+            oneCluster.get(0).set(i, 0.5);
+        }
+
+        InfiniteCentroids twoClusters = new InfiniteCentroids(2, 4);
+        for (int i = 0; i < 4; i++) {
+            twoClusters.get(0).set(i, i < 2 ? 1.0 : 0.0); // [1,1,0,0]
+            twoClusters.get(1).set(i, i >= 2 ? 1.0 : 0.0); // [0,0,1,1]
+        }
+
+        List<InfoFunctions.FunctionRow> progress = new java.util.ArrayList<>();
+        InfoFunctions.FunctionResult result = InfoFunctions
+                .calculateFunctionValues(
+                        List.of(oneCluster, twoClusters), vectors,
+                        DistanceCalculator.DISTANCE_L1, false, progress::add);
+
+        // The progress listener fires once per scored record.
+        assertEquals(2, progress.size());
+
+        // The curve is contiguous from k = 1 and every measure is finite.
+        assertFalse(result.rows().isEmpty());
+        int expectedK = 1;
+        for (InfoFunctions.FunctionRow row : result.rows()) {
+            assertEquals(expectedK, row.k());
+            assertTrue(Double.isFinite(row.scUniform()));
+            assertTrue(Double.isFinite(row.scJeffreys()));
+            assertTrue(Double.isFinite(row.shannonEntropy()));
+            assertTrue(Double.isFinite(row.averageCodelength()));
+            expectedK++;
+        }
+        assertEquals(3, expectedK, "curve should carry rows for k = 1 and 2");
+    }
+
+    @Test
+    void calculateFunctionValuesRejectsEmptyVectorSet() {
+        InfiniteCentroids oneCluster = new InfiniteCentroids(1, 2);
+        oneCluster.get(0).set(0, 0.5);
+        oneCluster.get(0).set(1, 0.5);
+
+        assertThrows(IllegalArgumentException.class, () -> InfoFunctions
+                .calculateFunctionValues(List.of(oneCluster), new VectorSet(),
+                        DistanceCalculator.DISTANCE_L1, false));
+    }
 }

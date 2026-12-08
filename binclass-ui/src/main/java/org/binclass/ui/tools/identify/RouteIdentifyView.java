@@ -39,12 +39,12 @@ import org.binclass.ui.classify.ReportTab;
 import org.binclass.ui.help.HelpSupport;
 
 /**
- * Identify nearest centroid display — classifies a fresh set of vectors
- * against an existing centroid model (no search). Input is provided through an
+ * Identify nearest centroid display — classifies a fresh set of vectors against
+ * an existing centroid model (no search). Input is provided through an
  * {@code Upload} of three files (header, data, centroids) rather than filebase
- * {@code TextField}s; when the centroid log carries more than one centroid
- * set, a {@code k} selector becomes enabled and the chosen {@code k} is
- * validated against the sets present in the file.
+ * {@code TextField}s; when the centroid log carries more than one centroid set,
+ * a {@code k} selector becomes enabled and the chosen {@code k} is validated
+ * against the sets present in the file.
  * <p>
  * Follows the MVVM pattern from {@code docs/WebUI.PRD.md} §8: owns an
  * {@link IdentifyViewModel}, binds its components to the VM's signals once,

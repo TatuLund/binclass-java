@@ -197,11 +197,45 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
      * @return the validation result describing the current upload set
      */
     public UploadValidation validateIdentify() {
+        return validateHeaderDataCentroids(
+                "Upload your .header, .data and .centroids files.",
+                "Upload exactly one .header file, one .data file and one "
+                        + ".centroids file.");
+    }
+
+    /**
+     * Validates that exactly three files were uploaded for the Function Plot
+     * display: one centroid log ({@code .centroids}), one header
+     * ({@code .header}/{@code .hdr}) and one data file
+     * ({@code .data}/{@code .dat}). Same set as {@link #validateIdentify()},
+     * kept separate so each display can word its hint independently.
+     *
+     * @return the validation result describing the current upload set
+     */
+    public UploadValidation validateFunction() {
+        return validateHeaderDataCentroids(
+                "Upload your .centroids, .header and .data files.",
+                "Upload exactly one .centroids file, one .header file and "
+                        + "one .data file.");
+    }
+
+    /**
+     * Shared three-file validation body behind {@link #validateIdentify()} and
+     * {@link #validateFunction()}: requires exactly one header, one data file
+     * and one centroid log among the buffered names.
+     *
+     * @param emptyReason
+     *            the reason shown when nothing is buffered
+     * @param mismatchReason
+     *            the reason shown for any other combination
+     * @return the validation result describing the current upload set
+     */
+    private UploadValidation validateHeaderDataCentroids(String emptyReason,
+            String mismatchReason) {
         java.util.Set<String> names = new java.util.LinkedHashSet<>(
                 buffers.keySet());
         if (names.isEmpty()) {
-            return new UploadValidation(false,
-                    "Upload your .header, .data and .centroids files.");
+            return new UploadValidation(false, emptyReason);
         }
         long headers = names.stream().filter(MultiFileMemoryBuffer::isHeader)
                 .count();
@@ -211,8 +245,7 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
                 .filter(MultiFileMemoryBuffer::isCentroids).count();
         if (names.size() != 3 || headers != 1 || datas != 1
                 || centroids != 1) {
-            return new UploadValidation(false, "Upload exactly one .header "
-                    + "file, one .data file and one .centroids file.");
+            return new UploadValidation(false, mismatchReason);
         }
         return new UploadValidation(true, "");
     }

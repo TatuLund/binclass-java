@@ -33,3 +33,35 @@ binclass-tree {
     border-radius: var(--vaadin-radius-m);
     padding: var(--vaadin-padding-l);
 }
+
+/* Function Plot graphs: responsive CSS Grid — one graph per row on narrow
+   screens, two per row on wider ones. Each measure gets a card so the
+   charts keep their Aura shadow treatment like the other result areas. */
+.function-graph-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--vaadin-spacing-m, 1rem);
+    width: 100%;
+}
+
+@media (min-width: 900px) {
+    .function-graph-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.function-graph-card {
+    box-shadow: var(--aura-shadow-s);
+    border-radius: var(--vaadin-radius-m);
+    padding: var(--vaadin-padding-l);
+    min-width: 0;
+}
+
+.function-graph-card h4 {
+    margin: 0 0 var(--vaadin-spacing-s, 0.5rem);
+}
+
+#function-table {
+    white-space: pre-wrap;
+    font-family: var(--lumo-font-family-monospace, monospace);
+}
