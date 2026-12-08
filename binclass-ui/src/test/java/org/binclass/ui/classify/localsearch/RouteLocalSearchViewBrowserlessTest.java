@@ -151,8 +151,8 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
 
     /**
      * Verifies the third download anchor: after a completed search the
-     * "Download centroid log" control appears enabled and its backing log
-     * holds one centroid set per searched k.
+     * "Download centroid log" control appears enabled and its backing log holds
+     * one centroid set per searched k.
      */
     @Test
     void centroidLogDownloadEnabledAfterSearch() throws Exception {

@@ -173,9 +173,9 @@ public class CentroidIoTest {
     }
 
     /**
-     * Verifies that {@code toBytesBestPerK} returns an empty payload for a
-     * null or empty map instead of throwing, so a browser download can stream
-     * it without special-casing.
+     * Verifies that {@code toBytesBestPerK} returns an empty payload for a null
+     * or empty map instead of throwing, so a browser download can stream it
+     * without special-casing.
      */
     @Test
     void testToBytesBestPerKEmptyMap() {

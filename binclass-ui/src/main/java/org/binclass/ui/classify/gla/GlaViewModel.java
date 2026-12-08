@@ -111,8 +111,8 @@ public final class GlaViewModel implements EventBus.EventBusListener {
 
     /**
      * Whether the most recent search left a per-{@code k} centroid log
-     * available for download. Flipped when the search future completes and
-     * the log is captured, so the view can refresh its download controls
+     * available for download. Flipped when the search future completes and the
+     * log is captured, so the view can refresh its download controls
      * deterministically after the asynchronous completion event.
      */
     private final ValueSignal<Boolean> centroidLogAvailable = new ValueSignal<>(
@@ -567,17 +567,18 @@ public final class GlaViewModel implements EventBus.EventBusListener {
 
     /**
      * Captures the per-{@code k} best-centroid log from a completed search
-     * result so the view can offer it as a download. Both search flavors
-     * expose the same shape through {@code centroidLog()}.
+     * result so the view can offer it as a download. Both search flavors expose
+     * the same shape through {@code centroidLog()}.
      *
      * @param result
-     *            the value the search future completed with (may be {@code null})
+     *            the value the search future completed with (may be
+     *            {@code null})
      */
     private void captureCentroidLog(@Nullable Object result) {
         Map<Integer, InfiniteCentroids> log = switch (result) {
-            case AutomaticSearch.Result auto -> auto.centroidLog();
-            case RangeSearch.Result range -> range.centroidLog();
-            default -> Map.of();
+        case AutomaticSearch.Result auto -> auto.centroidLog();
+        case RangeSearch.Result range -> range.centroidLog();
+        default -> Map.of();
         };
         centroidLog = log;
         centroidLogAvailable.update(_ -> !log.isEmpty());
@@ -691,10 +692,10 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     }
 
     /**
-     * Returns the best centroids found for each cluster count {@code k} of
-     * the most recent search (one centroid set per k searched), ascending by
-     * cluster count, or an empty map when no search has completed yet.
-     * Backs the centroid-log download offered by the view.
+     * Returns the best centroids found for each cluster count {@code k} of the
+     * most recent search (one centroid set per k searched), ascending by
+     * cluster count, or an empty map when no search has completed yet. Backs
+     * the centroid-log download offered by the view.
      *
      * @return the per-{@code k} best centroids (never {@code null})
      */
@@ -705,8 +706,8 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     /**
      * Returns whether a per-{@code k} centroid log is available from the most
      * recent completed search. The view binds its download controls to this
-     * signal so they update deterministically when the search future
-     * completes, independently of the asynchronous event-bus delivery.
+     * signal so they update deterministically when the search future completes,
+     * independently of the asynchronous event-bus delivery.
      *
      * @return the centroid-log-availability signal (initially {@code false})
      */

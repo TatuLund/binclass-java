@@ -138,9 +138,9 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
 
     /**
      * Verifies the third download anchor: after a completed search the
-     * "Download centroid log" control appears enabled and its backing log
-     * holds one centroid set per searched k. A tiny range window keeps the
-     * search fast.
+     * "Download centroid log" control appears enabled and its backing log holds
+     * one centroid set per searched k. A tiny range window keeps the search
+     * fast.
      */
     @Test
     void centroidLogDownloadEnabledAfterSearch() throws Exception {

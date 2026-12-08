@@ -101,8 +101,8 @@ public final class AutomaticSearch {
         /**
          * Returns the best centroids found for each cluster count searched,
          * keyed by cluster count in ascending order. Mirrors the per-k record
-         * the C tool writes with {@code save_centroids()} during a scan, so
-         * the map can be replayed by {@code binclass function}.
+         * the C tool writes with {@code save_centroids()} during a scan, so the
+         * map can be replayed by {@code binclass function}.
          *
          * @return an immutable ascending map of cluster count to its best
          *         centroid set; empty when nothing was recorded

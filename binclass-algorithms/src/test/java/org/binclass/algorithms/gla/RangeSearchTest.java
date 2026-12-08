@@ -312,8 +312,8 @@ class RangeSearchTest {
     }
 
     /**
-     * Verifies that a range search records the best centroids for every
-     * cluster count it evaluates, keyed by k and accessible through
+     * Verifies that a range search records the best centroids for every cluster
+     * count it evaluates, keyed by k and accessible through
      * {@link RangeSearch.Result#centroidLog()}. The log backs the UI's
      * "download centroid log" feature: one centroid set per searched k.
      */
@@ -342,9 +342,9 @@ class RangeSearchTest {
     }
 
     /**
-     * Verifies that the per-k centroid log survives a repeat {@code run()}
-     * on the same instance: each run replays from a cleared log so a stale
-     * record from a previous window never leaks into the next download.
+     * Verifies that the per-k centroid log survives a repeat {@code run()} on
+     * the same instance: each run replays from a cleared log so a stale record
+     * from a previous window never leaks into the next download.
      */
     @Test
     void testCentroidLogClearedBetweenRuns() {
@@ -364,8 +364,8 @@ class RangeSearchTest {
 
     /**
      * Runs the search on a fixed instance, retrying transient empty-cluster
-     * scoring errors on fresh windows the same way {@link #runWithRetry}
-     * does, but without creating a new search instance.
+     * scoring errors on fresh windows the same way {@link #runWithRetry} does,
+     * but without creating a new search instance.
      */
     private RangeSearch.Result runOnSameInstance(RangeSearch search,
             int kstart, int kstop) {
