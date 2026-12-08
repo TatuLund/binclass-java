@@ -10,7 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 import org.binclass.algorithms.core.BinaryVector;
+import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.util.MathUtils;
@@ -304,6 +309,76 @@ class RangeSearchTest {
         RangeSearch.Result r3 = runWithRetryKeepingK(set, cfgThree, 3);
         assertEquals(3, r3.partition().size(),
                 "k=3 must produce exactly three clusters");
+    }
+
+    /**
+     * Verifies that a range search records the best centroids for every
+     * cluster count it evaluates, keyed by k and accessible through
+     * {@link RangeSearch.Result#centroidLog()}. The log backs the UI's
+     * "download centroid log" feature: one centroid set per searched k.
+     */
+    @Test
+    void testResultCarriesCentroidLogPerK() {
+        VectorSet set = buildClusteredVectors(5); // 20 vectors of length 16
+        // kstopwhen=0 disables early termination so the full window is
+        // always evaluated and every k lands in the centroid log.
+        GLAConfig cfg = config(0, 1000, 0, set.size());
+
+        RangeSearch.Result result = runWithRetry(set, cfg, 1, 4);
+
+        Map<Integer, InfiniteCentroids> log = result.centroidLog();
+        // Ascending order and the full scanned window must be present:
+        // every evaluated k yields a centroid set.
+        List<Integer> keys = new ArrayList<>(log.keySet());
+        assertEquals(List.of(1, 2, 3, 4), keys,
+                "centroid log must hold exactly the searched k values ascending");
+
+        // Each logged set carries its own k centroids.
+        for (Map.Entry<Integer, InfiniteCentroids> entry : log.entrySet()) {
+            assertEquals(entry.getKey().intValue(), entry.getValue().size(),
+                    "centroid set for k=" + entry.getKey()
+                            + " must hold that many clusters");
+        }
+    }
+
+    /**
+     * Verifies that the per-k centroid log survives a repeat {@code run()}
+     * on the same instance: each run replays from a cleared log so a stale
+     * record from a previous window never leaks into the next download.
+     */
+    @Test
+    void testCentroidLogClearedBetweenRuns() {
+        VectorSet set = buildClusteredVectors(5); // 20 vectors of length 16
+        GLAConfig cfg = config(0, 1000, 0, set.size());
+
+        RangeSearch search = new RangeSearch(set, cfg);
+        RangeSearch.Result first = runOnSameInstance(search, 2, 4);
+        assertFalse(first.centroidLog().isEmpty(),
+                "first run must record a centroid log");
+
+        RangeSearch.Result second = runOnSameInstance(search, 3, 4);
+        assertEquals(List.of(3, 4),
+                new ArrayList<>(second.centroidLog().keySet()),
+                "second run's log must only hold its own window");
+    }
+
+    /**
+     * Runs the search on a fixed instance, retrying transient empty-cluster
+     * scoring errors on fresh windows the same way {@link #runWithRetry}
+     * does, but without creating a new search instance.
+     */
+    private RangeSearch.Result runOnSameInstance(RangeSearch search,
+            int kstart, int kstop) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            try {
+                return search.run(kstart, kstop);
+            } catch (ArithmeticException | IllegalStateException _) {
+                // Random initialization can occasionally leave a partition
+                // with an empty cluster mid-scan; retry on the same instance.
+            }
+        }
+        throw new AssertionError(
+                "range search failed to converge after retries");
     }
 
     /**

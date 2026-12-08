@@ -119,6 +119,9 @@ public class RouteGlaView extends VerticalLayout
     private DownloadAnchor partitionDownload;
 
     private DownloadAnchor centroidsDownload;
+
+    /** Downloads the best centroids for every searched k as one log file. */
+    private DownloadAnchor centroidLogDownload;
     private HorizontalLayout downloadControls;
 
     @Nullable
@@ -170,11 +173,13 @@ public class RouteGlaView extends VerticalLayout
 
         // Refresh the download controls whenever a best partition
         // appears or is
-        // cleared. The controls are built lazily on first refresh so
+        // cleared, or the search's per-k centroid log becomes
+        // available. The controls are built lazily on first refresh so
         // they only
         // exist after a result arrives.
         Signal.effect(this, () -> {
             viewModel.resultAvailable().get();
+            viewModel.centroidLogAvailable().get();
             refreshDownloadState();
         });
 
@@ -571,8 +576,13 @@ public class RouteGlaView extends VerticalLayout
         centroidsDownload.setDownloadFileName(base + ".centroids");
         centroidsDownload.setId("gla-centroids-download");
 
+        centroidLogDownload = new DownloadAnchor("Download centroid log",
+                () -> CentroidWriter.toBytesBestPerK(viewModel.centroidLog()));
+        centroidLogDownload.setDownloadFileName(base + ".centroids.log");
+        centroidLogDownload.setId("gla-centroid-log-download");
+
         downloadControls = new HorizontalLayout(partitionDownload,
-                centroidsDownload);
+                centroidsDownload, centroidLogDownload);
         downloadControls.setVisible(false);
     }
 
@@ -593,6 +603,10 @@ public class RouteGlaView extends VerticalLayout
         if (centroidsDownload != null) {
             centroidsDownload.setEnabled(available
                     && viewModel.bestCentroids() != null);
+        }
+        if (centroidLogDownload != null) {
+            centroidLogDownload.setEnabled(available
+                    && viewModel.centroidLogAvailable().peek());
         }
     }
 

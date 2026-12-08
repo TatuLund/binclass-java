@@ -32,6 +32,7 @@ import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchBestPartition;
+import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.tree.TreeModel;
 import org.binclass.ui.MainLayout;
 import org.binclass.ui.classify.localsearch.RouteLocalSearchView;
@@ -133,6 +134,41 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         assertTrue(vm.running().peek());
         // FormLayout is hidden while running.
         assertFalse(formLayout.isVisible());
+    }
+
+    /**
+     * Verifies the third download anchor: after a completed search the
+     * "Download centroid log" control appears enabled and its backing log
+     * holds one centroid set per searched k. A tiny range window keeps the
+     * search fast.
+     */
+    @Test
+    void centroidLogDownloadEnabledAfterSearch() throws Exception {
+        RouteGlaView view = loadedView();
+        GlaViewModel vm = viewModel(view);
+        Button run = find(Button.class).withId("run-gla").single();
+
+        // A fixed lower bound near the vector count makes the range search
+        // evaluate only a couple of cluster counts.
+        IntegerField kStart = find(
+                IntegerField.class).withId("k-start").single();
+        kStart.setValue(99);
+        runPendingSignalsTasks();
+
+        test(run).click();
+        searchView = view;
+        for (int i = 0; i < 5000 && vm.running().peek(); i++) {
+            Thread.sleep(10);
+        }
+        assertFalse(vm.running().peek(), "search must complete");
+        runPendingSignalsTasks();
+
+        DownloadAnchor logDownload = find(DownloadAnchor.class)
+                .withId("gla-centroid-log-download").single();
+        assertTrue(logDownload.isEnabled(),
+                "centroid log download must be enabled after completion");
+        assertFalse(vm.centroidLog().isEmpty(),
+                "the search must have recorded a per-k centroid log");
     }
 
     @Test

@@ -34,6 +34,7 @@ import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.events.OperatorSuccess;
 import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchBestPartition;
+import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.tree.TreeModel;
 import org.binclass.ui.MainLayout;
 import org.binclass.ui.classify.gla.RouteGlaView;
@@ -146,6 +147,33 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
         // No data loaded and the upload set is not validated yet, so Run stays
         // disabled even though the form itself is valid.
         assertFalse(test(run).isUsable());
+    }
+
+    /**
+     * Verifies the third download anchor: after a completed search the
+     * "Download centroid log" control appears enabled and its backing log
+     * holds one centroid set per searched k.
+     */
+    @Test
+    void centroidLogDownloadEnabledAfterSearch() throws Exception {
+        RouteLocalSearchView view = loadedView();
+        LocalSearchViewModel vm = viewModel(view);
+        Button run = find(Button.class).withId("run-local").single();
+
+        test(run).click();
+        searchView = view;
+        for (int i = 0; i < 5000 && vm.running().peek(); i++) {
+            Thread.sleep(10);
+        }
+        assertFalse(vm.running().peek(), "search must complete");
+        runPendingSignalsTasks();
+
+        DownloadAnchor logDownload = find(DownloadAnchor.class)
+                .withId("local-centroid-log-download").single();
+        assertTrue(logDownload.isEnabled(),
+                "centroid log download must be enabled after completion");
+        assertFalse(vm.centroidLog().isEmpty(),
+                "the search must have recorded a per-k centroid log");
     }
 
     @Test

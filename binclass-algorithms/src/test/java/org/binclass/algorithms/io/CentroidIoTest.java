@@ -9,8 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.TreeMap;
 
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.junit.jupiter.api.Test;
@@ -117,5 +120,69 @@ public class CentroidIoTest {
         } catch (IOException expected) {
             assertTrue(true, "invalid dimension should raise IOException");
         }
+    }
+
+    /**
+     * Builds a centroid set with the given cluster count and a constant value
+     * per position, used by the best-per-k serialization tests.
+     */
+    private static InfiniteCentroids centroids(int k, int l) {
+        InfiniteCentroids c = new InfiniteCentroids(k, l);
+        for (int i = 0; i < k; i++) {
+            double[] el = new double[l];
+            for (int j = 0; j < l; j++) {
+                el[j] = (i + 1) * 0.25;
+            }
+            c.get(i).setEl(el);
+            c.get(i).setWeight(1.0 / (i + 1));
+        }
+        return c;
+    }
+
+    /**
+     * Verifies that {@code toBytesBestPerK} serializes one record per cluster
+     * count in ascending order, separated by blank lines, using the same C
+     * format as {@link CentroidWriter#save}, and that it matches what
+     * {@code saveBestPerK} writes to disk.
+     */
+    @Test
+    void testToBytesBestPerKMatchesSaveFormat() throws IOException {
+        // Insert out of order to prove the records are sorted ascending.
+        Map<Integer, InfiniteCentroids> perK = new TreeMap<>();
+        perK.put(3, centroids(3, 4));
+        perK.put(1, centroids(1, 4));
+        perK.put(2, centroids(2, 4));
+
+        Path file = tempDir.resolve("bestperk.centroids");
+        CentroidWriter.saveBestPerK(perK, file.toString());
+        String onDisk = Files.readString(file);
+
+        byte[] bytes = CentroidWriter.toBytesBestPerK(perK);
+        assertEquals(onDisk, new String(bytes, StandardCharsets.UTF_8),
+                "in-memory serialization matches the file format");
+
+        String[] lines = onDisk.split("\\R");
+        // Record 1 (k=1): header 1, length 4, one centroid line, then blank.
+        assertEquals("1", lines[0].trim(), "first record is the k=1 header");
+        assertEquals("4", lines[1].trim(), "second line is the vector length");
+        assertTrue(lines[2].endsWith("1.0000000000"),
+                "centroid weight is appended at %1.10f");
+        assertEquals("", lines[3].trim(), "records are blank-line separated");
+        assertEquals("2", lines[4].trim(), "second record is the k=2 header");
+        assertEquals("3", lines[9].trim(), "third record is the k=3 header");
+    }
+
+    /**
+     * Verifies that {@code toBytesBestPerK} returns an empty payload for a
+     * null or empty map instead of throwing, so a browser download can stream
+     * it without special-casing.
+     */
+    @Test
+    void testToBytesBestPerKEmptyMap() {
+        assertEquals(0, CentroidWriter.toBytesBestPerK(Map.of()).length,
+                "empty map serializes to empty bytes");
+        assertEquals(0,
+                CentroidWriter.toBytesBestPerK(null).length,
+                "null map serializes to empty bytes");
     }
 }

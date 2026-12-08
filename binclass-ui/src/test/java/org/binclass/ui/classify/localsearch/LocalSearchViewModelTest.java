@@ -5,6 +5,7 @@
 package org.binclass.ui.classify.localsearch;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,7 +51,14 @@ class LocalSearchViewModelTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws Exception {
+        // Drain any background search first: late SearchProgress events from
+        // a still-running search must not leak into the next test's view
+        // model once it registers on the JVM-wide EventBus.
+        for (int i = 0; i < 500 && viewModel.running().peek(); i++) {
+            Thread.sleep(10);
+        }
+        viewModel.cancel();
         viewModel.unregister();
     }
 
@@ -271,6 +279,49 @@ class LocalSearchViewModelTest {
     void runWithoutDataIsNoOp() {
         viewModel.run();
         assertFalse(viewModel.running().peek());
+    }
+
+    /**
+     * Verifies that a completed search captures the per-{@code k} best-
+     * centroid log and flags it available, backing the view's third "Download
+     * centroid log" anchor. The log holds one centroid set per searched k.
+     */
+    @Test
+    void runCapturesCentroidLogForDownload() throws Exception {
+        viewModel.setData(vectors(6, 3));
+        viewModel.setForm(LocalSearchParametersForm.defaults());
+        viewModel.uploadValid().update(
+                _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
+        viewModel.run();
+        for (int i = 0; i < 500 && viewModel.running().peek(); i++) {
+            Thread.sleep(10);
+        }
+        assertFalse(viewModel.running().peek(), "search must complete");
+
+        Map<Integer, InfiniteCentroids> log = viewModel.centroidLog();
+        assertFalse(log.isEmpty(),
+                "completed search must record a per-k centroid log");
+        assertTrue(viewModel.centroidLogAvailable().peek(),
+                "centroid log availability must be flagged after completion");
+    }
+
+    /**
+     * Verifies that cancelling drops the captured centroid log so a stale log
+     * never survives into the next search.
+     */
+    @Test
+    void cancelClearsCentroidLog() throws Exception {
+        viewModel.setData(vectors(6, 3));
+        viewModel.setForm(LocalSearchParametersForm.defaults());
+        viewModel.uploadValid().update(
+                _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
+        viewModel.run();
+        viewModel.cancel();
+
+        assertTrue(viewModel.centroidLog().isEmpty(),
+                "cancel must drop the centroid log");
+        assertFalse(viewModel.centroidLogAvailable().peek(),
+                "cancel must clear the availability flag");
     }
 
     @Test

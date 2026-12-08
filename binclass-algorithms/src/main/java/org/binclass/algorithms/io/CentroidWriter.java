@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
+import org.jspecify.annotations.Nullable;
+
 import org.binclass.algorithms.core.Centroid;
 import org.binclass.algorithms.core.InfiniteCentroids;
 
@@ -155,6 +157,47 @@ public final class CentroidWriter {
             throw new IOException("No centroids to save");
         }
 
+        String content = renderBestPerK(perK);
+        Files.writeString(Path.of(outputFile), content);
+        logger.info("Saved best centroids for {} cluster counts to {}",
+                perK.size(), outputFile);
+    }
+
+    /**
+     * Serializes the best centroids found for each cluster count to the same
+     * per-record text format as {@link #saveBestPerK}, in memory. Records are
+     * emitted in ascending cluster count order, each separated by a blank line,
+     * so {@code binclass function} can reproduce the SC-vs-k curve from the
+     * downloaded content.
+     * <p>
+     * Unlike {@link #saveBestPerK}, an empty (or {@code null}) map is tolerated
+     * and serializes to an empty payload, because callers stream the bytes as a
+     * browser download where an absent log yields an empty file instead of an
+     * error.
+     * </p>
+     *
+     * @param perK
+     *            map from cluster count to its best centroids; {@code null} or
+     *            empty is allowed
+     * @return the serialized content encoded as UTF-8
+     */
+    public static byte[] toBytesBestPerK(
+            @Nullable Map<Integer, InfiniteCentroids> perK) {
+        if (perK == null || perK.isEmpty()) {
+            return new byte[0];
+        }
+        return renderBestPerK(perK).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Renders the per-k best-centroid records into a single string in the
+     * {@link #saveBestPerK} text format, in ascending cluster count order.
+     *
+     * @param perK
+     *            map from cluster count to its best centroids (non-empty)
+     * @return the serialized content
+     */
+    private static String renderBestPerK(Map<Integer, InfiniteCentroids> perK) {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<Integer, InfiniteCentroids> entry : new TreeMap<>(perK)
                 .entrySet()) {
@@ -178,9 +221,6 @@ public final class CentroidWriter {
             // Blank line separates records so each can be parsed independently.
             sb.append('\n');
         }
-
-        Files.writeString(Path.of(outputFile), sb.toString());
-        logger.info("Saved best centroids for {} cluster counts to {}",
-                perK.size(), outputFile);
+        return sb.toString();
     }
 }

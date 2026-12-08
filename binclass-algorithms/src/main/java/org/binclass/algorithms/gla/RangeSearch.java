@@ -4,7 +4,10 @@
  */
 package org.binclass.algorithms.gla;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -40,9 +43,26 @@ import org.binclass.algorithms.eventbus.EventBus;
 @NullMarked
 public final class RangeSearch {
 
-    /** Result of a range search: best partition and its centroids. */
+    /**
+     * Result of a range search: best partition and its centroids, plus the best
+     * centroids found for each cluster count searched.
+     */
     public record Result(@Nullable Partition partition,
-            @Nullable InfiniteCentroids centroids) {
+            @Nullable InfiniteCentroids centroids,
+            Map<Integer, InfiniteCentroids> bestPerK) {
+
+        /**
+         * Returns the best centroids found for each cluster count searched,
+         * keyed by cluster count in ascending order. Mirrors the per-k record
+         * the C tool writes with {@code save_centroids()} during a scan, so the
+         * map can be replayed by {@code binclass function}.
+         *
+         * @return an immutable ascending map of cluster count to its best
+         *         centroid set; empty when nothing was recorded
+         */
+        public Map<Integer, InfiniteCentroids> centroidLog() {
+            return new TreeMap<>(bestPerK);
+        }
     }
 
     /**
@@ -79,6 +99,13 @@ public final class RangeSearch {
      */
     @Nullable
     private InfiniteCentroids bestCentroids = null;
+
+    /**
+     * Best centroids found for each cluster count {@code k} across the whole
+     * range, keyed by cluster count. Populated whenever a lower SC is recorded
+     * for a given {@code k}, mirroring {@link AutomaticSearch}'s per-k record.
+     */
+    private final Map<Integer, InfiniteCentroids> bestPerK = new HashMap<>();
 
     /**
      * Creates a range search over the given vectors and configuration.
@@ -142,6 +169,7 @@ public final class RangeSearch {
         actualK = kstart;
         bestPartition = null;
         bestCentroids = null;
+        bestPerK.clear();
 
         int noImprovementCount = 0;
         InfiniteCentroids centroids = null; // Declare outside loop for logging
@@ -225,6 +253,14 @@ public final class RangeSearch {
             Partition partition = bestPartitionForK;
             centroids = bestCentroidsForK;
             double sc = bestScForK;
+
+            // Record the best centroids for this cluster count so the
+            // centroid-log download can emit one centroid set per k
+            // searched. Populated even when the global best is not
+            // improved, mirroring AutomaticSearch's bestPerK tracking.
+            if (bestCentroidsForK != null) {
+                bestPerK.put(k, bestCentroidsForK);
+            }
             log.info("Classification at k={}: SC={}", k, sc);
 
             // --- G5: record the best SC seen for this cluster count -------
@@ -298,7 +334,8 @@ public final class RangeSearch {
         }
 
         log.info("Best classification: k={}, SC={}", actualK, scmin);
-        Result result = new Result(bestPartition, bestCentroids);
+        Result result = new Result(bestPartition, bestCentroids,
+                new TreeMap<>(bestPerK));
         // Pass the local scs array explicitly so the completion event carries
         // the per-k SC curve built during the run, not an empty placeholder.
         postCompletion(result, scs);

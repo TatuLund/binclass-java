@@ -110,6 +110,15 @@ public final class GlaViewModel implements EventBus.EventBusListener {
             false);
 
     /**
+     * Whether the most recent search left a per-{@code k} centroid log
+     * available for download. Flipped when the search future completes and
+     * the log is captured, so the view can refresh its download controls
+     * deterministically after the asynchronous completion event.
+     */
+    private final ValueSignal<Boolean> centroidLogAvailable = new ValueSignal<>(
+            false);
+
+    /**
      * Best partition found so far, kept for on-demand dendrogram generation.
      */
     @Nullable
@@ -123,6 +132,14 @@ public final class GlaViewModel implements EventBus.EventBusListener {
      */
     @Nullable
     private InfiniteCentroids bestCentroids;
+
+    /**
+     * Best centroids found for each cluster count {@code k} searched by the
+     * most recent search (one centroid set per k), captured from the search
+     * result when it completes. Backs the centroid-log download.
+     */
+    @Nullable
+    private Map<Integer, InfiniteCentroids> centroidLog;
 
     /**
      * Whether jeffreys prior was requested for the current search, threaded
@@ -484,6 +501,8 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         finished = false;
         bestCentroids = null;
         bestPartition = null;
+        centroidLog = null;
+        centroidLogAvailable.update(_ -> false);
         treeModel.update(_ -> null);
         statusText.set("Search started…");
 
@@ -526,6 +545,12 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         }
 
         task.whenComplete((result, error) -> {
+            // Capture the per-k centroid log before clearing the running
+            // flag so observers that wake up on running == false already see
+            // the log (and its availability signal) for the download anchor.
+            if (error == null) {
+                captureCentroidLog(result);
+            }
             running.set(false);
             // A finished search always reports a full bar, never a still-
             // animating indeterminate one. The view's ProgressBar spans
@@ -541,6 +566,24 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Captures the per-{@code k} best-centroid log from a completed search
+     * result so the view can offer it as a download. Both search flavors
+     * expose the same shape through {@code centroidLog()}.
+     *
+     * @param result
+     *            the value the search future completed with (may be {@code null})
+     */
+    private void captureCentroidLog(@Nullable Object result) {
+        Map<Integer, InfiniteCentroids> log = switch (result) {
+            case AutomaticSearch.Result auto -> auto.centroidLog();
+            case RangeSearch.Result range -> range.centroidLog();
+            default -> Map.of();
+        };
+        centroidLog = log;
+        centroidLogAvailable.update(_ -> !log.isEmpty());
+    }
+
+    /**
      * Cancels the in-flight search, if any, and re-enables the Run button.
      * Called by the view's {@code onDetach} so no stray task outlives the UI.
      */
@@ -548,6 +591,8 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         finished = true;
         bestCentroids = null;
         bestPartition = null;
+        centroidLog = null;
+        centroidLogAvailable.update(_ -> false);
         treeModel.update(_ -> null);
         if (task != null) {
             task.cancel(true);
@@ -643,6 +688,30 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     @Nullable
     public InfiniteCentroids bestCentroids() {
         return bestCentroids;
+    }
+
+    /**
+     * Returns the best centroids found for each cluster count {@code k} of
+     * the most recent search (one centroid set per k searched), ascending by
+     * cluster count, or an empty map when no search has completed yet.
+     * Backs the centroid-log download offered by the view.
+     *
+     * @return the per-{@code k} best centroids (never {@code null})
+     */
+    public Map<Integer, InfiniteCentroids> centroidLog() {
+        return centroidLog == null ? Map.of() : centroidLog;
+    }
+
+    /**
+     * Returns whether a per-{@code k} centroid log is available from the most
+     * recent completed search. The view binds its download controls to this
+     * signal so they update deterministically when the search future
+     * completes, independently of the asynchronous event-bus delivery.
+     *
+     * @return the centroid-log-availability signal (initially {@code false})
+     */
+    public ValueSignal<Boolean> centroidLogAvailable() {
+        return centroidLogAvailable;
     }
 
     /**

@@ -416,7 +416,7 @@ controlled by the same switches. Produces a best partition + centroids and per-`
 
 ### 3.1 Algorithm entry points
 - Automatic: `new AutomaticSearch(vectorSet, config).run()` → `Result(partition, centroids, scmin, kmin, lastk, double[] scs, Map<Integer,InfiniteCentroids> bestPerK)`. The `scs[]` array holds the per-`k` SC values (the automatic curve); `bestPerK` maps each `k` to its centroids.
-- Range (fixed k): `new RangeSearch(vectorSet, config).run(kstart, kstop)` → `Result(partition, centroids)`. Note: range search's `Result` carries **no** `scs[]` array — it returns a single partition/centroids for the searched `k`, so the SC graph tab is populated from automatic search (or by re-running at successive fixed `k`s if a curve is desired). Confirm whether range-only runs need a "new best" hook to emit live snapshots.
+- Range (fixed k): `new RangeSearch(vectorSet, config).run(kstart, kstop)` → `Result(partition, centroids, Map<Integer,InfiniteCentroids> bestPerK)`. Note: range search's `Result` carries **no** `scs[]` array — it returns a single partition/centroids for the searched `k`, so the SC graph tab is populated from automatic search (or by re-running at successive fixed `k`s if a curve is desired). `bestPerK` maps each evaluated `k` to its best centroids and feeds the centroid-log download (§3.4). Confirm whether range-only runs need a "new best" hook to emit live snapshots.
 - Search type selection (`determineSearchType`): `-n` → NAUTO; `-L` → LCENT (load centroids); `-b/-s` present → NAUTO; else AUTO.
 
 ### 3.2 Parameters → Vaadin control mapping
@@ -540,6 +540,14 @@ future is cancelled in `onDetach(...)`. The *New search* button on the summary t
 - **Fixed lower bound still runs (range search):** setting `kStart` (`-b`) above 1 selects range search; *Run* must still start it
 even though automatic search is not selected — a fixed lower bound does not disable Run. The same `beforeLeave` guard that
 postpones navigation while a search is in flight (see §3.2.2) also applies here, so the user can leave only after confirming.
+- **Downloads (§18.5).** On the Search tab, expose three `DownloadAnchor` controls next to the progress indicator:
+  partition → `.partition` via `PartitionWriter.toBytes(partition)`, best centroids → `.centroids` via
+  `CentroidWriter.toBytes(centroids)`, and a **centroid log** → `.centroids.log` via
+  `CentroidWriter.toBytesBestPerK(bestPerK)` containing one centroid record per searched `k` (the same
+  `saveBestPerK` format `binclass function` consumes to reproduce the SC-vs-k curve). Build content in memory
+  (no temp files); the controls appear once a result exists — the centroid log additionally requires the search
+  to have captured a non-empty `bestPerK` (tracked by the view model's `centroidLogAvailable` signal so the
+  controls refresh deterministically after the search future completes).
 
 ### 3.5 Translation layer
 - `scs[]` + `ks[]` from `AutomaticSearch.Result` → `GraphModel(List<GraphPoint(k, sc))`; drop non-finite points.
@@ -660,7 +668,7 @@ RouteLocalSearchView extends VerticalLayout   (@Route("local-search"))
 │   │   └─ OperatorLog      operatorLog        id="local-operator-log"  (legend + per-k rows + stat bars, bound to viewModel.operatorLogModel())
 │   ├─ "SC Graph" → graphSC                        id="sc-graph"
 │   ├─ "Partition" → partitionView              id="partition-view"
-│   │   └─ download controls (§18.5)             id="local-downloads"  (partition + centroids)
+│   │   └─ download controls (§18.5)             id="local-downloads"  (partition + centroids + centroid log)
 │   ├─ "Dendrogram" → Scroller dendrogramScroller  id="local-dendrogram-scroller"
 │   │   ├─ Button generateTree        id="generate-tree-local"     (enabled when search complete)
 │   │   └─ Tree dendrogram            id="dendrogram-local"        (bound to treeModel signal)
@@ -678,7 +686,7 @@ RouteLocalSearchView extends VerticalLayout   (@Route("local-search"))
 
 **Summary tab:** own Summary tab echoing the resolved `GLAConfig` (search type, every flag, effective maxIter, chosen heuristic + cycler/adaptive) with a *New search* button that restores the form and hides the tabs — same contract as §3.4.
 
-**Downloads (§18.5):** beside the Partition tab, expose two download controls — partition → `.partition` via `PartitionWriter.writePartition(partition, name)` and centroids → `.centroids` via `CentroidWriter.save(centroids, name)`. Build content in memory (no temp files), disable while a search is running (bind to the same `running` signal), re-enable once a result exists.
+**Downloads (§18.5):** beside the Partition tab, expose three download controls — partition → `.partition` via `PartitionWriter.writePartition(partition, name)`, centroids → `.centroids` via `CentroidWriter.save(centroids, name)`, and a centroid log → `.centroids.log` via `CentroidWriter.toBytesBestPerK(bestPerK)` holding one centroid record per searched `k` (the `saveBestPerK` format) so the log can be replayed by the Function Plot view (§13). Build content in memory (no temp files), disable while a search is running (bind to the same `running` signal), re-enable once a result exists.
 
 ### 4.5 Dendrogram tab (on-demand)
 - Reuses `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` / `makeTreePnn2(...)` and the §15 translation that flattens a `TreeNode` into an indexed `TreeModel` (leaf names = most-common strain, joint sizes summed). Local Search passes its best `Partition` + `InfiniteCentroids` straight from the search result — no save/reload.

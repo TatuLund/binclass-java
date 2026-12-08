@@ -9,7 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
+
 import org.binclass.algorithms.core.BinaryVector;
+import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.util.MathUtils;
@@ -185,6 +188,41 @@ class AutomaticSearchTest {
                     "run " + i + " must return a partition");
             assertTrue(Double.isFinite(result.scmin()),
                     "run " + i + " scmin must be finite");
+        }
+    }
+
+    /**
+     * Verifies that the result carries the best centroids for each evaluated
+     * cluster count through {@code centroidLog()}, ascending and keyed by k.
+     * The log backs the UI's "download centroid log" feature: one centroid set
+     * per searched k.
+     */
+    @Test
+    void testResultCarriesCentroidLog() {
+        VectorSet set = buildClusteredVectors(5); // 20 vectors of length 16
+        GLAConfig cfg = config(3, 1000);
+
+        AutomaticSearch.Result result = new AutomaticSearch(set, cfg).run();
+
+        Map<Integer, InfiniteCentroids> log = result.centroidLog();
+        assertFalse(log.isEmpty(),
+                "the centroid log must hold the evaluated cluster counts");
+
+        int s = set.size();
+        int bound = Math.min(s, AutomaticSearch.MAXIMUM_CLASS_NUMBER);
+        Integer previous = null;
+        for (Map.Entry<Integer, InfiniteCentroids> entry : log.entrySet()) {
+            int k = entry.getKey();
+            assertTrue(k >= 1 && k <= bound,
+                    "logged k must lie within the scanned range");
+            assertEquals(k, entry.getValue().size(),
+                    "centroid set for k=" + k
+                            + " must hold that many clusters");
+            if (previous != null) {
+                assertTrue(previous < k,
+                        "centroid log must be ordered ascending by k");
+            }
+            previous = k;
         }
     }
 
