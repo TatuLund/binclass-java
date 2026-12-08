@@ -257,7 +257,10 @@ GLA-style searches share ~20 flags. Build **reusable sub-components** (plain Vaa
 wrappers) to avoid repetition:
 
 - `GlaParametersForm` — wraps the common numeric/enum/toggle fields and exposes a method returning a
-  `GLAConfig`-shaped value or individual getters. Reused by GLA Search, Local Search, Bootstrap, Semi-Cumulative.
+  `GLAConfig`-shaped value or individual getters. Reused by GLA Search and Semi-Cumulative; Local Search, Fast
+  Classify, Mixture and Bootstrap (§10) ship dedicated form-value records (`LocalSearchParametersForm`,
+  `FastClassifyParametersForm`, `MixtureParametersForm`, `BootstrapParametersForm`) that reuse the shared
+  presentation enums instead.
 - Enum mapping helpers for `distanceType`, `centroidType`, `heuristic`, `searchType`.
 
 ### 1.6 View pattern: MVVM + background work
@@ -1205,53 +1208,169 @@ RouteMixtureView extends VerticalLayout   (@Route("mixture"))
 ## 10. Display H — Bootstrap Analysis (`BootstrapCommand`)
 
 > **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Bootstrap Analysis")` title and a placeholder body
-> (`id="bootstrap-body"`). The parameter form, progress bar, stats text, SC graph, partition area, translator and EventBus wiring described below are not yet built.
+> (`id="bootstrap-body"`). All design decisions below are **resolved** (see §10.0); implementation has not started.
+> The skeleton's old ids (`#filebase`, `#vecs-to-gen`, `#save-best-boots`, `#heuristic`) are replaced by the ids in §10.4;
+> the help-dialog BrowserlessTest that uses this route only touches the header/help ids and is unaffected.
 
 Run many GLA trials from resampled data and statistically analyse SC values; keep the best partition.
 
-### 10.1 Algorithm entry point
-- `BootstrapCommand.runBootstrapTrials(...)` + `performStatisticalAnalysis(scValues, nTrials, bootstrapI)`. Internally calls `GLAEngine.gla/glaSr/glaSa` per trial via `GLAConfig.heuristic()`.
+### 10.0 Resolved design decisions
+
+Recorded ahead of implementation so this chapter is self-contained:
+
+1. **Shared engine extraction.** The per-trial loop, statistical analysis and correlation helpers currently live as
+   private statics in `binclass-cli`'s `BootstrapCommand`, but `binclass-ui` depends only on `binclass-algorithms`.
+   Extract `BootstrapEngine` + `BootstrapConfig` + `BootstrapResult` into `binclass-algorithms` (§10.1); the CLI command
+   delegates to the engine (DRY, Agents.md convention) and keeps its own filebase loading and `-P` file write.
+2. **Upload, not filebase.** Input is a two-file Vaadin `Upload` (header + data) into `MultiFileMemoryBuffer`, parsed with
+   `UploadedDataLoader.load(header, lines)` — the same pattern as §3.2.2/§9. The `TextField filebase` and the `-v`
+   `vecsToGen` field are **dropped**: the engine sizes the log2-factorial table from `vectorSet.size() + k` (the CLI's
+   `max(size(V), vecsToGen) + K` degenerates to that when `-v` is absent).
+3. **Heuristic select → DistanceType, codes 1–6.** The `-r` heuristic is pinned to 1 (standard GLA) inside the engine, so
+   no heuristic select is needed; instead the form exposes a `Select<DistanceType>` with **codes 1–6 only** (Hamming,
+   L1 (Manhattan), L2 (Euclidean), Shannon Codelength, L1 + Codelength, L2 + Codelength) reusing the existing
+   `org.binclass.ui.classify.DistanceType` labels (`fromCode`/`code()` unchanged), mapping to `GLAConfig.distanceType()`.
+   Codes 7/8 are not shown.
+4. **`-P` saveBestBoots dropped from the UI.** The best partition is always retained and shown; the checkbox has no UI
+   counterpart (the CLI keeps `-P` for its `<filebase>.par` write).
+5. **Flat layout, no TabSheet.** Results stack below the always-visible form (no hidden form / summary tab / dendrogram /
+   report tab). Progress is a determinate `ProgressBar` (trials done ÷ total trials) replacing the skeleton's
+   `ProgressIndicator`.
+6. **SC graph = histogram.** Bootstrap fixes k, so the SC-vs-k curve does not apply; `#sc-graph` shows the **distribution
+   of trial SC values** as a binned histogram rendered through the existing `Graph` component (§10.5).
+7. **`-K` required.** The `bootstrap-k` field is required with `min=1`; the engine receives `k = K + 1`, mirroring the C
+   parser's `+1` and `BootstrapCommand`'s `parseOptionInt("-K") + 1`.
+8. **Stats = full CLI-equivalent summary.** `#bootstrap-stats` shows trial count, mean/std/min/max SC, trial-vs-SC
+   correlation, and the `-I` resampling summary when `I > 0` (§10.3).
+
+### 10.1 Algorithm entry point (shared engine)
+
+New classes in `binclass-algorithms` (package `org.binclass.algorithms.bootstrap`):
+
+- **`BootstrapConfig`** — immutable record holding `int k` (fixed cluster count, user's `-K` + 1), `int numTrials`
+  (clamped to `max(1, N)`), `int resampleCount` (the `-I` value; 0 disables resampling) and the per-trial
+  **`GLAConfig`** (built exactly as `BootstrapCommand` builds it today: `heuristic=1`, `centroidType` from `-c`,
+  `distanceType` from the new select, `jeffreysPrior`, `classWeights`, `epsilon`, `alternateMode=1`,
+  `alternateWorstMatch=true`, everything else default).
+- **`BootstrapResult`** — immutable record: `List<Double> scValues`, `List<Partition> partitions`, `Partition
+  bestPartition`, `@Nullable InfiniteCentroids bestCentroids` (copied alongside the best partition), `double minSC`,
+  and a nested `BootstrapStats` record (`numTrials`, `meanSC`, `stdDev`, `minSC`, `maxSC`, `double correlation`,
+  `int resampleCount`, `double meanResampleCorrelation`) — the same quantities `performStatisticalAnalysis` computes
+  today (Pearson trial-number-vs-SC correlation; resampling loop only when `resampleCount > 0`).
+- **`BootstrapEngine.run(VectorSet, BootstrapConfig)`** → `BootstrapResult`. Runs the `numTrials` trials described by
+  `runBootstrapTrials` today: fresh `Partition(k)`, centroids seeded from the first `k` vectors, one `GLAEngine.gla`
+  pass (heuristic pinned to 1), SC scored via `DistanceCalculator.stochasticComplexity` over the non-empty cluster count
+  (`Double.MAX_VALUE` for degenerate single-cluster results), best partition **and its centroids** copied on every
+  improvement. Sizes the log2-factorial table with `MathUtils.prepareLog2Factorials(vectorSet.size() + k)`.
+- **`BootstrapCommand` (CLI) delegates** to the engine; its private trial/statistics helpers move into
+  `BootstrapEngine` and its existing test (`BootstrapCommandTest`) is adjusted to assert delegation behaviour.
 
 ### 10.2 Parameters → control
 
-| Flag | Type | Control | Default |
-|------|------|---------|---------|
-| `-v` vecsToGen | int | `IntegerField` | — |
-| `-P` saveBestBoots | bool | `Checkbox` | false |
-| `-J` jeffreysPrior | bool | `Checkbox` | false |
-| `-r` heuristic | enum | `Select` (1/2/3) | 1 |
-| `-N` bootstrapSize | int | `IntegerField` | 50 |
-| `-K` bootstrapK | int | `IntegerField` (+1) | — |
-| `-E` epsilon | double | `NumberField` | see parseEpsilon |
-| `-I` bootstrapI | int | `IntegerField` | parsed separately |
-| `-w` classWeights | bool | `Checkbox` | false |
-| `-c` centroidType | enum | `Select` | CLASSIC |
+| Flag | Type | Control | Default / validation |
+|------|------|---------|----------------------|
+| header + data | files | `Upload` (`id="bootstrap-uploader"`) — 2 files | validated with `MultiFileMemoryBuffer.validate()`; parsed via `UploadedDataLoader.load` |
+| `-K` bootstrapK | int | `IntegerField` `id="bootstrap-k"` | **required**, `min=1`; engine gets `k = value + 1` |
+| `-N` bootstrapSize | int | `IntegerField` `id="bootstrap-size"` | 50; trial count = `max(1, value)` |
+| `-E` epsilon | double | `NumberField` `id="epsilon"` | 0.001; validated in (0, 0.5); plain value — **no** decreasing-epsilon mode (unlike §3/§4) |
+| `-I` bootstrapI | int | `IntegerField` `id="bootstrap-i"` | 0; `min=0`; 0 omits the resampling summary |
+| distance code (`-f`-style) | enum 1–6 | `Select<DistanceType>` `id="distance-type"` | Hamming (1); codes 1–6 only, GLA Search labels |
+| `-c` centroidType | enum | `Select<CentroidType>` `id="centroid-type"` | Classic (1); only codes **1/2/3/5** shown (the CLI's `parseCentroidType` accepts exactly these; code 4 is excluded) |
+| `-J` jeffreysPrior | bool | `Checkbox` `id="jeffreys-prior"` | false |
+| `-w` classWeights | bool | `Checkbox` `id="class-weights"` | false |
+
+Dropped: `-v` vecsToGen (derived, decision 2), `-P` saveBestBoots (decision 4), `-r` heuristic (pinned to GLA, decision 3),
+`-q` (CLI-only). The raw field values are held by a dedicated immutable record mirroring `MixtureParametersForm`:
+
+```
+record BootstrapParametersForm(
+    int bootstrapK, int bootstrapSize, double epsilon, int bootstrapI,
+    DistanceType distanceType, CentroidType centroidType,
+    boolean jeffreysPrior, boolean classWeights) {
+    BootstrapConfig toConfig(int vectorCount);   // k = bootstrapK + 1; numTrials = max(1, bootstrapSize)
+    boolean isValid();                            // bootstrapK >= 1 && epsilon in (0, 0.5) && bootstrapI >= 0
+}
+```
+
+**Run gating (§18.6):** *Run* enables only when the upload validates (one header + one data), every field passes its own
+validation and `BootstrapParametersForm.isValid()` holds; the disabled tooltip explains the first failing condition.
+The existing `beforeLeave` guard (§3.4) applies while a run is in flight; the future is cancelled in `onDetach(...)`.
+
+### 10.3 Stats text (`#bootstrap-stats`)
+
+JSoup-sanitized (Agents.md, §18.3) full CLI-equivalent summary built from `BootstrapResult.stats()`:
+
+- always: `_trials: N_`, `Mean SC: %.4f`, `Std Dev: %.4f`, `Min SC: %.4f`, `Max SC: %.4f`;
+- when `numTrials > 1`: `Correlation (trial vs SC): %.4f`;
+- when `resampleCount > 0`: `Number of resamplings: I` + `Mean correlation: %.4f`.
+
+The engine computes the values; the view only formats and sanitizes them.
 
 ### 10.4 UI skeleton
 
 ```
 RouteBootstrapView extends VerticalLayout   (@Route("bootstrap"))
+├─ HelpSupport.headerRow("bootstrap", "Bootstrap Analysis")
 ├─ FormLayout paramsForm            id="bootstrap-params"
-│   ├─ TextField        filebase     id="filebase"
-│   ├─ IntegerField     vecsToGen    id="vecs-to-gen"
-│   ├─ Checkbox         saveBestBoots id="save-best-boots"
-│   ├─ Checkbox         jeffreysPrior id="jeffreys-prior"
-│   ├─ Select           heuristic    id="heuristic"          1/2/3
-│   ├─ IntegerField     bootstrapSize id="bootstrap-size"
-│   ├─ IntegerField     bootstrapK   id="bootstrap-k"
-│   ├─ NumberField      epsilon      id="epsilon"
-│   ├─ IntegerField     bootstrapI   id="bootstrap-i"
-│   ├─ Checkbox         classWeights id="class-weights"
-│   └─ Button           run          id="run-bootstrap"
-├─ ProgressIndicator progress         id="bootstrap-progress"
-├─ Div          statsText            id="bootstrap-stats"    (JSoup-sanitized)
-├─ Graph graphSC                        id="sc-graph"         (SC distribution per k)
-└─ Partition partitionView            id="partition-view"     (best partition)
+│   ├─ Upload           uploader       id="bootstrap-uploader"   (2 files: header + data)
+│   ├─ IntegerField     bootstrapK     id="bootstrap-k"          (-K; required, min=1, label + tooltip)
+│   ├─ IntegerField     bootstrapSize  id="bootstrap-size"       (-N; default 50)
+│   ├─ NumberField      epsilon        id="epsilon"              (-E; (0, 0.5))
+│   ├─ IntegerField     bootstrapI     id="bootstrap-i"          (-I; default 0)
+│   ├─ Select<DistanceType> distanceType id="distance-type"      (codes 1-6)
+│   ├─ Select<CentroidType> centroidType id="centroid-type"      (codes 1/2/3/5)
+│   ├─ Checkbox         jeffreysPrior   id="jeffreys-prior"
+│   ├─ Checkbox         classWeights    id="class-weights"
+│   └─ Button           run             id="run-bootstrap"       (bound to viewModel.canRun())
+├─ ProgressBar        progress         id="bootstrap-progress"   (determinate; trials done / total)
+├─ Div                statsText        id="bootstrap-stats"      (full stats summary, §10.3)
+├─ Graph              graphSC          id="sc-graph"             (SC distribution histogram, §10.5)
+└─ Partition          partitionView    id="partition-view"       (best partition, live snapshots)
+    └─ DownloadAnchor download         id="bootstrap-download"   (best partition → .partition, §18.5)
 ```
 
+**Flow (MVVM, §1.6):** dedicated `BootstrapViewModel` implements `EventBus.EventBusListener` and owns all state as
+`ValueSignal`s (data, uploadValid, running, canRun, progress, statsText, graphModel, partitionModel, resultAvailable,
+canDownload) on a single-threaded virtual-thread executor, exactly like `MixtureViewModel`. `#run-bootstrap` click →
+view calls `viewModel.setForm(buildForm())` then `viewModel.run()`; per-trial `BootstrapProgress` events advance the
+ProgressBar (decision 5); `SearchBestPartition` snapshots refresh `#partition-view` live; completion sets the stats /
+histogram / partition signals from the engine's `BootstrapResult` and flips `resultAvailable`/`canDownload` so
+`#bootstrap-download` enables (content via `PartitionWriter.toBytes(bestPartition)`, disabled while running).
+Failure posts `SearchError` → status text in `#bootstrap-stats`, *Run* re-enables.
+
+### 10.5 EventBus events + SC histogram
+
+The **engine produces** events (§1.2), the VM only listens (same pattern as `CumulativeClassifier`'s
+`CumulativeProgress`):
+
+- **New record `BootstrapProgress(String display, int trial, int totalTrials, double sc)`** in
+  `binclass-algorithms/events`, posted after every trial. The VM sets the ProgressBar determinately to
+  `trial / totalTrials` (10%+ granularity is unnecessary — one GLA pass per trial already outruns push granularity).
+- Reuse `SearchBestPartition("bootstrap", PartitionResult(k, sc, k, null-ish scs, partition, bestCentroids))` for live
+  partition snapshots; `SearchCompleted("bootstrap", …)` when all trials finish; `SearchError("bootstrap", message)` on
+  failure.
+- **Histogram translation** (replaces the old "SC distribution per k" note): a new
+  `BootstrapViewTranslator.toHistogramModel(double[] scValues)` bins the collected SC values into **at most 10
+  fixed-width bins** over `[min, max]` and emits `GraphPoint(binCentre, count)`; non-finite values are dropped; a
+  degenerate range (all values equal) yields a single point. The result binds to the existing `Graph` component — no
+  `binclass-components` change is needed because `binclass-graph` already reads `x-axis-title` / `y-axis-title`
+  element attributes (the view sets them to `"SC"` / `"Trials"` via `getElement().setAttribute(...)`; the component's
+  default line-chart titles remain untouched for every other display).
+
 ### 10.6 Testing
-- **Unit:** `GLAConfig` build for bootstrap; trial-count = max(1, size).
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate results and assert stats text updates and the best partition tab receives a model. (Graph / Partition rendering already covered in `binclass-components`.)
+- **Unit — `BootstrapParametersFormTest` (`binclass-ui`):** `toConfig()` maps `k = bootstrapK + 1`, trial count =
+  `max(1, bootstrapSize)`, distance/centroid selects carry their codes, and `jeffreysPrior`/`classWeights` propagate;
+  `isValid()` gates *Run* on `bootstrapK >= 1`, epsilon in (0, 0.5), `bootstrapI >= 0`.
+- **Unit — `BootstrapEngineTest` (`binclass-algorithms`):** `BootstrapEngine.run` executes `numTrials` trials over k =
+  K+1 clusters, copies the best partition **and its centroids**, computes the stats record (mean/std/min/max, trial-vs-SC
+  correlation) identically to the C-equivalent analysis, and omits the resampling section when `resampleCount == 0`.
+  The CLI `BootstrapCommandTest` is adjusted to assert the command delegates to the engine.
+- **BrowserlessTests — `RouteBootstrapViewBrowserlessTest` (`binclass-ui`):** drive the upload and assert *Run* enables
+  only when the two files parse and the form is valid; fabricate `BootstrapProgress` events and assert the ProgressBar
+  signal and component value advance determinately (both, per the §5.6 pattern); fabricate a completed run and assert
+  `#bootstrap-stats` shows the full summary, `#sc-graph` receives the histogram model, and `#partition-view` gets the
+  best-partition model with `#bootstrap-download` enabled. (Graph / Partition rendering already covered in
+  `binclass-components`.)
 
 ---
 
@@ -1769,6 +1888,8 @@ machine. The control generates its content **in memory** (no temp files on disk 
   - Classification displays (§3, §4, §6, §7): partition → `.partition`; centroids → `.centroids`. Expose **two**
     downloads (a small dropdown or two buttons), since the user may want either.
   - Cumulative (§5): dynamic partition → `.partition` via `DynamicPartitionWriter`.
+  - Bootstrap (§10): best trial partition → `.partition` via `PartitionWriter.toBytes(bestPartition)`; a single
+    download control, enabled once a run completes.
   - Cut / Interval (§16): the resulting intersection partition → `.partition`.
   - Report tab (§17): sanitized report text → `.txt` (or `.csv` for frequency tables).
 - **Shared component — `DownloadAnchor`.** Rather than wiring a raw `Anchor` + `DownloadHandler` in every view, reuse
