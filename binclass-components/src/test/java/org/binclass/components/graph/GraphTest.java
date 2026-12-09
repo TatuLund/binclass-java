@@ -91,6 +91,26 @@ class GraphTest {
     }
 
     @Test
+    void showMinimumDefaultsToTrue() {
+        Graph graph = new Graph();
+        assertTrue(graph.isShowMinimum());
+    }
+
+    @Test
+    void setShowMinimumPushesBooleanPropertyAndUpdatesState() {
+        Graph graph = new Graph();
+        graph.setShowMinimum(false);
+        assertTrue(!graph.isShowMinimum());
+        assertEquals("false",
+                graph.getElement().getProperty(Graph.PROPERTY_SHOW_MINIMUM));
+
+        graph.setShowMinimum(true);
+        assertTrue(graph.isShowMinimum());
+        assertEquals("true",
+                graph.getElement().getProperty(Graph.PROPERTY_SHOW_MINIMUM));
+    }
+
+    @Test
     void getPointsReturnsFlatListOfPointMaps() {
         Graph graph = new Graph();
         graph.setData(new GraphModel(List.of(

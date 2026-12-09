@@ -62,7 +62,8 @@ class GraphIT extends ComponentIT {
      */
     private void waitForGraphsRendered(Page page) {
         for (String id : List.of("graph-narrow", "graph-wide", "graph-interior",
-                "graph-endpoint", "graph-flat", "graph-single")) {
+                "graph-endpoint", "graph-flat", "graph-single",
+                "graph-no-min")) {
             page.waitForSelector("#" + id + " .canvas");
         }
     }
@@ -275,6 +276,22 @@ class GraphIT extends ComponentIT {
         assertEquals(before, after,
                 "content width should be stable across resize cycles: before="
                         + before + " after=" + after);
+    }
+
+    @Test
+    void showMinimumFalseHidesKnobAndCrosshairsButDrawsLine() {
+        page.navigate(BASE_URL + "/" + TEST_ROUTE);
+        waitForGraphsRendered(page);
+
+        // Histogram-style chart pushed with show-minimum=false: the line chart
+        // still renders, but the minimum-point knob, its crosshairs and the
+        // axis annotations are suppressed.
+        Locator graph = graph(page, "graph-no-min");
+        assertThat(svg(graph)).hasCount(1);
+        assertThat(graph.locator(".canvas .line")).hasCount(1);
+        assertThat(minKnob(graph)).hasCount(0);
+        assertThat(minHairs(graph)).hasCount(0);
+        assertThat(graph.locator(".canvas .annotation")).hasCount(0);
     }
 
     @Test

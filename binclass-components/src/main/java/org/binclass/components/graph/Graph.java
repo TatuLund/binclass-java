@@ -40,6 +40,15 @@ public class Graph extends Component implements HasSize {
      */
     public static final String PROPERTY_MODEL = "model";
 
+    /**
+     * Property name under which the show-minimum flag is pushed to the client.
+     * The web component defaults to {@code true}; pushing {@code false} hides
+     * the global-minimum knob, its crosshairs and the axis annotations.
+     */
+    public static final String PROPERTY_SHOW_MINIMUM = "show-minimum";
+
+    private boolean showMinimum = true;
+
     @Nullable
     private ValueSignal<GraphModel> modelSignal;
 
@@ -124,6 +133,32 @@ public class Graph extends Component implements HasSize {
         }
         this.modelSignal = model;
         getElement().bindProperty(PROPERTY_MODEL, model, null);
+    }
+
+    /**
+     * Controls whether the global-minimum affordance (the highlighted minimum
+     * point with crosshairs to both axes and its axis annotations) is drawn.
+     * Enabled by default, which suits the SC-vs-k curve the component was
+     * built for; histogram-style charts where the minimum carries no meaning
+     * should pass {@code false}. Pushing a new value triggers a redraw.
+     *
+     * @param show
+     *            {@code true} to draw the minimum-point knob and crosshairs,
+     *            {@code false} to hide them
+     */
+    public void setShowMinimum(boolean show) {
+        this.showMinimum = show;
+        getElement().setProperty(PROPERTY_SHOW_MINIMUM, show);
+    }
+
+    /**
+     * Returns whether the global-minimum affordance is drawn.
+     *
+     * @return {@code true} when the minimum-point knob and crosshairs are
+     *         shown (the default), {@code false} when suppressed
+     */
+    public boolean isShowMinimum() {
+        return showMinimum;
     }
 
     /**

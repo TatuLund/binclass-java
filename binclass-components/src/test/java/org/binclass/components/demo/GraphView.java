@@ -33,6 +33,7 @@ public class GraphView extends VerticalLayout {
         add(createEndpointMinimumSection());
         add(createFlatSection());
         add(createSingleValueSection());
+        add(createNoMinimumSection());
     }
 
     private VerticalLayout createNarrowSection() {
@@ -152,6 +153,27 @@ public class GraphView extends VerticalLayout {
         Graph graph = new Graph();
         graph.setId("graph-single");
         graph.setData(new GraphModel(List.of(new GraphPoint(4, 25.0))));
+        section.add(graph);
+
+        return section;
+    }
+
+    private VerticalLayout createNoMinimumSection() {
+        VerticalLayout section = new VerticalLayout();
+        section.add("Graph — show-minimum disabled (histogram use case)");
+
+        // Histogram-style bin counts (e.g. the bootstrap SC distribution):
+        // the global-minimum affordance is suppressed.
+        Graph graph = new Graph();
+        graph.setId("graph-no-min");
+        graph.setShowMinimum(false);
+        graph.setData(new GraphModel(List.of(
+                new GraphPoint(1, 2),
+                new GraphPoint(2, 5),
+                new GraphPoint(3, 9),
+                new GraphPoint(4, 14),
+                new GraphPoint(5, 8),
+                new GraphPoint(6, 3))));
         section.add(graph);
 
         return section;

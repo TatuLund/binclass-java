@@ -1356,6 +1356,12 @@ The **engine produces** events (§1.2), the VM only listens (same pattern as `Cu
   `binclass-components` change is needed because `binclass-graph` already reads `x-axis-title` / `y-axis-title`
   element attributes (the view sets them to `"SC"` / `"Trials"` via `getElement().setAttribute(...)`; the component's
   default line-chart titles remain untouched for every other display).
+  The one addition the component does get is a **`show-minimum` toggle**: `binclass-graph` gains a
+  `show-minimum` boolean property (default `true`, so every SC-vs-k display is unchanged) that suppresses the
+  SC-curve affordances — the global-minimum knob, its crosshairs to both axes and the axis annotations, and the
+  global-minimum fragment of the accessibility label — which carry no meaning for a histogram. The Java wrapper
+  exposes `Graph.setShowMinimum(boolean)` / `isShowMinimum()` (pushing the element property); the bootstrap view
+  calls `graphSC.setShowMinimum(false)` on its histogram graph.
 
 ### 10.6 Testing
 - **Unit — `BootstrapParametersFormTest` (`binclass-ui`):** `toConfig()` maps `k = bootstrapK + 1`, trial count =

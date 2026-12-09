@@ -99,13 +99,14 @@ public class DownloadAnchor extends Anchor {
     }
 
     /**
-     * When enabled, every click opens the browser's native save-as dialog so the
-     * user can pick the destination folder and rename the file before it lands
-     * on disk. The anchor's click is intercepted client-side: the streamed
-     * response is fetched and handed to the {@code File System Access API}'s
-     * {@code showSaveFilePicker} when available (Chromium), which pre-fills the
-     * configured file name and suggests the last-used folder. Browsers without
-     * that API fall back to the plain anchor navigation.
+     * When enabled, every click opens the browser's native save-as dialog so
+     * the user can pick the destination folder and rename the file before it
+     * lands on disk. The anchor's click is intercepted client-side: the
+     * streamed response is fetched and handed to the
+     * {@code File System Access API}'s {@code showSaveFilePicker} when
+     * available (Chromium), which pre-fills the configured file name and
+     * suggests the last-used folder. Browsers without that API fall back to the
+     * plain anchor navigation.
      *
      * @param allow
      *            {@code true} to intercept clicks with a save-as dialog
@@ -117,7 +118,8 @@ public class DownloadAnchor extends Anchor {
                     "$0.addEventListener('click', function (e) {"
                             + "e.preventDefault();"
                             + "window.binclassSaveAs($0.href, $0.getAttribute('data-download-fileName') || '');"
-                            + "});", this);
+                            + "});",
+                    this);
         }
     }
 

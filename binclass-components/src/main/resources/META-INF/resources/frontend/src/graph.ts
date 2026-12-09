@@ -54,6 +54,13 @@ export class Graph extends ThemableMixin(LitElement) {
   @property({ attribute: "x-axis-title", type: String }) xAxisTitle =
     "No. of classes";
 
+  /** When true (the default) the global-minimum knob, its crosshairs and the
+   * axis annotations are drawn. Histogram-style charts (e.g. the bootstrap SC
+   * distribution) push {@code false} under the {@code show-minimum} property
+   * to suppress that SC-curve affordance. */
+  @property({ attribute: "show-minimum", type: Boolean })
+  showMinimum = true;
+
   /** Theme attribute value propagated through the shadow DOM. */
   @property()
   theme: string | null = null;
@@ -256,8 +263,9 @@ export class Graph extends ThemableMixin(LitElement) {
     tooltip.style.display = "none";
     svg.appendChild(tooltip);
 
-    // Minimum-point knob and crosshairs (always visible).
-    if (minPoint) {
+    // Minimum-point knob and crosshairs; suppressed when show-minimum is
+    // false (histogram-style uses where the minimum carries no meaning).
+    if (minPoint && this.showMinimum) {
       const mx = scaleX(minPoint.x);
       const my = scaleY(minPoint.y);
       this._line(svg, plotLeft, my, plotRight, my, "min-hair");
@@ -509,9 +517,13 @@ export class Graph extends ThemableMixin(LitElement) {
       return "";
     }
     const minX = Math.min(...points.map((p) => p.x));
-    const maxX = Math.max(...points.map((p) => p.x));
+    const range = `[${Math.round(minX)}, ${Math.round(maxX)}]`;
+    if (!this.showMinimum) {
+      return `${this.yAxisTitle} for ${this.xAxisTitle}, cluster range ${range}`;
+    }
     const minPoint = this._minimumPoint(points);
     return `${this.yAxisTitle} for ${this.xAxisTitle}, cluster range ` +
+      `${range}tle}, cluster range ` +
       `[${Math.round(minX)}, ${Math.round(maxX)}], global minimum SC ` +
       `${minPoint ? this.formatSc(minPoint.y) : "n/a"}`;
   }
