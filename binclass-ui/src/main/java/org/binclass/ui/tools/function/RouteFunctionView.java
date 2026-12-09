@@ -27,6 +27,7 @@ import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.signals.Signal;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.info.InfoFunctions.FunctionResult;
 import org.binclass.algorithms.info.InfoFunctions.FunctionRow;
 import org.binclass.components.download.DownloadAnchor;
@@ -247,7 +248,7 @@ public class RouteFunctionView extends VerticalLayout {
      * measure maps to its own {@link Graph}; non-finite values are dropped by
      * the translator.
      */
-    private void renderResult(FunctionResult result) {
+    private void renderResult(@Nullable FunctionResult result) {
         if (result == null) {
             scUniformGraph.setData(GraphModel.empty());
             scJeffreysGraph.setData(GraphModel.empty());

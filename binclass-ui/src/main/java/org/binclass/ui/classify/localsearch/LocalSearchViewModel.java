@@ -149,6 +149,7 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
     private final ValueSignal<Boolean> centroidLogAvailable = new ValueSignal<>(
             false);
 
+    @SuppressWarnings("null")
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().factory());
 
