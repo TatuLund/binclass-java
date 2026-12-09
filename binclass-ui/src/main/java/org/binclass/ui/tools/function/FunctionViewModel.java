@@ -396,7 +396,10 @@ public final class FunctionViewModel implements EventBus.EventBusListener {
             return ParseState.failure("The data file yielded no vectors.");
         }
 
-        String centroidText = memoryBuffer.getContent(".centroids");
+        String centroidText = memoryBuffer.getContent(".centroids.log");
+        if (centroidText.isBlank()) {
+            centroidText = memoryBuffer.getContent(".centroids");
+        }
         if (centroidText.isBlank()) {
             return ParseState.failure("No centroid log uploaded.");
         }

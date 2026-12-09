@@ -173,16 +173,20 @@ public final class OperatorLog extends Div {
             max = Math.max(max, bar.count());
         }
         for (OperatorLogModel.StatBar bar : model.stats()) {
-            Span label = new Span(bar.operator());
+            String friendly = OperatorLegend.labelFor(bar.operator());
+            Span label = new Span(friendly);
             label.addClassName("op-log-stat-label");
             Div track = new Div();
             track.addClassName("op-log-track");
             int width = max > 0 ? Math.max(2, bar.count() * 400 / max) : 0;
+            String tooltip = friendly + ": " + bar.count() + " improvement"
+                    + (bar.count() == 1 ? "" : "s");
             Div fill = new Div();
             fill.addClassName("op-log-fill");
             fill.getElement().getStyle()
                     .set("width", width + "px")
                     .set("background-color", colorFor(bar.operator()));
+            fill.getElement().setAttribute("title", tooltip);
             track.add(fill);
             Div line = new Div(label, track);
             line.addClassName("op-log-stat-row");

@@ -5,15 +5,13 @@
 package org.binclass.ui.tools.function;
 
 import java.lang.reflect.Field;
-import java.util.List;
-import java.util.Map;
 
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
-import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.upload.Upload;
 import org.junit.jupiter.api.Test;
@@ -34,8 +32,9 @@ import org.binclass.ui.tools.identify.IdentifyData;
  * wrappers, so the view's signal bindings and the {@link FunctionViewModel}'s
  * executor run unmocked. Proves that uploading a centroid-log/header/data
  * triple enables Run, that a real run populates the per-measure graphs and the
- * sanitized table, and that the CSV download only appears once a result exists.
- * Shares its fixtures with the Identify display tests via {@link IdentifyData}.
+ * in-memory data table, and that the CSV download only appears once a result
+ * exists. Shares its fixtures with the Identify display tests via
+ * {@link IdentifyData}.
  */
 @ViewPackages(classes = { RouteFunctionView.class })
 class RouteFunctionViewBrowserlessTest extends BrowserlessTest {
@@ -175,8 +174,11 @@ class RouteFunctionViewBrowserlessTest extends BrowserlessTest {
         assertFalse(graph.getPoints().isEmpty(),
                 "the SC(uniform) graph should accumulate points");
 
-        Div table = find(Div.class).withId("function-table").single();
-        assertTrue(table.getText().contains("SC(uniform)"), table.getText());
+        @SuppressWarnings("unchecked")
+        Grid<FunctionViewTranslator.FunctionTableRow> table = (Grid<FunctionViewTranslator.FunctionTableRow>) find(
+                Grid.class).withId("function-table").single();
+        assertTrue(table.getListDataView().getItemCount() > 0,
+                "the data table must hold one row per cluster count");
 
         runPendingSignalsTasks();
         assertTrue(download.isEnabled(),

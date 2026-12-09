@@ -335,6 +335,7 @@ public final class MultiFileMemoryBuffer implements MultiFileReceiver {
     }
 
     private static boolean isCentroids(String name) {
-        return name.toLowerCase().endsWith(".centroids");
+        String lower = name.toLowerCase();
+        return lower.endsWith(".centroids") || lower.endsWith(".centroids.log");
     }
 }

@@ -107,4 +107,17 @@ public enum OperatorLegend {
         }
         return null;
     }
+
+    /**
+     * Returns the friendly label for an operator name, falling back to the raw
+     * name when it is not one of the six known operators.
+     *
+     * @param name
+     *            the canonical operator name (e.g. {@code SPLITJOIN1})
+     * @return the friendly label, or the raw {@code name} when unknown
+     */
+    public static String labelFor(String name) {
+        OperatorLegend entry = fromName(name);
+        return entry != null ? entry.label() : name;
+    }
 }

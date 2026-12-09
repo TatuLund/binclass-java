@@ -159,7 +159,8 @@ class FunctionViewModelTest {
 
         String csv = new String(viewModel.csvBytes(),
                 StandardCharsets.UTF_8);
-        // OpenCSV quotes every field; assert on the header content instead.
+        // The locale decides whether cells are comma- or semicolon-separated;
+        // assert on the header content instead.
         assertTrue(csv.contains("SC(uniform)"), csv);
         assertTrue(csv.contains("Codelength"), csv);
         assertTrue(csv.lines().count() >= 1 + result.rows().size(), csv);

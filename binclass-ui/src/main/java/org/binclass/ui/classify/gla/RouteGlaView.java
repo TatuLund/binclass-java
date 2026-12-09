@@ -120,7 +120,11 @@ public class RouteGlaView extends VerticalLayout
 
     private DownloadAnchor centroidsDownload;
 
-    /** Downloads the best centroids for every searched k as one log file. */
+    /**
+     * Downloads the best centroids for every searched k as one log file under a
+     * {@code .centroids} extension, so Function Plot and Identify can load it
+     * directly.
+     */
     private DownloadAnchor centroidLogDownload;
     private HorizontalLayout downloadControls;
 
@@ -576,9 +580,12 @@ public class RouteGlaView extends VerticalLayout
         centroidsDownload.setDownloadFileName(base + ".centroids");
         centroidsDownload.setId("gla-centroids-download");
 
+        // The centroid log is downloadable as .centroids: the same multi-record
+        // format Function Plot and Identify parse, so the file round-trips
+        // directly into those views' uploads.
         centroidLogDownload = new DownloadAnchor("Download centroid log",
                 () -> CentroidWriter.toBytesBestPerK(viewModel.centroidLog()));
-        centroidLogDownload.setDownloadFileName(base + ".centroids.log");
+        centroidLogDownload.setDownloadFileName(base + ".centroids");
         centroidLogDownload.setId("gla-centroid-log-download");
 
         downloadControls = new HorizontalLayout(partitionDownload,

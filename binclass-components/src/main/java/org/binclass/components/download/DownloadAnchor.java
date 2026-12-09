@@ -6,6 +6,7 @@ package org.binclass.components.download;
 
 import java.io.ByteArrayInputStream;
 
+import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.html.AttachmentType;
@@ -29,6 +30,7 @@ import org.jspecify.annotations.Nullable;
  */
 @NullMarked
 @StyleSheet("/downloadanchor.css")
+@JsModule("./src/saveas.js")
 public class DownloadAnchor extends Anchor {
 
     /** CSS class applied to every instance for styling and test selection. */
@@ -41,6 +43,8 @@ public class DownloadAnchor extends Anchor {
 
     @Nullable
     private String downloadFileName;
+
+    private boolean allowUserLocation;
 
     /**
      * Supplies the bytes to stream when the anchor is clicked. The producer
@@ -77,6 +81,7 @@ public class DownloadAnchor extends Anchor {
         }), AttachmentType.DOWNLOAD);
         addClassName(CLASS_NAME);
         setText(label);
+        getElement().setAttribute("data-download-fileName", "");
     }
 
     /**
@@ -90,6 +95,39 @@ public class DownloadAnchor extends Anchor {
      */
     public void setDownloadFileName(String fileName) {
         this.downloadFileName = fileName;
+        getElement().setAttribute("data-download-fileName", fileName);
+    }
+
+    /**
+     * When enabled, every click opens the browser's native save-as dialog so the
+     * user can pick the destination folder and rename the file before it lands
+     * on disk. The anchor's click is intercepted client-side: the streamed
+     * response is fetched and handed to the {@code File System Access API}'s
+     * {@code showSaveFilePicker} when available (Chromium), which pre-fills the
+     * configured file name and suggests the last-used folder. Browsers without
+     * that API fall back to the plain anchor navigation.
+     *
+     * @param allow
+     *            {@code true} to intercept clicks with a save-as dialog
+     */
+    public void setSaveDialog(boolean allow) {
+        this.allowUserLocation = allow;
+        if (allow) {
+            getElement().executeJs(
+                    "$0.addEventListener('click', function (e) {"
+                            + "e.preventDefault();"
+                            + "window.binclassSaveAs($0.href, $0.getAttribute('data-download-fileName') || '');"
+                            + "});", this);
+        }
+    }
+
+    /**
+     * Returns whether clicks are intercepted with the native save-as dialog.
+     *
+     * @return {@code true} when the save-dialog interception is active
+     */
+    public boolean saveDialog() {
+        return allowUserLocation;
     }
 
     /**

@@ -7,11 +7,13 @@ package org.binclass.ui.tools.function;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.List;
 
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.notification.Notification;
@@ -25,7 +27,6 @@ import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.signals.Signal;
 import org.jspecify.annotations.NullMarked;
-import org.jsoup.Jsoup;
 import org.binclass.algorithms.info.InfoFunctions.FunctionResult;
 import org.binclass.algorithms.info.InfoFunctions.FunctionRow;
 import org.binclass.components.download.DownloadAnchor;
@@ -44,8 +45,8 @@ import org.binclass.ui.help.HelpSupport;
  * forwards user actions as commands, and reacts to results through the view
  * model's result signal. The computation runs on the VM's executor and posts
  * progress/completion events, like the classifier displays. Results render as
- * one {@link Graph} per measure inside a responsive CSS Grid, a JSoup-sanitized
- * table and a CSV download.
+ * one {@link Graph} per measure inside a responsive CSS Grid, a data table
+ * ({@link Grid} over formatted, in-memory rows) and a CSV download.
  * </p>
  */
 @NullMarked
@@ -69,7 +70,7 @@ public class RouteFunctionView extends VerticalLayout {
     private final Graph scJeffreysGraph = new Graph();
     private final Graph shannonGraph = new Graph();
     private final Graph codelengthGraph = new Graph();
-    private final Div tableText = new Div();
+    private final Grid<FunctionViewTranslator.FunctionTableRow> tableGrid = new Grid<>();
     private final DownloadAnchor downloadAnchor;
 
     public RouteFunctionView() {
@@ -83,7 +84,7 @@ public class RouteFunctionView extends VerticalLayout {
         bindSignals();
 
         add(HelpSupport.headerRow("function", "Function Plot"), paramsForm,
-                progressBar, statusText, graphGrid, tableText,
+                progressBar, statusText, graphGrid, tableGrid,
                 downloadAnchor);
     }
 
@@ -94,9 +95,10 @@ public class RouteFunctionView extends VerticalLayout {
         uploader.setAcceptedFileExtensions(".centroids", ".header", ".hdr",
                 ".data", ".dat");
         Tooltip.forComponent(uploader).setText(
-                "Upload exactly three files: one .centroids centroid log, "
-                        + "one .header/.hdr file and one .data/.dat file. "
-                        + "Selecting all three at once is recommended.");
+                "Upload exactly three files: one .centroids or .centroids.log "
+                        + "centroid log, one .header/.hdr file and one "
+                        + ".data/.dat file. Selecting all three at once is "
+                        + "recommended.");
 
         classWeightsField.setId("class-weights");
         classWeightsField.setLabel("class weights (-w)");
@@ -154,7 +156,24 @@ public class RouteFunctionView extends VerticalLayout {
                 graphCard("Shannon entropy", shannonGraph),
                 graphCard("Codelength", codelengthGraph));
 
-        tableText.setId("function-table");
+        tableGrid.setId("function-table");
+        tableGrid.setSizeFull();
+        tableGrid.addColumn(FunctionViewTranslator.FunctionTableRow::k)
+                .setHeader("k");
+        tableGrid
+                .addColumn(FunctionViewTranslator.FunctionTableRow::scUniform)
+                .setHeader("SC (uniform)");
+        tableGrid
+                .addColumn(FunctionViewTranslator.FunctionTableRow::scJeffreys)
+                .setHeader("SC (Jeffreys)");
+        tableGrid
+                .addColumn(
+                        FunctionViewTranslator.FunctionTableRow::shannonEntropy)
+                .setHeader("Shannon entropy");
+        tableGrid
+                .addColumn(
+                        FunctionViewTranslator.FunctionTableRow::averageCodelength)
+                .setHeader("Codelength");
     }
 
     /**
@@ -171,6 +190,7 @@ public class RouteFunctionView extends VerticalLayout {
                 viewModel::csvBytes);
         anchor.setId("function-download");
         anchor.setDownloadFileName("function.csv");
+        anchor.setSaveDialog(true);
         return anchor;
     }
 
@@ -189,7 +209,7 @@ public class RouteFunctionView extends VerticalLayout {
             }
         });
 
-        // Re-render the graphs and the table whenever a result arrives.
+        // Re-render the graphs and the data table whenever a result arrives.
         Signal.effect(this, () -> {
             FunctionResult current = viewModel.result().get();
             renderResult(current);
@@ -210,7 +230,7 @@ public class RouteFunctionView extends VerticalLayout {
     }
 
     /**
-     * Renders the latest result into the four graphs and the sanitized table.
+     * Renders the latest result into the four graphs and the data table.
      * Each measure maps to its own {@link Graph}; non-finite values are dropped
      * by the translator.
      */
@@ -220,7 +240,7 @@ public class RouteFunctionView extends VerticalLayout {
             scJeffreysGraph.setData(GraphModel.empty());
             shannonGraph.setData(GraphModel.empty());
             codelengthGraph.setData(GraphModel.empty());
-            tableText.setText("");
+            tableGrid.setItems(List.of());
             return;
         }
 
@@ -233,8 +253,7 @@ public class RouteFunctionView extends VerticalLayout {
         codelengthGraph.setData(FunctionViewTranslator.toGraphModel(result,
                 FunctionRow::averageCodelength));
 
-        String text = FunctionViewTranslator.renderTable(result);
-        tableText.setText(Jsoup.parseBodyFragment(text).body().text());
+        tableGrid.setItems(FunctionViewTranslator.toTableRowList(result));
     }
 
     private void showParseErrorIfNeeded() {

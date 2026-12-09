@@ -61,7 +61,11 @@ binclass-tree {
     margin: 0 0 var(--vaadin-spacing-s, 0.5rem);
 }
 
+/* Function Plot data table: give the Grid the same card elevation the other
+   result areas use and keep its height bounded so the graphs stay visible. */
 #function-table {
-    white-space: pre-wrap;
-    font-family: var(--lumo-font-family-monospace, monospace);
+    width: 100%;
+    max-height: 400px;
+    box-shadow: var(--aura-shadow-s);
+    border-radius: var(--vaadin-radius-m);
 }

@@ -5,6 +5,7 @@
 package org.binclass.components.download;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vaadin.flow.component.UI;
@@ -61,5 +62,23 @@ class DownloadAnchorTest {
         DownloadAnchor anchor = new DownloadAnchor("Download partition",
                 () -> new byte[0]);
         assertEquals("", anchor.fileName());
+    }
+
+    @Test
+    void setSaveDialogUpdatesFileNameAttribute() {
+        DownloadAnchor anchor = new DownloadAnchor("Download partition",
+                () -> new byte[0]);
+        anchor.setDownloadFileName("entero.centroids");
+        anchor.setSaveDialog(true);
+        assertTrue(anchor.saveDialog());
+        assertEquals("entero.centroids", anchor.getElement()
+                .getAttribute("data-download-fileName"));
+    }
+
+    @Test
+    void saveDialogDefaultsToFalse() {
+        DownloadAnchor anchor = new DownloadAnchor("Download partition",
+                () -> new byte[0]);
+        assertFalse(anchor.saveDialog());
     }
 }
