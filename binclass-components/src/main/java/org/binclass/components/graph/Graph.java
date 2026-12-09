@@ -41,11 +41,14 @@ public class Graph extends Component implements HasSize {
     public static final String PROPERTY_MODEL = "model";
 
     /**
-     * Property name under which the show-minimum flag is pushed to the client.
-     * The web component defaults to {@code true}; pushing {@code false} hides
-     * the global-minimum knob, its crosshairs and the axis annotations.
+     * Property name under which the show-minimum flag is pushed to the
+     * client. It mirrors the camelCase {@code showMinimum} field of the web
+     * component (whose observed {@code show-minimum} attribute feeds that
+     * same field); pushing {@code false} hides the global-minimum knob, its
+     * crosshairs and the axis annotations. A dashed {@code show-minimum}
+     * JS property, by contrast, would never reach the Lit field.
      */
-    public static final String PROPERTY_SHOW_MINIMUM = "show-minimum";
+    public static final String PROPERTY_SHOW_MINIMUM = "showMinimum";
 
     private boolean showMinimum = true;
 
@@ -141,6 +144,12 @@ public class Graph extends Component implements HasSize {
      * Enabled by default, which suits the SC-vs-k curve the component was
      * built for; histogram-style charts where the minimum carries no meaning
      * should pass {@code false}. Pushing a new value triggers a redraw.
+     * <p>
+     * The flag travels as a Flow property under the camelCase
+     * {@code showMinimum} name so it lands on the web component's Lit field;
+     * a Flow property set under the dashed {@code show-minimum} name would
+     * only create an unread JS property on the element.
+     * </p>
      *
      * @param show
      *            {@code true} to draw the minimum-point knob and crosshairs,

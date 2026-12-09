@@ -97,10 +97,13 @@ class GraphTest {
     }
 
     @Test
-    void setShowMinimumPushesBooleanPropertyAndUpdatesState() {
+    void setShowMinimumPushesCamelCasePropertyAndUpdatesState() {
         Graph graph = new Graph();
         graph.setShowMinimum(false);
         assertTrue(!graph.isShowMinimum());
+        // The flag travels under the camelCase JS property name of the web
+        // component's Lit field; the dashed show-minimum name would never
+        // reach it on the client.
         assertEquals("false",
                 graph.getElement().getProperty(Graph.PROPERTY_SHOW_MINIMUM));
 

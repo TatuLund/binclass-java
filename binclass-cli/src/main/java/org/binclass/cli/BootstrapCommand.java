@@ -1,51 +1,28 @@
 package org.binclass.cli;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
-import java.util.Random;
 
-import org.binclass.algorithms.core.BinaryVector;
-import org.binclass.algorithms.core.Centroid;
-import org.binclass.algorithms.core.InfiniteCentroids;
-import org.binclass.algorithms.core.Partition;
+import org.binclass.algorithms.bootstrap.BootstrapConfig;
+import org.binclass.algorithms.bootstrap.BootstrapEngine;
+import org.binclass.algorithms.bootstrap.BootstrapResult;
 import org.binclass.algorithms.core.VectorSet;
-import org.binclass.algorithms.dist.DistanceCalculator;
 import org.binclass.algorithms.gla.GLAConfig;
-import org.binclass.algorithms.gla.GLAEngine;
 import org.binclass.algorithms.io.PartitionWriter;
 import org.binclass.algorithms.util.MathUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Bootstrap GLA trials command.
+ * Bootstrap GLA trials command. Delegates the per-trial loop, the statistical
+ * analysis and the correlation helpers to the shared {@link BootstrapEngine}
+ * (PRD §10.0 decision 1); this command keeps only the CLI concerns: option
+ * parsing, filebase loading and the {@code -P} file write.
  */
 public class BootstrapCommand implements BaseCommand {
 
     private static final Logger log = LoggerFactory
             .getLogger(BootstrapCommand.class);
-
-    private static final Random RANDOM = new Random();
-
-    /**
-     * Immutable holder for the results of all bootstrap GLA trials.
-     *
-     * @param scValues
-     *            stochastic-complexity score collected per trial
-     * @param partitions
-     *            every generated partition, in trial order
-     * @param bestPartition
-     *            a copy of the lowest-SC partition, or {@code null} when none
-     *            were saved
-     * @param minSC
-     *            the minimum stochastic-complexity score across all trials
-     */
-    private record TrialResults(List<Double> scValues,
-            List<Partition> partitions,
-            Partition bestPartition, double minSC) {
-    }
 
     @Override
     public String getName() {
@@ -147,16 +124,12 @@ public class BootstrapCommand implements BaseCommand {
         log.info("Running {} bootstrap GLA trials with k={}, size={}",
                 numTrials, bootstrapK, bootstrapSize);
 
-        // Run all bootstrap trials and collect their results for the
-        // statistical analysis performed below.
-        TrialResults results = runBootstrapTrials(vectorSet, config,
-                bootstrapK, numTrials, jeffreysPrior);
-
-        // Perform statistical analysis on collected results. The resampling
-        // count (-I) drives the number of bootstrap iterations performed over
-        // the SC values, mirroring C boots_resample(f, bootstrap_i, SC, dist).
-        performStatisticalAnalysis(results.scValues(),
-                results.partitions().size(), bootstrapI);
+        // Delegate the per-trial loop and the statistical analysis to the
+        // shared engine (PRD §10.1); the engine also posts the progress and
+        // result events the Bootstrap display listens for.
+        BootstrapResult results = BootstrapEngine.run(vectorSet,
+                new BootstrapConfig(bootstrapK, numTrials, bootstrapI,
+                        config));
 
         // Save the best partition to <filebase>.par when -P is set. Mirrors C
         // bootstraper(): inf_write_partition(p,P) after the trials complete and
@@ -179,255 +152,6 @@ public class BootstrapCommand implements BaseCommand {
         log.info("Bootstrap analysis complete");
 
         return 0;
-    }
-
-    /**
-     * Runs GLA using the heuristic selected by {@code config}.
-     * <p>
-     * Mirrors C bootstraper(): each bootstrap trial runs a single GLA pass, so
-     * this delegates to the configured algorithm (1 = standard GLA, 2 = GLA-SR,
-     * 3 = GLA-SA) and falls back to standard GLA for any other value.
-     * </p>
-     *
-     * @param vectorSet
-     *            the vectors being clustered
-     * @param partition
-     *            the partition to fill in place
-     * @param centroids
-     *            the working centroids
-     * @param dmin
-     *            scratch array for minimum distances
-     * @param config
-     *            the GLA configuration selecting the heuristic
-     */
-    private static void runGla(VectorSet vectorSet, Partition partition,
-            InfiniteCentroids centroids, double[] dmin, GLAConfig config) {
-        switch (config.heuristic()) {
-        case 1:
-            GLAEngine.gla(vectorSet, partition, centroids, dmin, config);
-            break;
-        case 2:
-            GLAEngine.glaSr(vectorSet, partition, centroids, dmin, config);
-            break;
-        case 3:
-            GLAEngine.glaSa(vectorSet, partition, centroids, dmin, config);
-            break;
-        default:
-            GLAEngine.gla(vectorSet, partition, centroids, dmin, config);
-        }
-    }
-
-    /**
-     * Counts the number of non-empty clusters in a partition.
-     * <p>
-     * Stochastic complexity is only defined for partitions with at least two
-     * populated clusters, so this mirrors the actual cluster count used when
-     * scoring via {@link DistanceCalculator#stochasticComplexity}.
-     * </p>
-     *
-     * @param partition
-     *            the partition to inspect (1-based cluster indices)
-     * @return number of clusters containing at least one vector
-     */
-    private static int countNonEmptyClusters(Partition partition) {
-        int nonEmpty = 0;
-        for (int i = 1; i <= partition.size(); i++) {
-            if (partition.getClusterSize(i) > 0) {
-                nonEmpty++;
-            }
-        }
-        return nonEmpty;
-    }
-
-    /**
-     * Runs every bootstrap GLA trial and aggregates the results.
-     * <p>
-     * Mirrors C bootstraper(): each of the {@code numTrials} trials builds a
-     * fresh partition, seeds its centroids from random vectors drawn with
-     * replacement, runs one GLA pass via {@link #runGla}, scores the result
-     * with stochastic complexity, and tracks the best-scoring partition. SC is
-     * only defined for partitions with at least two populated clusters; a
-     * degenerate single-cluster result is treated as the worst model
-     * ({@code MAX_VALUE}), mirroring how {@link ClassifyCommand} scores empty
-     * partitions.
-     * </p>
-     *
-     * @param vectorSet
-     *            the vectors being clustered
-     * @param config
-     *            the GLA configuration selecting the heuristic and prior
-     * @param bootstrapK
-     *            number of clusters (falls back to 3 when non-positive)
-     * @param numTrials
-     *            how many trials to run (at least one)
-     * @param jeffreysPrior
-     *            whether to score with the Jeffreys prior, else uniform
-     * @return aggregated trial results for downstream statistical analysis
-     */
-    private static TrialResults runBootstrapTrials(VectorSet vectorSet,
-            GLAConfig config, int bootstrapK, int numTrials,
-            boolean jeffreysPrior) {
-        List<Double> scValues = new ArrayList<>();
-        List<Partition> partitions = new ArrayList<>();
-        Partition bestPartition = null;
-        double minSC = Double.MAX_VALUE;
-
-        for (int trial = 1; trial <= numTrials; trial++) {
-            log.info("Bootstrap trial {}/{}", trial, numTrials);
-
-            Partition partition = new Partition(
-                    bootstrapK > 0 ? bootstrapK : 3);
-            InfiniteCentroids centroids = new InfiniteCentroids(
-                    partition.size(), 16);
-
-            // Initialize centroids from random vectors (with replacement)
-            int idx = 0;
-            for (BinaryVector bv : vectorSet) {
-                if (idx >= partition.size())
-                    break;
-                Centroid centroid = centroids.get(idx);
-                centroid.setEl(bv.getEl());
-                idx++;
-            }
-
-            double[] dmin = new double[1];
-
-            // Run GLA based on heuristic selection
-            runGla(vectorSet, partition, centroids, dmin, config);
-
-            int nonEmptyClusters = countNonEmptyClusters(partition);
-            double sc = nonEmptyClusters >= 2
-                    ? DistanceCalculator.stochasticComplexity(
-                            partition, nonEmptyClusters,
-                            vectorSet.getVectorLength(), jeffreysPrior)
-                    : Double.MAX_VALUE;
-            scValues.add(sc);
-            partitions.add(partition);
-
-            log.info("Trial {} completed with SC={}", trial, sc);
-
-            // Track best partition if saveBestBoots is enabled
-            if (sc < minSC) {
-                minSC = sc;
-                bestPartition = partition.copy();
-                log.debug("New best partition at trial {}: SC={}", trial, sc);
-            }
-        }
-
-        return new TrialResults(scValues, partitions, bestPartition, minSC);
-    }
-
-    /**
-     * Performs statistical analysis on bootstrap results.
-     * <p>
-     * The resampling count drives the number of bootstrap iterations performed
-     * over the collected stochastic-complexity values, mirroring C
-     * {@code boots_resample(f, bootstrap_i, SC, dist)}.
-     * </p>
-     */
-    private static void performStatisticalAnalysis(List<Double> scValues,
-            int numTrials, int resampleCount) {
-        if (scValues.isEmpty()) {
-            log.info("No trials completed");
-            return;
-        }
-
-        // Bootstrap resampling over the SC values. Each iteration draws a
-        // sample
-        // with replacement and records the correlation between trial position
-        // and
-        // the resampled SC value, mirroring C boots_resample().
-        if (resampleCount > 0) {
-            double sumCorrelation = 0;
-            for (int r = 1; r <= resampleCount; r++) {
-                double[] resampled = new double[numTrials];
-                for (int i = 0; i < numTrials; i++) {
-                    int idx = RANDOM.nextInt(numTrials);
-                    resampled[i] = scValues.get(idx);
-                }
-                sumCorrelation += calculateCorrelation(toDoubleList(
-                        resampled));
-            }
-            log.info("Bootstrap Resampling Summary:");
-            log.info("  Number of resamplings: {}", resampleCount);
-            log.info("  Mean correlation: {}",
-                    String.format("%.4f", sumCorrelation / resampleCount));
-        }
-
-        // Calculate basic statistics
-        double sum = 0;
-        for (double sc : scValues) {
-            sum += sc;
-        }
-        double mean = sum / numTrials;
-
-        double varianceSum = 0;
-        for (double sc : scValues) {
-            varianceSum += Math.pow(sc - mean, 2);
-        }
-        double variance = varianceSum / numTrials;
-        double stdDev = Math.sqrt(variance);
-
-        // Find min and max
-        double minSC = Double.MAX_VALUE;
-        double maxSC = Double.MIN_VALUE;
-        for (double sc : scValues) {
-            if (sc < minSC)
-                minSC = sc;
-            if (sc > maxSC)
-                maxSC = sc;
-        }
-
-        log.info("Bootstrap Statistical Summary:");
-        log.info("  Number of trials: {}", numTrials);
-        log.info("  Mean SC: {}", String.format("%.4f", mean));
-        log.info("  Std Dev: {}", String.format("%.4f", stdDev));
-        log.info("  Min SC: {}", String.format("%.4f", minSC));
-        log.info("  Max SC: {}", String.format("%.4f", maxSC));
-
-        // Calculate correlation coefficient between trial number and SC values
-        if (numTrials > 1) {
-            double correlation = calculateCorrelation(scValues);
-            log.info("  Correlation (trial vs SC): {}",
-                    String.format("%.4f", correlation));
-        }
-    }
-
-    /**
-     * Calculates Pearson correlation coefficient.
-     */
-    private static double calculateCorrelation(List<Double> values) {
-        int n = values.size();
-        if (n < 2)
-            return 0;
-
-        // Calculate means
-        double sumX = 0;
-        double sumY = 0;
-        for (int i = 0; i < n; i++) {
-            sumX += i + 1; // trial number (1-indexed)
-            sumY += values.get(i);
-        }
-        double meanX = sumX / n;
-        double meanY = sumY / n;
-
-        // Calculate correlation components
-        double numerator = 0;
-        double denomX = 0;
-        double denomY = 0;
-        for (int i = 0; i < n; i++) {
-            double x = (i + 1) - meanX;
-            double y = values.get(i) - meanY;
-            numerator += x * y;
-            denomX += x * x;
-            denomY += y * y;
-        }
-
-        double denominator = Math.sqrt(denomX * denomY);
-        if (denominator == 0)
-            return 0;
-
-        return numerator / denominator;
     }
 
     /**
@@ -496,22 +220,5 @@ public class BootstrapCommand implements BaseCommand {
             throw new IllegalArgumentException(
                     "Invalid centroid_type: " + opts.get("-c"));
         }
-    }
-
-    /**
-     * Converts a primitive {@code double[]} to an immutable {@link List} of
-     * {@link Double}, boxing each element. Used so resampled SC arrays can be
-     * passed to {@link #calculateCorrelation(List)}.
-     *
-     * @param values
-     *            the primitive array to box
-     * @return a list containing one entry per array element
-     */
-    private static List<Double> toDoubleList(double[] values) {
-        List<Double> result = new ArrayList<>(values.length);
-        for (double v : values) {
-            result.add(v);
-        }
-        return result;
     }
 }

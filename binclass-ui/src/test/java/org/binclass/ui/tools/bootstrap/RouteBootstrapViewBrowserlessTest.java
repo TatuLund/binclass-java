@@ -1,0 +1,233 @@
+/*
+ * Copyright (c) 2024 BinClass Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.binclass.ui.tools.bootstrap;
+
+import java.io.InputStream;
+import java.lang.reflect.Field;
+
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.progressbar.ProgressBar;
+import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
+import com.vaadin.flow.component.textfield.IntegerField;
+import com.vaadin.flow.component.textfield.NumberField;
+import com.vaadin.flow.component.upload.Upload;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.vaadin.browserless.BrowserlessTest;
+import com.vaadin.browserless.ViewPackages;
+
+import org.binclass.algorithms.events.BootstrapProgress;
+import org.binclass.components.download.DownloadAnchor;
+import org.binclass.components.graph.GraphModel;
+import org.binclass.components.partition.PartitionModel;
+import org.binclass.ui.MainLayout;
+
+/**
+ * Browserless test for the {@link RouteBootstrapView} Bootstrap Analysis (PRD
+ * §10.5). It drives the real Vaadin components - the {@code Upload}, the
+ * {@code ProgressBar} and the {@code Run} button - through their tester
+ * wrappers, so the view's signal bindings and the {@link BootstrapViewModel}'s
+ * event-bus listener run unmocked. The goal is to prove that uploading a
+ * header/data pair enables the Run button, that a {@link BootstrapProgress}
+ * event advances the determinate progress bar, and that a completed run fills
+ * the statistical summary, the SC histogram, the partition view and enables the
+ * download anchor.
+ */
+@ViewPackages(classes = { RouteBootstrapView.class, MainLayout.class })
+class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
+
+    /** View whose real background search must be drained after the test. */
+    private RouteBootstrapView searchView;
+
+    /**
+     * Waits for a started run to finish (or gives up after a bounded poll) and
+     * unregisters its view model so its events stop leaking into the JVM-wide
+     * {@code EventBus} and polluting later tests' view models.
+     */
+    @AfterEach
+    void drainBackgroundSearch() throws Exception {
+        if (searchView != null) {
+            BootstrapViewModel vm = viewModel(searchView);
+            for (int i = 0; i < 500 && vm.running().peek(); i++) {
+                Thread.sleep(10);
+            }
+            vm.cancel();
+            vm.unregister();
+            searchView = null;
+        }
+    }
+
+    /** Reads a classpath resource into bytes. */
+    private static byte[] readResource(String name) throws Exception {
+        try (InputStream in = RouteBootstrapViewBrowserlessTest.class
+                .getResourceAsStream(name)) {
+            assertNotNull(in, "Missing test resource: " + name);
+            return in.readAllBytes();
+        }
+    }
+
+    /**
+     * Returns the view's private {@link BootstrapViewModel} for state
+     * assertions.
+     */
+    private static BootstrapViewModel viewModel(RouteBootstrapView view)
+            throws Exception {
+        Field field = RouteBootstrapView.class.getDeclaredField("viewModel");
+        field.setAccessible(true);
+        return (BootstrapViewModel) field.get(view);
+    }
+
+    /**
+     * Navigates to the view, uploads the header/data pair through the real
+     * {@code UploadTester}, and flushes signal effects so the Run button's
+     * enabled state reflects the current form.
+     */
+    private RouteBootstrapView loadedView() throws Exception {
+        RouteBootstrapView view = navigate(RouteBootstrapView.class);
+        Upload upload = find(Upload.class).withId("bootstrap-uploader")
+                .single();
+        test(upload).upload("/test.header", "text/plain",
+                readResource("/test.header"));
+        test(upload).upload("/test.data", "text/plain",
+                readResource("/test.data"));
+        runPendingSignalsTasks();
+        return view;
+    }
+
+    @Test
+    void runDisabledBeforeUpload() {
+        navigate(RouteBootstrapView.class);
+        Button run = find(Button.class).withId("run-bootstrap").single();
+        runPendingSignalsTasks();
+
+        assertFalse(test(run).isUsable());
+    }
+
+    @Test
+    void uploadLoadsOneHundredVectorsAndEnablesRun() throws Exception {
+        RouteBootstrapView view = loadedView();
+        BootstrapViewModel vm = viewModel(view);
+
+        assertEquals(100, vm.data().peek().vectorSet().size());
+        assertTrue(vm.statsText().peek().startsWith("Loaded"));
+
+        Button run = find(Button.class).withId("run-bootstrap").single();
+        assertTrue(test(run).isUsable());
+    }
+
+    @Test
+    void epsilonOutOfRangeDisablesRun() throws Exception {
+        loadedView();
+        Button run = find(Button.class).withId("run-bootstrap").single();
+        NumberField epsilon = find(NumberField.class).withId("epsilon")
+                .single();
+
+        epsilon.setValue(0.9);
+        runPendingSignalsTasks();
+        assertFalse(test(run).isUsable());
+    }
+
+    @Test
+    void epsilonAtLowerBoundDisablesRun() throws Exception {
+        loadedView();
+        Button run = find(Button.class).withId("run-bootstrap").single();
+        NumberField epsilon = find(NumberField.class).withId("epsilon")
+                .single();
+
+        epsilon.setValue(0.0);
+        runPendingSignalsTasks();
+        assertFalse(test(run).isUsable());
+    }
+
+    @Test
+    void bootstrapProgressAdvancesDeterminiteProgressBar() throws Exception {
+        RouteBootstrapView view = navigate(RouteBootstrapView.class);
+        vmRegister(view);
+        BootstrapViewModel vm = viewModel(view);
+        ProgressBar progressBar = find(ProgressBar.class)
+                .withId("bootstrap-progress").single();
+
+        // Fabricated engine events advance the progress signal and the binded
+        // ProgressBar in lock-step.
+        viewModelEvent(vm, new BootstrapProgress("bootstrap", 3, 10, 42.5));
+        runPendingSignalsTasks();
+
+        assertEquals(0.3, vm.progress().peek(), 1e-9);
+        assertEquals(0.3, progressBar.getValue(), 1e-9);
+    }
+
+    @Test
+    void completedRunFillsStatsHistogramPartitionAndDownload()
+            throws Exception {
+        RouteBootstrapView view = loadedView();
+        BootstrapViewModel vm = viewModel(view);
+
+        // Two trials are enough for the browserless test and keep it fast.
+        IntegerField size = find(IntegerField.class).withId("bootstrap-size")
+                .single();
+        size.setValue(2);
+        runPendingSignalsTasks();
+
+        Button run = find(Button.class).withId("run-bootstrap").single();
+        test(run).click();
+        searchView = view;
+
+        // Wait (bounded) for the real engine run to complete.
+        for (int i = 0; i < 500 && vm.running().peek(); i++) {
+            Thread.sleep(10);
+        }
+        runPendingSignalsTasks();
+        assertFalse(vm.running().peek(), "Run should have completed");
+
+        assertNotNull(vm.result(), "A completed run must produce a result; "
+                + "running=" + vm.running().peek() + ", statsText="
+                + vm.statsText().peek());
+        assertEquals(2, vm.result().scValues().size());
+        assertTrue(vm.resultAvailable().peek());
+        assertTrue(vm.statsText().peek().contains("Trials: 2"));
+
+        // The SC histogram holds one bar per fixed-width bin.
+        GraphModel graph = vm.graphModel().peek();
+        assertNotNull(graph);
+        assertFalse(graph.points().isEmpty());
+
+        PartitionModel partition = vm.partitionModel().peek();
+        assertNotNull(partition);
+        assertTrue(partition.clusterCount() >= 1);
+
+        DownloadAnchor anchor = find(DownloadAnchor.class)
+                .withId("bootstrap-download").single();
+        assertTrue(anchor.isEnabled(),
+                "Download must be enabled once a result exists");
+    }
+
+    /** Registers the view so its event-bus listener is active. */
+    private static void vmRegister(RouteBootstrapView view) throws Exception {
+        Field field = RouteBootstrapView.class.getDeclaredField("viewModel");
+        field.setAccessible(true);
+        ((BootstrapViewModel) field.get(view)).register();
+    }
+
+    /**
+     * Delivers a fabricated event straight to the view model - the real engine
+     * posts asynchronously on the JVM-wide EventBus, which a browserless test
+     * cannot observe deterministically.
+     */
+    private static void viewModelEvent(BootstrapViewModel vm,
+            org.binclass.algorithms.events.AbstractEvent event) {
+        vm.eventFired(event);
+    }
+
+    /** Unused import guard for the compiler in trimmed configurations. */
+    @SuppressWarnings("unused")
+    private static RadioButtonGroup<?> unused() {
+        return null;
+    }
+}

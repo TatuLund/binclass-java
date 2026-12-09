@@ -56,8 +56,9 @@ export class Graph extends ThemableMixin(LitElement) {
 
   /** When true (the default) the global-minimum knob, its crosshairs and the
    * axis annotations are drawn. Histogram-style charts (e.g. the bootstrap SC
-   * distribution) push {@code false} under the {@code show-minimum} property
-   * to suppress that SC-curve affordance. */
+   * distribution) push {@code false} under the {@code showMinimum} property
+   * (the camelCase name Flow uses for this field) to suppress that
+   * SC-curve affordance. */
   @property({ attribute: "show-minimum", type: Boolean })
   showMinimum = true;
 
@@ -517,14 +518,14 @@ export class Graph extends ThemableMixin(LitElement) {
       return "";
     }
     const minX = Math.min(...points.map((p) => p.x));
+    const maxX = Math.max(...points.map((p) => p.x));
     const range = `[${Math.round(minX)}, ${Math.round(maxX)}]`;
     if (!this.showMinimum) {
       return `${this.yAxisTitle} for ${this.xAxisTitle}, cluster range ${range}`;
     }
     const minPoint = this._minimumPoint(points);
     return `${this.yAxisTitle} for ${this.xAxisTitle}, cluster range ` +
-      `${range}tle}, cluster range ` +
-      `[${Math.round(minX)}, ${Math.round(maxX)}], global minimum SC ` +
+      `${range}, global minimum SC ` +
       `${minPoint ? this.formatSc(minPoint.y) : "n/a"}`;
   }
 

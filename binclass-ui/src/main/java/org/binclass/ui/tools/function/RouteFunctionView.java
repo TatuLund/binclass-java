@@ -230,9 +230,9 @@ public class RouteFunctionView extends VerticalLayout {
     }
 
     /**
-     * Renders the latest result into the four graphs and the data table.
-     * Each measure maps to its own {@link Graph}; non-finite values are dropped
-     * by the translator.
+     * Renders the latest result into the four graphs and the data table. Each
+     * measure maps to its own {@link Graph}; non-finite values are dropped by
+     * the translator.
      */
     private void renderResult(FunctionResult result) {
         if (result == null) {

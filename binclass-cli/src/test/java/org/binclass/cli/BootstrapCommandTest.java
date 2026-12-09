@@ -121,7 +121,9 @@ public class BootstrapCommandTest {
 
     @Test
     void testExecuteWithHeuristic2() throws Exception {
-        // Setup - heuristic 2 = stochastic relaxation
+        // Setup - heuristic 2 is parsed and carried into GLAConfig, but the
+        // shared BootstrapEngine always runs standard GLA (PRD decision 3),
+        // so the delegation must use GLAEngine.gla.
         TestUtils.setupOptions(args, TestUtils.createOptions("-r", "2"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
 
@@ -131,13 +133,17 @@ public class BootstrapCommandTest {
                     .thenReturn(mockVectorSet);
 
             Partition resultPartition = new Partition(1);
-            when(GLAEngine.glaSr(any(), any(), any(), any(), any()))
+            when(GLAEngine.gla(any(), any(), any(), any(), any()))
                     .thenReturn(resultPartition);
 
             // Execute
             int result = command.execute(args);
 
             assertEquals(0, result);
+
+            // 50 default trials, each delegating to standard GLA.
+            mockedGlaEngine.verify(() -> GLAEngine.gla(any(), any(), any(),
+                    any(), any()), times(50));
         }
     }
 
@@ -153,13 +159,18 @@ public class BootstrapCommandTest {
                     .thenReturn(mockVectorSet);
 
             Partition resultPartition = new Partition(1);
-            when(GLAEngine.glaSa(any(), any(), any(), any(), any()))
+            when(GLAEngine.gla(any(), any(), any(), any(), any()))
                     .thenReturn(resultPartition);
 
             // Execute
             int result = command.execute(args);
 
             assertEquals(0, result);
+
+            // The shared engine pins the heuristic to standard GLA:
+            // 50 default trials, all delegated to GLAEngine.gla.
+            mockedGlaEngine.verify(() -> GLAEngine.gla(any(), any(), any(),
+                    any(), any()), times(50));
         }
     }
 
@@ -311,7 +322,8 @@ public class BootstrapCommandTest {
 
     @Test
     void testExecuteWithHeuristicCapturesConfig() throws Exception {
-        // Setup - heuristic=2 (stochastic relaxation) from CLI switch -r;
+        // Setup - heuristic=2 from CLI switch -r is carried into the GLAConfig
+        // handed to the shared engine, which delegates to standard GLA;
         // -N fixes trial count to 5 for the times(5) verification.
         TestUtils.setupOptions(args,
                 TestUtils.createOptions("-r", "2", "-N", "5"));
@@ -323,7 +335,7 @@ public class BootstrapCommandTest {
                     .thenReturn(mockVectorSet);
 
             Partition resultPartition = new Partition(1);
-            when(GLAEngine.glaSr(any(), any(), any(), any(), any()))
+            when(GLAEngine.gla(any(), any(), any(), any(), any()))
                     .thenReturn(resultPartition);
 
             // Capture GLAConfig parameter
@@ -335,9 +347,9 @@ public class BootstrapCommandTest {
 
             assertEquals(0, result);
 
-            // Verify - should call glaSr with heuristic=2 from CLI switch
-            // (called once per trial)
-            mockedGlaEngine.verify(() -> GLAEngine.glaSr(any(), any(), any(),
+            // Verify - the engine calls standard gla once per trial, and the
+            // CLI-parsed heuristic=2 is propagated into the captured config.
+            mockedGlaEngine.verify(() -> GLAEngine.gla(any(), any(), any(),
                     any(), configCaptor.capture()), times(5));
 
             GLAConfig capturedConfig = configCaptor.getAllValues().get(0);
