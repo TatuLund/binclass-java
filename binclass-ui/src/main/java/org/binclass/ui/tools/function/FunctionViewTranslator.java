@@ -67,9 +67,8 @@ public final class FunctionViewTranslator {
 
     /**
      * One display row of the Function Plot data table: the cluster count and
-     * the four measures pre-formatted for
-     * {@link com.vaadin.flow.component.grid.Grid}, with never-scored measures
-     * rendered as the CLI does ({@code Infinity}).
+     * the four measures pre-formatted for {@link com.vaadin.flow.component.grid.Grid},
+     * with never-scored measures rendered as the CLI does ({@code Infinity}).
      *
      * @param k
      *            the cluster count of this row
@@ -94,8 +93,8 @@ public final class FunctionViewTranslator {
      *
      * @param result
      *            the computed curve rows (must not be {@code null})
-     * @return an immutable list of grid rows; empty when the result carries no
-     *         rows
+     * @return an immutable list of grid rows; empty when the result carries
+     *         no rows
      */
     public static List<FunctionTableRow> toTableRowList(FunctionResult result) {
         List<FunctionTableRow> rows = new ArrayList<>();
