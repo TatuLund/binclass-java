@@ -97,6 +97,45 @@ class GraphTest {
     }
 
     @Test
+    void valueLabelDefaultsToSc() {
+        Graph graph = new Graph();
+        assertEquals("SC", graph.getValueLabel());
+    }
+
+    @Test
+    void setValueLabelPushesCamelCasePropertyAndUpdatesState() {
+        Graph graph = new Graph();
+        graph.setValueLabel("Codelength");
+        assertEquals("Codelength", graph.getValueLabel());
+        // The label travels under the camelCase JS property name of the web
+        // component's Lit field; the dashed value-label name would never
+        // reach it on the client.
+        assertEquals("Codelength",
+                graph.getElement().getProperty(Graph.PROPERTY_VALUE_LABEL));
+
+        // A null label resets to the SC default rather than clearing it.
+        graph.setValueLabel(null);
+        assertEquals("SC", graph.getValueLabel());
+        assertEquals("SC",
+                graph.getElement().getProperty(Graph.PROPERTY_VALUE_LABEL));
+    }
+
+    @Test
+    void yAxisTitleDefaultsAndSetterWorks() {
+        Graph graph = new Graph();
+        assertEquals("Stochastic complexity", graph.getYAxisTitle());
+
+        graph.setYAxisTitle("Average codelength");
+        assertEquals("Average codelength", graph.getYAxisTitle());
+        assertEquals("Average codelength",
+                graph.getElement().getProperty(Graph.PROPERTY_Y_AXIS_TITLE));
+
+        // A null title suppresses the rotated axis label.
+        graph.setYAxisTitle(null);
+        assertEquals("", graph.getYAxisTitle());
+    }
+
+    @Test
     void setShowMinimumPushesCamelCasePropertyAndUpdatesState() {
         Graph graph = new Graph();
         graph.setShowMinimum(false);

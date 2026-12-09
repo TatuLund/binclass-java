@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import org.binclass.algorithms.core.InfiniteCentroids;
+import org.binclass.algorithms.util.MathUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -101,6 +102,51 @@ public class CentroidIoTest {
                 1e-9);
         assertArrayEquals(new double[] { 0.4, 0.5, 0.6 }, loaded.get(1).getEl(),
                 1e-9);
+    }
+
+    /**
+     * Verifies that out-of-range probabilities are clamped to [EPSILON, 1 -
+     * EPSILON] at read time, mirroring C's
+     * {@code load_centroids() -> calculate_logs()}, so that log(0) and log(1)
+     * cannot make the entropy and codelength measures diverge to infinity
+     * downstream.
+     */
+    @Test
+    void testReaderClampsExtremeProbabilities() throws IOException {
+        Path file = tempDir.resolve("extremes.centroids");
+        Files.writeString(file,
+                "1\n3\n1.00000 0.00000 0.50000 0.7500000000\n");
+
+        InfiniteCentroids loaded = CentroidReader.load(file.toString());
+
+        assertArrayEquals(
+                new double[] { 1.0 - MathUtils.EPSILON, MathUtils.EPSILON,
+                        0.5 },
+                loaded.get(0).getEl(), 1e-12,
+                "0/1 probabilities clamp to the epsilon band, in-range "
+                        + "values stay untouched");
+        assertEquals(0.75, loaded.get(0).getWeight(), 1e-9,
+                "weights are not clamped");
+    }
+
+    /**
+     * Verifies the same clamping applies to the multi-record reader path used
+     * by the Function Plot upload.
+     */
+    @Test
+    void testLoadAllFromContentClampsExtremeProbabilities()
+            throws IOException {
+        InfiniteCentroids loaded = CentroidReader
+                .loadAllFromContent("1\n3\n0.00000 1.00000 0.25000 "
+                        + "0.5000000000\n")
+                .get(0);
+
+        assertArrayEquals(
+                new double[] { MathUtils.EPSILON, 1.0 - MathUtils.EPSILON,
+                        0.25 },
+                loaded.get(0).getEl(), 1e-12,
+                "0/1 probabilities clamp to the epsilon band on the "
+                        + "multi-record path as well");
     }
 
     /**

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import org.binclass.components.ComponentIT;
@@ -63,9 +64,14 @@ class GraphIT extends ComponentIT {
     private void waitForGraphsRendered(Page page) {
         for (String id : List.of("graph-narrow", "graph-wide", "graph-interior",
                 "graph-endpoint", "graph-flat", "graph-single",
-                "graph-no-min")) {
+                "graph-no-min", "graph-custom-label")) {
             page.waitForSelector("#" + id + " .canvas");
         }
+    }
+
+    /** Returns every annotation label drawn inside a graph's SVG canvas. */
+    private Locator annotations(Locator graph) {
+        return graph.locator(".canvas .annotation");
     }
 
     @Test
@@ -276,6 +282,100 @@ class GraphIT extends ComponentIT {
         assertEquals(before, after,
                 "content width should be stable across resize cycles: before="
                         + before + " after=" + after);
+    }
+
+    @Test
+    void customValueLabelDrivesScaleLabelAndAnnotations() {
+        page.navigate(BASE_URL + "/" + TEST_ROUTE);
+        waitForGraphsRendered(page);
+
+        // A chart relabelled through the value-label API must not show the
+        // "SC" default anywhere: the top-right range label and the
+        // minimum-point annotation carry the custom name instead.
+        Locator graph = graph(page, "graph-custom-label");
+        assertThat(minKnob(graph)).hasCount(1);
+
+        List<String> scaleLabels = graph.locator(".canvas .scale-label")
+                .allTextContents();
+        assertTrue(scaleLabels.stream()
+                .anyMatch(t -> t.startsWith("Codelength ")),
+                "the y-range scale label should carry the custom label: "
+                        + scaleLabels);
+        assertTrue(scaleLabels.stream().noneMatch(t -> t.startsWith("SC ")),
+                "no scale label should stay on the SC default: "
+                        + scaleLabels);
+
+        List<String> annotationTexts = annotations(graph).allTextContents();
+        assertTrue(annotationTexts.stream()
+                .anyMatch(t -> t.startsWith("Codelength = ")),
+                "the minimum annotation should carry the custom label: "
+                        + annotationTexts);
+        assertTrue(annotationTexts.stream()
+                .anyMatch(t -> t.startsWith("k = ")),
+                "the k annotation should still render: " + annotationTexts);
+    }
+
+    @Test
+    void yRangeScaleLabelIsRightAnchoredInsideSvg() {
+        page.navigate(BASE_URL + "/" + TEST_ROUTE);
+        waitForGraphsRendered(page);
+
+        // The second scale label (the y-range one, drawn after the k-range
+        // label) is right-anchored so long labels no longer run past the
+        // SVG's right edge and get clipped.
+        Locator graph = graph(page, "graph-custom-label");
+        Locator canvas = svg(graph);
+        Locator yScale = graph.locator(".canvas .scale-label").last();
+        assertEquals("end", yScale.getAttribute("text-anchor"),
+                "the y-range scale label should be right-anchored");
+
+        double labelRight = yScale.boundingBox().x
+                + yScale.boundingBox().width;
+        double svgRight = canvas.boundingBox().x
+                + canvas.boundingBox().width;
+        assertTrue(labelRight <= svgRight + 1,
+                "scale label must stay inside the SVG: labelRight="
+                        + labelRight + " svgRight=" + svgRight);
+    }
+
+    @Test
+    void kAnnotationSitsBelowXTickLabels() {
+        page.navigate(BASE_URL + "/" + TEST_ROUTE);
+        waitForGraphsRendered(page);
+
+        // The minimum's k annotation is drawn one row below the x tick
+        // labels so it never overprints a tick label when the minimum
+        // falls near one, and stays above the x-axis title.
+        Map<String, Number> rows = kAnnotationGeometry(page);
+        double annotationY = rows.get("annotation").doubleValue();
+        double tickY = rows.get("tick").doubleValue();
+        double titleY = rows.get("title").doubleValue();
+        assertTrue(annotationY > tickY,
+                "k annotation should sit below the x tick labels: "
+                        + rows);
+        assertTrue(annotationY < titleY,
+                "k annotation should stay above the x-axis title: "
+                        + rows);
+    }
+
+    /**
+     * Reads the y attributes of the k annotation, an x tick label and the
+     * x-axis title of the endpoint demo graph so their vertical ordering can
+     * be asserted.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Number> kAnnotationGeometry(Page page) {
+        return (Map<String, Number>) page.evaluate(
+                "() => { const svg = document.querySelector('#graph-endpoint')"
+                        + ".shadowRoot.querySelector('.canvas');"
+                        + "const ann = Array.from(svg.querySelectorAll('.annotation'))"
+                        + ".find(n => n.textContent.startsWith('k = '));"
+                        + "const tick = svg.querySelector('.x-tick');"
+                        + "const title = Array.from(svg.querySelectorAll('.axis-title'))"
+                        + ".find(n => n.textContent === 'No. of classes');"
+                        + "return { annotation: parseFloat(ann.getAttribute('y')),"
+                        + " tick: parseFloat(tick.getAttribute('y')),"
+                        + " title: parseFloat(title.getAttribute('y')) }; }");
     }
 
     @Test

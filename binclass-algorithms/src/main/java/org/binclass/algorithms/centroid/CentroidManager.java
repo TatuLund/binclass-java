@@ -175,16 +175,19 @@ public final class CentroidManager {
     }
 
     /**
-     * Calculates and caches log-probabilities for all centroids.
+     * Clamps every centroid probability to {@code [epsilon, 1 - epsilon]}.
      * <p>
      * Equivalent to C function {@code calculate_logs()} from
-     * {@code centroid.c}. Precomputes log₂(el[i]) and log₂(1 - el[i]) for each
-     * centroid element, clamping values to [epsilon, 1-epsilon] to avoid log(0)
-     * or log(1).
+     * {@code centroid.c}: the C variant additionally recomputes cached
+     * log-probability arrays, whereas this port clamps the stored values in
+     * place because {@link Centroid#getLog0(int)} /
+     * {@link Centroid#getLog1(int)} compute the logarithms lazily from the
+     * clamped values. The clamping keeps log(0) and log(1) from diverging in
+     * the codelength and entropy measures.
      * </p>
      *
      * @param centroids
-     *            the InfiniteCentroids array whose logs should be calculated
+     *            the InfiniteCentroids array whose values get clamped
      */
     public static void calculateLogs(InfiniteCentroids centroids) {
         Objects.requireNonNull(centroids, "InfiniteCentroids must not be null");
@@ -203,8 +206,6 @@ public final class CentroidManager {
                 } else if (el[j] >= 1.0 - MathUtils.EPSILON) {
                     el[j] = 1.0 - MathUtils.EPSILON;
                 }
-
-                // Recalculate log-probabilities directly on the array
             }
         }
     }

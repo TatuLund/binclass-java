@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.StringTokenizer;
 
+import org.binclass.algorithms.centroid.CentroidManager;
 import org.binclass.algorithms.core.Centroid;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.slf4j.Logger;
@@ -26,6 +27,12 @@ import org.slf4j.LoggerFactory;
  * {@code %1.5f} followed by a weight formatted as {@code %1.10f}. This is the
  * format described in section 3.4 of the BinClass manual and is interchangeable
  * with the C tool's {@code -l}/{@code -L} output.
+ * </p>
+ * <p>
+ * Like C's {@code load_centroids()}, which ends with {@code calculate_logs(C)},
+ * every parsed record is clamped to {@code [EPSILON, 1 - EPSILON]} before being
+ * returned, so stored {@code 0.00000}/{@code 1.00000} probabilities cannot make
+ * the logarithms in the information-theoretic measures diverge to infinity.
  * </p>
  */
 public final class CentroidReader {
@@ -114,6 +121,11 @@ public final class CentroidReader {
                 c.setWeight(parseDoubleToken(tokens.nextToken()));
             }
         }
+
+        // Mirror C's load_centroids() → calculate_logs(C): clamp the stored
+        // probabilities to [EPSILON, 1 - EPSILON] so log(0)/log(1) cannot blow
+        // the codelength and entropy measures up to infinity downstream.
+        CentroidManager.calculateLogs(centroids);
 
         logger.info("Successfully loaded {} centroids", k);
         return centroids;
@@ -245,6 +257,10 @@ public final class CentroidReader {
                     c.setWeight(parseDoubleToken(tokens.nextToken()));
                 }
             }
+
+            // Same clamping as the single-record path above: C's
+            // load_centroids() clamps every record it reads via calculate_logs.
+            CentroidManager.calculateLogs(centroids);
 
             records.add(centroids);
         }

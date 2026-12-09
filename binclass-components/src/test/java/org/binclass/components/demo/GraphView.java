@@ -34,6 +34,7 @@ public class GraphView extends VerticalLayout {
         add(createFlatSection());
         add(createSingleValueSection());
         add(createNoMinimumSection());
+        add(createCustomValueLabelSection());
     }
 
     private VerticalLayout createNarrowSection() {
@@ -153,6 +154,33 @@ public class GraphView extends VerticalLayout {
         Graph graph = new Graph();
         graph.setId("graph-single");
         graph.setData(new GraphModel(List.of(new GraphPoint(4, 25.0))));
+        section.add(graph);
+
+        return section;
+    }
+
+    /**
+     * A chart of a non-SC measure (monotonically decreasing codelength-style
+     * data) relabelled through the value-label and y-axis-title APIs, so the
+     * scale label, annotations and tooltip carry the measure's name instead
+     * of the "SC" default.
+     */
+    private VerticalLayout createCustomValueLabelSection() {
+        VerticalLayout section = new VerticalLayout();
+        section.add("Graph — custom value label (codelength)");
+
+        Graph graph = new Graph();
+        graph.setId("graph-custom-label");
+        graph.setWidth("700px");
+        graph.setHeight("400px");
+        graph.setValueLabel("Codelength");
+        graph.setYAxisTitle("Average codelength");
+        graph.setData(new GraphModel(List.of(
+                new GraphPoint(1, 34.0),
+                new GraphPoint(2, 30.0),
+                new GraphPoint(3, 27.5),
+                new GraphPoint(4, 26.0),
+                new GraphPoint(5, 25.0))));
         section.add(graph);
 
         return section;

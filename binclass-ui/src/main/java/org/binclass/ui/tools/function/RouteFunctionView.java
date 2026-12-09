@@ -151,6 +151,19 @@ public class RouteFunctionView extends VerticalLayout {
         scJeffreysGraph.setId("graph-sc-jeffreys");
         shannonGraph.setId("graph-shannon");
         codelengthGraph.setId("graph-codelength");
+
+        // Label each series with its own measure name instead of the SC
+        // default so tooltips, scale labels and annotations are correct, and
+        // give the non-SC charts a truthful y-axis title.
+        shannonGraph.setValueLabel("Shannon");
+        shannonGraph.setYAxisTitle("Shannon entropy");
+        codelengthGraph.setValueLabel("Codelength");
+        codelengthGraph.setYAxisTitle("Average codelength");
+        // Codelength decreases monotonically towards its last k, so its
+        // global minimum (the right endpoint) carries no classification
+        // signal — suppress the minimum knob and its annotations there.
+        codelengthGraph.setShowMinimum(false);
+
         graphGrid.add(graphCard("SC (uniform)", scUniformGraph),
                 graphCard("SC (Jeffreys)", scJeffreysGraph),
                 graphCard("Shannon entropy", shannonGraph),

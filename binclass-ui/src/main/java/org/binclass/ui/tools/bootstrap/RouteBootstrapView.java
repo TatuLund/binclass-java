@@ -52,12 +52,12 @@ import org.jsoup.Jsoup;
  * Follows the MVVM pattern: owns a {@link BootstrapViewModel}, binds its
  * components to the VM's signals once and forwards user actions as commands.
  * Results stack below the always-visible form in a flat layout (no TabSheet,
- * PRD §10.0 decision 5): a determinate progress bar tracks trials done /
- * total trials, {@code #bootstrap-stats} shows the full CLI-equivalent
- * statistical summary, {@code #sc-graph} renders the trial-SC histogram (the
- * SC-vs-k curve does not apply because bootstrap fixes k) and
- * {@code #partition-view} shows the best-partition snapshots with a download
- * control for the final best partition.
+ * PRD §10.0 decision 5): a determinate progress bar tracks trials done / total
+ * trials, {@code #bootstrap-stats} shows the full CLI-equivalent statistical
+ * summary, {@code #sc-graph} renders the trial-SC histogram (the SC-vs-k curve
+ * does not apply because bootstrap fixes k) and {@code #partition-view} shows
+ * the best-partition snapshots with a download control for the final best
+ * partition.
  * </p>
  */
 @NullMarked
@@ -178,8 +178,8 @@ public class RouteBootstrapView extends VerticalLayout
      * Builds the flat results area (no TabSheet, PRD §10.0 decision 5) whose
      * components are wired in the constructor.
      *
-     * @return the vertical container holding progress, stats, graph,
-     *         partition and the download control
+     * @return the vertical container holding progress, stats, graph, partition
+     *         and the download control
      */
     private VerticalLayout buildResults() {
         VerticalLayout results = new VerticalLayout(progress, statsText,

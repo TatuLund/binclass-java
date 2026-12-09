@@ -20,12 +20,15 @@ interface GraphModel {
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /**
- * Renders a line chart of Stochastic Complexity as a function of the number of
- * clusters as an SVG: adaptive x/y axes, a connected polyline through the
- * points and a highlighted global-minimum point with crosshairs to both axes.
- * The whole flat point list is pushed once under the {@code model} property;
- * axis bounds are derived from the data client-side so no fixed range needs to
- * be pushed from Java. A tracking crosshair follows the cursor over the plot.
+ * Renders a line chart of a measure (Stochastic Complexity by default) as a
+ * function of the number of clusters as an SVG: adaptive x/y axes, a connected
+ * polyline through the points and a highlighted global-minimum point with
+ * crosshairs to both axes. The whole flat point list is pushed once under the
+ * {@code model} property; axis bounds are derived from the data client-side so
+ * no fixed range needs to be pushed from Java. A tracking crosshair follows
+ * the cursor over the plot. The measure's name is configurable through
+ * {@link Graph#valueLabel} so charts of other metrics do not have to label
+ * their series "SC".
  */
 @customElement("binclass-graph")
 export class Graph extends ThemableMixin(LitElement) {
@@ -49,6 +52,15 @@ export class Graph extends ThemableMixin(LitElement) {
   /** Optional y-axis title, defaults to "Stochastic complexity". */
   @property({ attribute: "y-axis-title", type: String }) yAxisTitle =
     "Stochastic complexity";
+
+  /**
+   * Display name of the plotted measure, used by the top-right axis-range
+   * scale label, the minimum-point annotations and the hover tooltip.
+   * Defaults to "SC"; charts of other measures (Shannon entropy, codelength,
+   * …) push their own name under the camelCase {@code valueLabel} property so
+   * no series is mislabeled.
+   */
+  @property({ attribute: "value-label", type: String }) valueLabel = "SC";
 
   /** Optional x-axis title, defaults to "No. of classes". */
   @property({ attribute: "x-axis-title", type: String }) xAxisTitle =
@@ -276,17 +288,23 @@ export class Graph extends ThemableMixin(LitElement) {
       knob.setAttribute("cx", String(mx));
       knob.setAttribute("cy", String(my));
       knob.setAttribute("r", "5");
-      this._title(knob, `k = ${minPoint.x}\nSC = ${this.formatSc(minPoint.y)}`);
+      this._title(
+        knob,
+        `k = ${minPoint.x}\n${this.valueLabel} = ` +
+          `${this.formatSc(minPoint.y)}`,
+      );
       svg.appendChild(knob);
 
-      // Axis annotations at the two intersections.
+      // Axis annotations at the two intersections. The k annotation sits a
+      // row below the x tick labels (which are drawn at bottom + 16) so it
+      // never overprints a tick label when the minimum falls near one.
       this._annotation(
         svg,
         plotLeft,
         my - 8,
-        `SC = ${this.formatSc(minPoint.y)}`,
+        `${this.valueLabel} = ${this.formatSc(minPoint.y)}`,
       );
-      this._annotation(svg, mx + 6, plotBottom + 16, `k = ${minPoint.x}`);
+      this._annotation(svg, mx + 6, plotBottom + 32, `k = ${minPoint.x}`);
     }
 
     // Hover handling for the tracking crosshair.
@@ -331,7 +349,7 @@ export class Graph extends ThemableMixin(LitElement) {
       guideDot.style.display = "";
 
       const labelK = `k = ${p.x}`;
-      const labelSc = `SC = ${this.formatSc(p.y)}`;
+      const labelSc = `${this.valueLabel} = ${this.formatSc(p.y)}`;
       while (tooltip.firstChild) {
         tooltip.removeChild(tooltip.firstChild);
       }
@@ -525,7 +543,7 @@ export class Graph extends ThemableMixin(LitElement) {
     }
     const minPoint = this._minimumPoint(points);
     return `${this.yAxisTitle} for ${this.xAxisTitle}, cluster range ` +
-      `${range}, global minimum SC ` +
+      `${range}, global minimum ${this.valueLabel} ` +
       `${minPoint ? this.formatSc(minPoint.y) : "n/a"}`;
   }
 
@@ -583,11 +601,17 @@ export class Graph extends ThemableMixin(LitElement) {
       xRange.max,
     )}`;
     svg.appendChild(xLabel);
+    // The y-range scale label is right-anchored at the plot's right edge so
+    // long labels ("Codelength 15–40") stay fully inside the SVG instead of
+    // running past the right margin and getting clipped.
     const yLabel = document.createElementNS(SVG_NS, "text");
     yLabel.setAttribute("class", "scale-label");
     yLabel.setAttribute("x", String(right));
     yLabel.setAttribute("y", String(top));
-    yLabel.textContent = `SC ${yRange.min.toFixed(0)}–${yRange.max.toFixed(0)}`;
+    yLabel.setAttribute("text-anchor", "end");
+    yLabel.textContent =
+      `${this.valueLabel} ${yRange.min.toFixed(0)}–` +
+      `${yRange.max.toFixed(0)}`;
     svg.appendChild(yLabel);
   }
 

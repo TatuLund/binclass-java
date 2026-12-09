@@ -21,12 +21,15 @@ import org.jspecify.annotations.Nullable;
 /**
  * Vaadin wrapper for the {@code binclass-graph} web component.
  * <p>
- * Renders a line chart of Stochastic Complexity as a function of the number of
- * clusters: an adaptive x/y axis, a connected polyline through the points and a
- * highlighted global-minimum point with crosshairs to both axes. The whole flat
- * point list is pushed to the client under the {@code model} property; when
- * bound through a reactive {@link ValueSignal} it travels reactively instead of
- * being set individually.
+ * Renders a line chart of a measure (Stochastic Complexity by default) as a
+ * function of the number of clusters: an adaptive x/y axis, a connected
+ * polyline through the points and a highlighted global-minimum point with
+ * crosshairs to both axes. The whole flat point list is pushed to the client
+ * under the {@code model} property; when bound through a reactive
+ * {@link ValueSignal} it travels reactively instead of being set individually.
+ * Charts of other measures can relabel the series via
+ * {@link #setValueLabel(String)} and retitle the y axis via
+ * {@link #setYAxisTitle(String)}.
  * </p>
  */
 @NullMarked
@@ -50,7 +53,25 @@ public class Graph extends Component implements HasSize {
      */
     public static final String PROPERTY_SHOW_MINIMUM = "showMinimum";
 
+    /**
+     * Property name under which the measure's display name is pushed to the
+     * client, mirroring the camelCase {@code valueLabel} field of the web
+     * component. The label prefixes the axis-range scale label, the
+     * minimum-point annotations and the hover tooltip.
+     */
+    public static final String PROPERTY_VALUE_LABEL = "valueLabel";
+
+    /**
+     * Property name under which the y-axis title is pushed to the client,
+     * mirroring the camelCase {@code yAxisTitle} field of the web component.
+     */
+    public static final String PROPERTY_Y_AXIS_TITLE = "yAxisTitle";
+
     private boolean showMinimum = true;
+
+    private String valueLabel = "SC";
+
+    private String yAxisTitle = "Stochastic complexity";
 
     @Nullable
     private ValueSignal<GraphModel> modelSignal;
@@ -168,6 +189,60 @@ public class Graph extends Component implements HasSize {
      */
     public boolean isShowMinimum() {
         return showMinimum;
+    }
+
+    /**
+     * Sets the display name of the plotted measure. The label prefixes the
+     * top-right axis-range scale label, the minimum-point annotations and the
+     * hover tooltip, so a chart of Shannon entropy or codelength no longer
+     * mislabels its series as "SC". Defaults to {@code "SC"}, which matches
+     * the stochastic-complexity curve the component was built for.
+     * <p>
+     * The label travels as a Flow property under the camelCase
+     * {@code valueLabel} name so it lands on the web component's Lit field;
+     * the dashed {@code value-label} name would only create an unread JS
+     * property on the element.
+     * </p>
+     *
+     * @param label
+     *            the measure's display name; {@code null} resets it to the
+     *            {@code "SC"} default
+     */
+    public void setValueLabel(String label) {
+        this.valueLabel = label == null ? "SC" : label;
+        getElement().setProperty(PROPERTY_VALUE_LABEL, this.valueLabel);
+    }
+
+    /**
+     * Returns the display name of the plotted measure.
+     *
+     * @return the current label; {@code "SC"} by default, never {@code null}
+     */
+    public String getValueLabel() {
+        return valueLabel;
+    }
+
+    /**
+     * Sets the rotated y-axis title of the chart. Charts of measures other
+     * than stochastic complexity should retitle it so the axis is not
+     * mislabeled. Pushing a new value triggers a redraw by the client.
+     *
+     * @param title
+     *            the y-axis title; {@code null} hides the title
+     */
+    public void setYAxisTitle(String title) {
+        this.yAxisTitle = title == null ? "" : title;
+        getElement().setProperty(PROPERTY_Y_AXIS_TITLE, this.yAxisTitle);
+    }
+
+    /**
+     * Returns the rotated y-axis title of the chart.
+     *
+     * @return the current y-axis title; the default is
+     *         {@code "Stochastic complexity"}, empty when suppressed
+     */
+    public String getYAxisTitle() {
+        return yAxisTitle;
     }
 
     /**

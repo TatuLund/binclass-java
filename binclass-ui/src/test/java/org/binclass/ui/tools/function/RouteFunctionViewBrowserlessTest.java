@@ -124,6 +124,30 @@ class RouteFunctionViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
+    void graphsUseMeasureSpecificValueLabels() {
+        navigate(RouteFunctionView.class);
+
+        Graph shannon = find(Graph.class).withId("graph-shannon").single();
+        assertEquals("Shannon", shannon.getValueLabel(),
+                "the Shannon graph labels its series explicitly");
+        assertEquals("Shannon entropy", shannon.getYAxisTitle());
+
+        Graph codelength = find(Graph.class).withId("graph-codelength")
+                .single();
+        assertEquals("Codelength", codelength.getValueLabel(),
+                "the codelength graph labels its series explicitly");
+        assertEquals("Average codelength", codelength.getYAxisTitle());
+        assertFalse(codelength.isShowMinimum(),
+                "codelength is monotonically decreasing, so the minimum marker is suppressed");
+        assertTrue(shannon.isShowMinimum(),
+                "the Shannon graph keeps its minimum marker");
+
+        Graph uniform = find(Graph.class).withId("graph-sc-uniform").single();
+        assertEquals("SC", uniform.getValueLabel(),
+                "the SC graphs keep the default label");
+    }
+
+    @Test
     void distanceTypeSelectSeedsCliDefault() {
         navigate(RouteFunctionView.class);
 

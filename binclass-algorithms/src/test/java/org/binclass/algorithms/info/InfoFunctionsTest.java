@@ -307,17 +307,21 @@ final class InfoFunctionsTest {
 
         // The FUNCTION curve is contiguous from k = 1 (mirroring the CLI), so
         // the input needs a k = 1 record as well: a flat centroid that every
-        // vector maps onto.
+        // vector maps onto. Weights are set because the entropy and
+        // codelength measures weight their logarithms by class frequency.
         InfiniteCentroids oneCluster = new InfiniteCentroids(1, 4);
         for (int i = 0; i < 4; i++) {
             oneCluster.get(0).set(i, 0.5);
         }
+        oneCluster.get(0).setWeight(1.0);
 
         InfiniteCentroids twoClusters = new InfiniteCentroids(2, 4);
         for (int i = 0; i < 4; i++) {
-            twoClusters.get(0).set(i, i < 2 ? 1.0 : 0.0); // [1,1,0,0]
-            twoClusters.get(1).set(i, i >= 2 ? 1.0 : 0.0); // [0,0,1,1]
+            twoClusters.get(0).set(i, i < 2 ? 0.9 : 0.1); // [0.9,0.9,0.1,0.1]
+            twoClusters.get(1).set(i, i >= 2 ? 0.9 : 0.1); // [0.1,0.1,0.9,0.9]
         }
+        twoClusters.get(0).setWeight(0.5);
+        twoClusters.get(1).setWeight(0.5);
 
         List<InfoFunctions.FunctionRow> progress = new java.util.ArrayList<>();
         InfoFunctions.FunctionResult result = InfoFunctions
@@ -328,18 +332,90 @@ final class InfoFunctionsTest {
         // The progress listener fires once per scored record.
         assertEquals(2, progress.size());
 
-        // The curve is contiguous from k = 1 and every measure is finite.
+        // The curve is contiguous from k = 1 and every measure is scored —
+        // finite and past the "never scored" sentinel, which is itself
+        // finite.
         assertFalse(result.rows().isEmpty());
         int expectedK = 1;
         for (InfoFunctions.FunctionRow row : result.rows()) {
             assertEquals(expectedK, row.k());
-            assertTrue(Double.isFinite(row.scUniform()));
-            assertTrue(Double.isFinite(row.scJeffreys()));
-            assertTrue(Double.isFinite(row.shannonEntropy()));
-            assertTrue(Double.isFinite(row.averageCodelength()));
+            assertTrue(isScored(row.scUniform()));
+            assertTrue(isScored(row.scJeffreys()));
+            assertTrue(isScored(row.shannonEntropy()));
+            assertTrue(isScored(row.averageCodelength()));
             expectedK++;
         }
         assertEquals(3, expectedK, "curve should carry rows for k = 1 and 2");
+    }
+
+    @Test
+    void calculateFunctionValuesScoresSingleClusterRecord() {
+        // A k = 1 record is scored under C's k = R + 1 convention: the class
+        // loop must not come up empty, so every measure is finite and past
+        // the sentinel instead of reporting Infinity for Shannon and
+        // codelength.
+        VectorSet vectors = new VectorSet();
+        for (int i = 0; i < 4; i++) {
+            vectors.addElement(new BinaryVector(new int[] { 1, 1, 0, 0 }, 4));
+        }
+
+        InfiniteCentroids oneCluster = new InfiniteCentroids(1, 4);
+        for (int i = 0; i < 4; i++) {
+            oneCluster.get(0).set(i, 0.5);
+        }
+        oneCluster.get(0).setWeight(1.0);
+
+        InfoFunctions.FunctionResult result = InfoFunctions
+                .calculateFunctionValues(
+                        List.of(oneCluster), vectors,
+                        DistanceCalculator.DISTANCE_L1, false);
+
+        assertEquals(1, result.rows().size());
+        InfoFunctions.FunctionRow row = result.rows().get(0);
+        assertEquals(1, row.k());
+        assertTrue(isScored(row.shannonEntropy()),
+                "Shannon entropy of a single-cluster record must be finite");
+        assertTrue(isScored(row.averageCodelength()),
+                "codelength of a single-cluster record must be finite");
+    }
+
+    @Test
+    void calculateFunctionValuesClampsExtremeCentroidValues() throws Exception {
+        // Saved centroid files can carry 0.00000/1.00000 probabilities. C's
+        // load_centroids clamps them via calculate_logs; the Java reader must
+        // do the same so the Shannon-entropy feature terms (log2(p) and
+        // log2(1-p)) stay finite instead of blowing up to Infinity.
+        VectorSet vectors = new VectorSet();
+        for (int i = 0; i < 3; i++) {
+            vectors.addElement(new BinaryVector(new int[] { 1, 0 }, 2));
+        }
+
+        InfiniteCentroids record = org.binclass.algorithms.io.CentroidReader
+                .loadAllFromContent(
+                        "1\n2\n1.00000 0.00000 0.7500000000\n")
+                .get(0);
+        assertEquals(0.75, record.get(0).getWeight(), 1e-9);
+
+        InfoFunctions.FunctionResult result = InfoFunctions
+                .calculateFunctionValues(
+                        List.of(record), vectors,
+                        DistanceCalculator.DISTANCE_L1, false);
+
+        assertEquals(1, result.rows().size());
+        InfoFunctions.FunctionRow row = result.rows().get(0);
+        assertTrue(isScored(row.shannonEntropy()),
+                "Shannon entropy must stay finite for 0/1 centroid values");
+        assertTrue(isScored(row.averageCodelength()),
+                "codelength must stay finite for 0/1 centroid values");
+    }
+
+    /**
+     * Returns whether a measure value carries an actual score: finite and
+     * different from the {@link Double#MAX_VALUE} "never scored" sentinel,
+     * which is itself finite and must not satisfy the check.
+     */
+    private static boolean isScored(double value) {
+        return Double.isFinite(value) && value != Double.MAX_VALUE;
     }
 
     @Test

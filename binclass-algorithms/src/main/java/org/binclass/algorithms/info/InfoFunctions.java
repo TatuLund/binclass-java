@@ -454,13 +454,24 @@ public final class InfoFunctions {
                     Double.MAX_VALUE, Double.MAX_VALUE, 0);
         }
 
-        // Build a compact partition + centroid pair holding only the non-empty
-        // classes. Values and weights are copied from the source centroids so
-        // the codelength and Shannon-entropy measures stay consistent with the
-        // original records.
-        Partition trimmed = new Partition(actual);
-        double[][] data = new double[actual][l];
-        int[] weightIndex = new int[actual];
+        // Scored slot count. A single-cluster solution is padded to two slots
+        // so every measure sees C's k = R + 1 convention: C reads a saved
+        // one-class record as k = 2 (sentinel plus one class), which lets
+        // shannon_entropy() and average_codelength() score the lone class and
+        // keeps the SC emptiness check bounded. Java counts real clusters, so
+        // the padding stands in for the sentinel slot.
+        int scoreK = Math.max(actual, 2);
+
+        // Build a compact partition + centroid pair holding the non-empty
+        // classes (plus flat 0.5 padding slots for the sentinel). Values and
+        // weights are copied from the source centroids so the codelength and
+        // Shannon-entropy measures stay consistent with the original records.
+        Partition trimmed = new Partition(scoreK);
+        double[][] data = new double[scoreK][l];
+        for (int i = 0; i < scoreK; i++) {
+            java.util.Arrays.fill(data[i], 0.5);
+        }
+        int[] weightIndex = new int[scoreK];
         for (int i = 1, w = 0; i <= r; i++) {
             if (partition.getClusterSize(i) > 0) {
                 for (BinaryVector bv : partition.getElements(i)) {
@@ -471,15 +482,11 @@ public final class InfoFunctions {
                 w++;
             }
         }
-        InfiniteCentroids tc = new InfiniteCentroids(data, actual);
+        InfiniteCentroids tc = new InfiniteCentroids(data, scoreK);
         for (int j = 0; j < actual; j++) {
             tc.get(j).setWeight(c.get(weightIndex[j]).getWeight());
         }
 
-        // Score the trimmed partition. A single-cluster solution is scored with
-        // k = 2 so its one class participates in the emptiness check, matching
-        // how range search handles a lone cluster and avoiding an unbounded SC.
-        int scoreK = Math.max(actual, 2);
         double scuVal = score(trimmed, scoreK, l, false);
         double scjVal = score(trimmed, scoreK, l, true);
         double cl2Val = guard(() -> DistanceCalculator.shannonEntropy(
