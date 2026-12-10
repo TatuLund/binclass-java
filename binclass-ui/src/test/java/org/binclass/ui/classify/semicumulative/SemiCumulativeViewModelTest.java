@@ -5,6 +5,8 @@
 package org.binclass.ui.classify.semicumulative;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +50,17 @@ class SemiCumulativeViewModelTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws Exception {
+        // A test may leave a real join-GLA search running on the view
+        // model's executor. CompletableFuture.cancel does not interrupt the
+        // worker, so wait for the task itself to finish before unregistering;
+        // otherwise its Search* events are posted while the next test's view
+        // model is already registered on the JVM-wide bus and land on it.
+        CompletableFuture<?> task = viewModel.task;
+        if (task != null) {
+            task.exceptionally(error -> null).get(30, TimeUnit.SECONDS);
+        }
+        viewModel.cancel();
         viewModel.unregister();
     }
 
@@ -169,6 +181,32 @@ class SemiCumulativeViewModelTest {
         viewModel.uploadValid().update(
                 _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
 
+        assertFalse(viewModel.canGenerateTree().map(s -> s).peek());
+    }
+
+    @Test
+    void staleRunKeyedEventsAreIgnored() {
+        // Every search stamps its events with a per-run key ("sclassify#n").
+        // An event from an earlier run — or another view model's search —
+        // must not resurrect the result state of an idle view model, even
+        // when it arrives late on the JVM-wide event bus. This is the leak
+        // that made canGenerateTreeFalseBeforeResult flaky on slow machines.
+        Partition partition = new Partition(2, 4);
+        partition.addElement(1, new BinaryVector(new int[] { 0, 1, 1 }, 3));
+        partition.addElement(1, new BinaryVector(new int[] { 1, 1, 0 }, 3));
+        partition.addElement(2, new BinaryVector(new int[] { 1, 0, 0 }, 3));
+        PartitionResult result = new PartitionResult(1, 42.5, 2,
+                new double[] { Double.NaN, 50.0, 42.5 }, new int[] { 0, 1, 2 },
+                partition, new InfiniteCentroids(2, 3));
+
+        viewModel.eventFired(new SearchBestPartition("sclassify#1", result));
+        viewModel.eventFired(new SearchCompleted("sclassify#1", result));
+        viewModel.eventFired(new SearchProgress("sclassify#1", 2, 12.5, false));
+
+        assertFalse(viewModel.resultAvailable().peek(),
+                "a stale run's result must not become available");
+        assertEquals(0, viewModel.graphPoints().peek().points().size(),
+                "a stale run's progress point must not be appended");
         assertFalse(viewModel.canGenerateTree().map(s -> s).peek());
     }
 

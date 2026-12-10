@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -165,6 +166,24 @@ class FunctionViewModelTest {
         assertTrue(csv.contains("Codelength"), csv);
         assertTrue(csv.lines().count() >= 1 + result.rows().size(), csv);
         assertTrue(viewModel.canDownload().peek());
+    }
+
+    @Test
+    void csvBytesHonorsTheRequestedLocaleSeparators() {
+        viewModel.register();
+        uploadValidTriple();
+
+        viewModel.run();
+        waitForCompletion();
+
+        // A Finnish (comma-decimal) client gets semicolon-separated cells
+        // with comma decimals, independent of the server's default locale.
+        String csv = new String(viewModel.csvBytes(Locale.FRANCE),
+                StandardCharsets.UTF_8);
+        assertTrue(csv.startsWith("k;SC(uniform);"), csv);
+        assertTrue(csv.matches("(?s).*\\d,\\d{5}.*"), csv);
+        assertEquals(Locale.getDefault(), FunctionViewTranslator.userLocale(),
+                "outside an HTTP request the JVM default locale is used");
     }
 
     @Test

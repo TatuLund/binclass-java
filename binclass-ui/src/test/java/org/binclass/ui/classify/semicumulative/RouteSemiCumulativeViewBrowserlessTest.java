@@ -6,6 +6,8 @@ package org.binclass.ui.classify.semicumulative;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
@@ -58,15 +60,23 @@ class RouteSemiCumulativeViewBrowserlessTest extends BrowserlessTest {
 
     /**
      * Drains any search started by a test before tearing it down: waits for the
-     * background search to finish (bounded), then cancels and unregisters the
-     * view model so stale events stop being posted.
+     * background search's task to complete, then cancels and unregisters the
+     * view model so stale events stop being posted. Waiting on the task itself
+     * (rather than polling {@code running()} against a time bound) is what
+     * makes the handoff deterministic on slow machines: the task's completion
+     * guarantees every event the search posted has already been captured by the
+     * old view model, so none can leak into the next test's view model on the
+     * JVM-wide bus. {@code CompletableFuture.cancel} does not interrupt the
+     * worker, so the bounded poll alone could time out with the search still
+     * posting.
      */
     @AfterEach
     void drainBackgroundSearch() throws Exception {
         if (searchView != null) {
             SemiCumulativeViewModel vm = viewModel(searchView);
-            for (int i = 0; i < 500 && vm.running().peek(); i++) {
-                Thread.sleep(10);
+            CompletableFuture<?> task = vm.task;
+            if (task != null) {
+                task.exceptionally(error -> null).get(60, TimeUnit.SECONDS);
             }
             vm.cancel();
             vm.unregister();

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Locale;
 
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.button.Button;
@@ -200,8 +201,13 @@ public class RouteFunctionView extends VerticalLayout {
     }
 
     private DownloadAnchor createDownloadAnchor() {
+        // Capture the end user's locale once, while the view is constructed
+        // inside their HTTP request, so the CSV follows the client's
+        // separators (e.g. ';'-delimited cells for a Finnish browser) even
+        // when the server JVM runs under a different default locale.
+        Locale csvLocale = FunctionViewTranslator.userLocale();
         DownloadAnchor anchor = new DownloadAnchor("Download CSV",
-                viewModel::csvBytes);
+                () -> viewModel.csvBytes(csvLocale));
         anchor.setId("function-download");
         anchor.setDownloadFileName("function.csv");
         anchor.setSaveDialog(true);

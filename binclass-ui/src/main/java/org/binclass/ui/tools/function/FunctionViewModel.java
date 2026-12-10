@@ -6,6 +6,7 @@ package org.binclass.ui.tools.function;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -329,6 +330,18 @@ public final class FunctionViewModel implements EventBus.EventBusListener {
         FunctionResult current = result.peek();
         return current == null ? new byte[0]
                 : FunctionViewTranslator.toCsvBytes(current);
+    }
+
+    /**
+     * Produces the CSV bytes for the download control using the given locale's
+     * decimal and list separators, so the file matches the end user's
+     * spreadsheet conventions regardless of the server JVM's default locale.
+     * Returns the empty array when no result exists yet.
+     */
+    public byte[] csvBytes(Locale locale) {
+        FunctionResult current = result.peek();
+        return current == null ? new byte[0]
+                : FunctionViewTranslator.toCsvBytes(current, locale);
     }
 
     /**

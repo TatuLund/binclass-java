@@ -364,9 +364,14 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
         if (finished) {
             return;
         }
-        if (event instanceof SearchBestPartition(_, var result)) {
+        // The EventBus is a JVM-wide singleton; only react to events emitted
+        // under this view model's own display key so searches from other
+        // views cannot overwrite its signals when their events arrive late.
+        if (event instanceof SearchBestPartition(String display, var result)
+                && DISPLAY.equals(display)) {
             applyResult(result);
-        } else if (event instanceof SearchCompleted(_, var result)) {
+        } else if (event instanceof SearchCompleted(String display, var result)
+                && DISPLAY.equals(display)) {
             applyResult(result);
         }
     }

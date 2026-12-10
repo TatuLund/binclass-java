@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ValueSignal;
@@ -112,6 +113,22 @@ public final class SemiCumulativeViewModel
 
     /** Display name used for all events posted by this view model. */
     private static final String DISPLAY = "sclassify";
+
+    /**
+     * Monotonic counter that stamps every search's events with a unique per-run
+     * key ({@code DISPLAY + "#n"}), so events posted by an earlier run — or by
+     * another view model's search on the JVM-wide bus — can be told apart from
+     * this run's own events.
+     */
+    private final AtomicLong runCounter = new AtomicLong();
+
+    /**
+     * Key of the search currently running (or last run) on this view model, or
+     * {@code null} when it never ran one. Events carry it as their display key;
+     * {@link #ownSearch(String)} uses it to reject stale events.
+     */
+    @Nullable
+    private String searchKey;
 
     @Nullable
     CompletableFuture<?> task;
@@ -332,6 +349,11 @@ public final class SemiCumulativeViewModel
         GLAConfig config = boundForm.toConfig(vectorSet.size());
         this.jeffreysPriorUsed = boundForm.jeffreysPrior();
 
+        // Stamp this search with a unique key so its events can no longer be
+        // confused with those of an earlier run or another view model.
+        String runKey = DISPLAY + "#" + runCounter.incrementAndGet();
+        this.searchKey = runKey;
+
         // A bounded k-range reports a fraction of the work left; join-GLA's
         // merge-down scan is indeterminate.
         progressIndeterminate.set(true);
@@ -344,10 +366,11 @@ public final class SemiCumulativeViewModel
         task = CompletableFuture.supplyAsync(() -> {
             // The 6-arg overload mirrors C use_join_gla(): the -A checkbox
             // selects the deterministic join (1 replication) vs the random
-            // join (10 replications), and the display id makes the search
-            // post live progress/snapshot events on this same bus.
+            // join (10 replications), and the per-run key makes the search
+            // post live progress/snapshot events on this same bus that only
+            // this view model's current run accepts.
             Partition partition = JoinGLA.joinGLA(vectorSet, scmin, scs,
-                    config, boundForm.useAbsMatch(), DISPLAY);
+                    config, boundForm.useAbsMatch(), runKey);
 
             int k = partition.size();
             int l = vectorSet.getVectorLength();
@@ -363,9 +386,9 @@ public final class SemiCumulativeViewModel
                     k, scmin[0], k, scs, ks, partition, centroids);
 
             EventBus.get().post(
-                    new SearchBestPartition(DISPLAY, result));
+                    new SearchBestPartition(runKey, result));
             EventBus.get().post(
-                    new SearchCompleted(DISPLAY, result));
+                    new SearchCompleted(runKey, result));
             return result;
         }, executor).whenComplete((result, error) -> {
             running.set(false);
@@ -413,21 +436,34 @@ public final class SemiCumulativeViewModel
         if (finished) {
             return;
         }
-        // The EventBus is a JVM-wide singleton; ignore search events emitted
-        // under a different display key so other views' searches cannot
-        // overwrite this view's signals.
+        // The EventBus is a JVM-wide singleton with asynchronous delivery, so
+        // events from an earlier run — or from another view model's search —
+        // can arrive late and find this view model already registered. Every
+        // search stamps its events with a per-run key (see {@link #run()}),
+        // so only this run's own events and the bare display key (used by
+        // tests posting events directly) are accepted.
         if (event instanceof SearchBestPartition(String display, var result)
-                && DISPLAY.equals(display)) {
+                && ownSearch(display)) {
             applyResult(result);
         } else if (event instanceof SearchCompleted(String display, var result)
-                && DISPLAY.equals(display)) {
+                && ownSearch(display)) {
             applyResult(result);
         } else if (event instanceof SearchProgress(String display, int k,
-                double sc, _) && DISPLAY.equals(display)) {
+                double sc, _) && ownSearch(display)) {
             appendPoint(k, sc);
             statusText.set("Evaluated k=" + k + " (SC = "
                     + String.format(Locale.ROOT, "%.2f", sc) + ")");
         }
+    }
+
+    /**
+     * Whether an event display key belongs to this view model's current (or
+     * last) search, or is the bare {@link #DISPLAY} key that tests and the
+     * Playwright view tests post directly.
+     */
+    private boolean ownSearch(String display) {
+        String key = searchKey;
+        return DISPLAY.equals(display) || (key != null && key.equals(display));
     }
 
     /**

@@ -14,7 +14,9 @@ import java.util.function.ToDoubleFunction;
 
 import com.opencsv.ICSVWriter;
 import com.opencsv.CSVWriterBuilder;
+import com.vaadin.flow.server.VaadinServletRequest;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.info.InfoFunctions.FunctionResult;
 import org.binclass.algorithms.info.InfoFunctions.FunctionRow;
 import org.binclass.components.graph.GraphModel;
@@ -123,6 +125,26 @@ public final class FunctionViewTranslator {
      */
     public static byte[] toCsvBytes(FunctionResult result) {
         return toCsvBytes(result, Locale.getDefault());
+    }
+
+    /**
+     * Resolves the locale the CSV export should follow: the end user's
+     * preferred locale taken from the current HTTP request's
+     * {@code Accept-Language} header, so the export matches the client's
+     * spreadsheet conventions (e.g. semicolon-separated cells for a Finnish
+     * browser) even when the server JVM runs under a different default locale.
+     * Outside an HTTP request — on the CLI, or in browserless tests —
+     * {@code VaadinServletRequest.getCurrent()} is {@code null} and the JVM
+     * default locale is used instead.
+     *
+     * @return the user's locale when inside a request,
+     *         {@link Locale#getDefault() otherwise}
+     */
+    public static Locale userLocale() {
+        VaadinServletRequest request = VaadinServletRequest.getCurrent();
+        @Nullable
+        Locale locale = request == null ? null : request.getLocale();
+        return locale == null ? Locale.getDefault() : locale;
     }
 
     /**
