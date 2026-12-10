@@ -1385,35 +1385,104 @@ The **engine produces** events (§1.2), the VM only listens (same pattern as `Cu
 > **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Centroid Manager")` title and a placeholder body
 > (`id="centroids-body"`). The parameter form, summary text, grid and translator described below are not yet built.
 
-Compute centroids from an existing `.partition` file (per-bit frequency average), optionally rounded.
+Compute centroids from an existing `.partition` file (per-bit frequency average), optionally rounded. The CLI's
+`CentroidCommand` derives both the partition (`<filebase>.partition`) and its header (`<filebase>.header`/`.hdr`) from a single
+filebase; the UI mirrors this with a two-file `Upload`, exactly like §12/§15.
 
 ### 11.1 Algorithm entry point
-- `GLAEngine.recomputeCentroids(partition, centroids, rounded, n)` + `InfiniteCentroids(k, length)`. Reads partition via `PartitionReader.readPartition(filebase)`.
+- `GLAEngine.recomputeCentroids(partition, centroids, rounded, n)` + `InfiniteCentroids(k, length)`. Reads partition via
+  `PartitionReader.readPartition(filebase)`, which internally calls `readHeader(filebase)` to obtain the vector offsets — a
+  partition file alone is **not** self-describing; it needs a companion header file. The UI therefore uploads both files and
+  parses them in memory with `PartitionReader.readPartition(content, vecOffs, idOffs, nameLen, length)`, mirroring §12/§15.
+- `n` is the total number of vectors across all clusters (`partition.getNumberOfVectors()`) — the same denominator the CLI
+  computes by summing `getClusterSize(i)` over all classes.
+- `length` is the vector bit-length, taken from the first non-empty cluster (mirrors the CLI's `getVectorLength` helper and
+  `RouteTreeViewViewModel.partitionVectorLength`).
 
 ### 11.2 Parameters → control
 | Flag | Type | Control | Default |
 |------|------|---------|---------|
 | `-R` roundedCentroids | bool | `Checkbox` | false |
 
+### 11.3 Upload & file matching
+- **One `Upload`, two files.** A single Vaadin `Upload` (`id="centroids-uploader"`) with `setMaxFiles(2)` and accepted
+  extensions `.partition`, `.header`, `.hdr`. It uses the existing `MultiFileMemoryBuffer` and the existing
+  `validatePartition()` (already used by the tree display, §15) which returns a valid `UploadValidation` only when one
+  `.partition` and one header are buffered; the reason is shown next to *Run* otherwise.
+- **One shared header.** Mirrors §12/§15: the header is parsed once with `FormatParser.parseHeader(headerText)` and its offsets
+  (`vecOffs`, `idOffs`, `nameLen`, `length`) drive parsing of the buffered partition lines via
+  `PartitionReader.readPartition(content, vecOffs, idOffs, nameLen, length)`. No filebase string is needed — the partition's
+  text comes straight from its buffered upload.
+- **Files must match.** Before *Run* enables, the view requires one `.partition` and one header uploaded, and the partition must
+  parse cleanly at those offsets with at least one class (`Class N` header) and at least one vector — the same checks §15 uses.
+  A parse failure disables *Run* and surfaces an error **notification** (`Notification.show(...)`) naming which file failed and
+  why (mirroring §12).
+
 ### 11.4 UI skeleton
 
 ```
 RouteCentroidView extends VerticalLayout   (@Route("centroids"))
+├─ HelpSupport.headerRow("centroids", "Centroid Manager")
 ├─ FormLayout paramsForm            id="centroid-params"
-│   ├─ TextField        filebase     id="filebase"          (partition filebase)
-│   ├─ Checkbox         rounded      id="rounded-centroids"
-│   └─ Button           run          id="run-centroids"
-├─ Div          summaryText          id="centroid-summary"  (JSoup-sanitized)
-└─ Grid centroidsGrid                 id="centroids-grid"    (probability table, Vaadin stock grid)
+│   ├─ Upload           uploader       id="centroids-uploader"  (2 files: .partition + header)
+│   ├─ Checkbox         rounded        id="rounded-centroids"   (-R; round centroids to 0/1)
+│   └─ Button           run            id="run-centroids"       (bound to viewModel.canRun())
+├─ Div          summaryText          id="centroid-summary"  (JSoup-sanitized; shows k, vector length, rounded flag)
+├─ DownloadAnchor download           id="centroids-download" (centroids → .centroids via CentroidWriter.toBytes, §18.5)
+└─ Grid centroidsGrid                 id="centroids-grid"    (probability table, Vaadin stock grid;
+                                                              label column + k rows × length probability cells)
 ```
 
 Notes: a simple probability table is enough here — use the stock `Grid` rather than the custom `Centroid`
 web component (the web component exists for partition rendering; this display shows one centroid at a time).
-If visual fidelity matters, reuse `Centroid` per row.
+If visual fidelity matters, reuse `Centroid` per row. The `DownloadAnchor` (§18.5) is disabled while no result exists and
+enabled once centroids are computed; its content is built in memory via `CentroidWriter.toBytes(centroids)`.
+
+**Grid layout (confirmed decisions):**
+- **Leading class-label column.** The first column identifies each row's class (`"C" + i`, matching the `TreeBuilder` leaf
+  naming used by `RouteTreeViewViewModel`). A per-row component renderer carries the class's **dominant vector name** —
+  class-name → strain → one-based index fallback, the same chain as §12.5 / `AffinityMatrix.dominantName` — as a tooltip, so
+  the label stays compact while hovering reveals which strain the centroid represents. The dominant name is computed from the
+  partition that produced the centroids and kept alongside the `result` signal.
+- **Probability cells to four decimals.** Each remaining column is one bit position; the cell text is the per-bit frequency
+  average formatted `Locale.ROOT` `%.4f` (values lie in `[0,1]`, or exactly `0.0000`/`1.0000` when `-R` rounding is active).
+- No Playwright IT is planned for this view (confirmed) — the DownloadAnchor's enabled-state and content producer are asserted
+  in the BrowserlessTest instead; grid/matrix-style rendering of stock `Grid` needs no e2e coverage beyond that.
+
+### 11.5 ViewModel + flow (synchronous, no EventBus)
+- **`CentroidViewModel`.** A lightweight MVVM holder in `binclass-ui/.../tools/centroid/` with no `EventBusListener` and no
+  background executor — `GLAEngine.recomputeCentroids` is fast enough to run on the UI thread, mirroring `CompareViewModel`
+  (§12.6) and `RouteTreeViewViewModel` (§15). It exposes:
+  - `ValueSignal<UploadValidation> uploadValid` — updated by the view after every upload; carries the `validatePartition()`
+    outcome (valid flag + reason) that gates *Run*;
+  - `Signal<Boolean> canRun()` — computed from `uploadValid` and a successful parse of the partition (≥1 class, ≥1 vector);
+    bound to the *Run* button's enabled state;
+  - `ValueSignal<InfiniteCentroids> result` — set synchronously by `run()` after recomputing centroids;
+  - `ValueSignal<String> parseError` — set by `run()` when the parse fails; the view shows it as a `Notification`;
+  - `ValueSignal<List<String>> rowLabels` — per-class labels (`"C" + i`) plus each class's dominant vector name (the
+    class-name → strain → one-based index fallback chain reused from §12.5/`AffinityMatrix.dominantName`), kept alongside
+    `result` so the grid's label column and tooltips update together;
+  - `void run()` — reads the buffered files, builds the partition from the shared header offsets, computes
+    `n = partition.getNumberOfVectors()`, allocates `new InfiniteCentroids(k, length)`, calls
+    `GLAEngine.recomputeCentroids(partition, centroids, rounded, n)`, computes the dominant names, and updates the `result` /
+    `rowLabels` signals;
+  - `void reset()` — clears the buffers, unchecks `rounded`, and clears `result`, `rowLabels` and `parseError`.
+- **Flow.** `#run-centroids` click → view calls `viewModel.run()`. The view binds the summary text, the grid's data provider
+  (label column + `%.4f` probability cells) and the `DownloadAnchor`'s availability to the `result`/`rowLabels` signals via
+  `Signal.effect`, so all update together when a result arrives. The summary text is JSoup-sanitized (Agents.md, §18.3) and
+  carries `k` (class count), vector `length`, and the `rounded` flag state. The grid populates with one label column plus
+  `k` rows × `length` columns of per-bit frequency averages formatted to four decimals in `[0,1]`.
 
 ### 11.6 Testing
-- **Unit:** recompute centroids match frequency averages; rounding behaviour.
-- **BrowserlessTests:** drive the params form and assert the emitted config is correct; fabricate a result and assert the grid populates with k × length cells in [0,1]. (Stock Vaadin `Grid`, not a custom component.)
+- **Unit — `CentroidViewModelTest` (`binclass-ui`).** `canRun()` transitions from disabled (0/1/2 files, partition fails to
+  parse) to enabled (one valid partition + header); `run()` produces `InfiniteCentroids` whose values match per-bit frequency
+  averages; `rounded = true` rounds those averages to 0/1; `n` equals the total vector count across all clusters; `rowLabels`
+  carries `"C" + i` plus the dominant name for each class.
+- **BrowserlessTests — `RouteCentroidViewBrowserlessTest` (`binclass-ui`).** Drive the upload of two files and assert *Run*
+  enables only when one `.partition` and one header are present; a partition that fails to parse with the shared header shows
+  an error notification; fabricate a result and assert the grid populates with a label column plus `k × length` cells
+  formatted `%.4f` in `[0,1]`, the summary text carries the expected values, and `#centroids-download` enables with the
+  `CentroidWriter.toBytes` content producer. (Stock Vaadin `Grid`, not a custom component; no Playwright IT — confirmed.)
 
 ---
 
@@ -1454,10 +1523,13 @@ run a background search.
 
 ```
 RouteCompareView extends VerticalLayout   (@Route("compare"))
+├─ HelpSupport.headerRow("compare", "Compare Partitions")
 ├─ FormLayout paramsForm            id="compare-params"
 │   ├─ Upload           uploader       id="compare-uploader"     (3 files: …partition1, …partition2, header)
 │   ├─ Checkbox         exactMatches   id="exact-matches"        (-M; literal class index vs nearest-centroid)
-│   └─ Select           printMode      id="print-mode"           1/2/3
+│   ├─ Select           printMode      id="print-mode"           1/2/3
+│   ├─ Button           run            id="run-compare"          (bound to viewModel.canRun())
+│   └─ Button           newSearch      id="new-search"           (calls viewModel.reset())
 ├─ Div          distanceText         id="compare-distance"       (overall nearness distance only, four decimals)
 └─ ComparisonMatrix matrixComponent  id="compare-matrix"         (contingency table, extracted component — see §12.5)
 ```
@@ -1503,15 +1575,24 @@ CSS file imported via `@StyleSheet`.
 ### 12.6 ViewModel + flow (synchronous, no EventBus)
 - **`CompareViewModel`.** A lightweight MVVM holder in `binclass-ui/.../tools/compare/` with no `EventBusListener` and no
   background executor — `PartitionComparator.comparePartitions` is fast enough to run on the UI thread. It exposes:
-  - `Signal<Boolean> canRun()` — true when three files are uploaded, both partitions parse with ≥1 class/vector, lengths match,
-    and `printMode ∈ {1,2,3}`; false otherwise (with a reason for the tooltip);
+  - `ValueSignal<UploadValidation> uploadValid` — updated by the view after every upload; carries the `validateCompare()`
+    outcome (valid flag + human-readable reason) that gates *Run* and explains why it is disabled;
+  - `Signal<Boolean> canRun()` — computed from `uploadValid`, `printMode ∈ {1,2,3}`, and a successful parse of both
+    partitions (≥1 class, ≥1 vector, equal vector lengths); bound to the *Run* button's enabled state;
   - `ValueSignal<ComparisonResult> result` — set synchronously by `run()` after calling `PartitionComparator.comparePartitions`
     on the two parsed partitions with the form's `printMode` and `exactMatches`;
+  - `ValueSignal<String> parseError` — set by `run()` when the shared-header parse fails; the view shows it as a
+    `Notification` (mirroring §12.3's parse-error feedback);
+  - `Partition partition1()` / `Partition partition2()` — the most recently parsed partitions, kept so the view can feed
+    them to `ComparisonMatrix.render(...)` for the dominant-name tooltips;
   - `void run()` — reads the buffered files, builds both partitions from the shared header offsets, computes the result, and
-    updates the `result` signal so the view re-renders.
+    updates the `result` signal so the view re-renders;
+  - `void reset()` — clears the buffers, restores `printMode = 1` / `exactMatches = false`, and clears `result` and
+    `parseError`; wired as the *New search* action.
 - **Flow.** `#run-compare` click → view calls `viewModel.run()`. The view binds `distanceText` text and the matrix component's
-  `render(...)` to the `result` signal via `Signal.effect`, so both update together when a result arrives. On *New search* the
-  buffers are cleared and the form restored.
+  `render(...)` to the `result` signal via `Signal.effect`, so both update together when a result arrives; `render(null, null,
+  null)` clears both when there is no result. On *New search* (`#new-search`) the view calls `viewModel.reset()`, clearing the
+  buffers and restoring the form.
 - **Distance text (`#compare-distance`).** Shows only the overall nearness distance formatted to four decimals
   (`Overall distance = %.4f`). Cluster-to-cluster detail already lives in the contingency matrix below, so the full rendered
   report (`ComparisonResult.render()`) is not repeated here.
@@ -1595,52 +1676,125 @@ table text updates. (Graph rendering already covered in `binclass-components`.)
 ## 14. Display L — Data Generator (`GenerateCommand`)
 
 > **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Data Generator")` title and a placeholder body
-> (`id="generate-body"`). The parameter form, summary text, preview grid and translator described below are not yet built.
+> (`id="generate-body"`). The parameter form, summary text and preview grid described below are not yet built.
 
-Produce synthetic binary vectors (RAND / MARKOV / BERN) from the reference data. Output feeds other displays.
+Produce synthetic binary vectors (RAND / MARKOV / BERN) from the reference data. Output feeds other displays. The CLI's
+`GenerateCommand` derives the header/data pair from a single `<filebase>`; the UI mirrors this with a two-file `Upload`,
+exactly like §11/§15.
 
 ### 14.1 Algorithm entry point
-- `DataGenerator.vectorGen(vectorSet, n)` (RAND), `.markovGen(...)` (MARKOV), `.bernoulliGen(partition, n)` (BERN). Write via `VectorWriter.writeWithHeader`.
+- `DataGenerator.vectorGen(vectorSet, n)` (RAND), `.markovGen(vectorSet, n)` (MARKOV), `.bernoulliGen(partition, n)` (BERN).
+  The CLI wraps the reference `VectorSet` in a single-cluster `new Partition(1)` for BERN — the UI does the same (§14.3).
+- `VectorWriter.writeWithHeader(int[][])` renders the full file text in memory (header line `"<count> <length>"` followed by
+  one PIC-format vector per line) — no temp files. **Already unit-tested** in `VectorWriterTest` (`writeWithHeader` metadata
+  and empty-input cases); §14.6 does not repeat those assertions (DRY, Agents.md).
 
 ### 14.2 Parameters → control
 
-| Flag | Type | Control | Default |
-|------|------|---------|---------|
-| `-v` vecsToGen | int | `IntegerField` | — |
-| `-u` uniqueVectors | bool | `Checkbox` | false |
+| Flag | Type | Control | Default / validation |
+|------|------|---------|----------------------|
+| `-v` vecsToGen | int | `IntegerField` | **required**, `min=1`, `max=10000` |
+| `-u` uniqueVectors | bool | `Checkbox` | false — **algorithm support lands with this display** (see below) |
 | `-G` dataGenType | enum 1–3 | `RadioButtonGroup` (RAND/MARKOV/BERN) | 1 |
 
+- **`-u` uniqueVectors — algorithm gap to close.** The CLI currently parses `-u` but only logs it: none of the three
+  `DataGenerator` methods accepts the flag, so `DataGeneratorTest` covers no uniqueness behaviour. Per the resolved decision,
+  algorithm **and** CLI are fixed together: add a `uniqueVectors` parameter (overloads keeping the existing signatures) to
+  `vectorGen`/`markovGen`/`bernoulliGen` that drops duplicate vectors before returning (equality by bit content), post-filter
+  only up to the requested `n`, and pass the flag from `GenerateCommand` so `-u` finally changes output. The UI checkbox then
+  maps straight onto that parameter; no ViewModel-side deduplication is needed (keeps CLI and UI DRY).
+- The raw field values are held by a dedicated immutable record mirroring `BootstrapParametersForm`/`MixtureParametersForm`:
+
+```
+record GenerateParametersForm(int vecsToGen, boolean uniqueVectors, int dataGenType) {
+    boolean isValid();   // vecsToGen in [1, 10000] && dataGenType in {1,2,3}
+}
+```
+
+The CLI-only `-o` output flag is replaced by the download control (§14.3/§18.5) and has no UI counterpart.
+
 ### 14.3 Upload & file matching
-- **One `Upload`, reference input(s).** A single Vaadin `Upload` (`id="generate-uploader"`) with `setMaxFiles(2)` and accepted extensions `.header`, `.hdr`, `.data`, `.dat`. It uses the existing `MultiFileMemoryBuffer` so the header and data are available together in memory. Unlike §13 this view takes **two** files (a header/data pair) rather than three — the reference set that the generator samples from.
-- **One shared header.** Mirrors §3/§4: the uploaded header is parsed once with `FormatParser.parseHeader(headerText)` and its offsets (`vecoffs`, `length`, …) drive parsing of the buffered data lines into a `VectorSet` (reuse `DataLoader.parseDataLine`). The reference set feeds RAND/MARKOV directly; BERN wraps it in a single-cluster `Partition` internally, exactly as the CLI does.
-- **Files must match.** Before *Run* enables, the view requires exactly one header and one data file uploaded; both parse cleanly at the shared offsets. A mismatch disables *Run* (and shows an error notification, mirroring §12/§13) so the user gets feedback that they selected the wrong files.
-- **Generated data for downloading.** On *Run* the view builds a `VectorSet` from the chosen generator and converts it to an `int[][]` (`BinaryVector.getEl()` per row), then renders the full file text in memory with `VectorWriter.writeWithHeader(vectorData)` — no temp files. A download control (see §18.5) streams that string as a `.dat`/`.data` file; disable it while generating, enable once data exists.
+- **One `Upload`, reference input(s).** A single Vaadin `Upload` (`id="generate-uploader"`) with `setMaxFiles(2)` and accepted extensions `.header`, `.hdr`, `.data`, `.dat`. It uses the existing `MultiFileMemoryBuffer` and the **existing** two-file `validate()` (one header + one data — the same gate §3/§9 use) so the reason is shown next to *Run* otherwise.
+- **One shared header.** Mirrors §10.0 decision 2 / §12: the uploaded header and data lines are parsed with the existing
+  `UploadedDataLoader.load(headerContent, dataLines)` (the shared in-memory loader — the UI counterpart of the CLI
+  `DataLoader`; §14.3 does **not** call `DataLoader.parseDataLine` directly). The reference set feeds RAND/MARKOV directly;
+  BERN wraps it in a single-cluster `Partition(1)` internally, exactly as the CLI does.
+- **Files must match.** Before *Run* enables, the view requires exactly one header and one data file uploaded (≥1 parsed
+  vector — an empty reference set makes `vectorGen`/`markovGen` return an empty `VectorSet`, so *Run* stays disabled rather
+  than producing nothing). A parse failure disables *Run* and shows an error **notification** (mirroring §12/§13) naming
+  which file failed and why.
+- **Generated data for downloading.** On *Run* the view builds a `VectorSet` from the chosen generator and converts it to an
+  `int[][]` (`BinaryVector.getEl()` per row), then renders the full file text in memory with `VectorWriter.writeWithHeader(vectorData)`
+  — no temp files. A download control (see §18.5) streams that string as a `.dat` file; disable it while generating, enable
+  once data exists.
 
 ### 14.4 UI skeleton
 
 ```
 RouteGenerateView extends VerticalLayout   (@Route("generate"))
+├─ HelpSupport.headerRow("generate", "Data Generator")
 ├─ FormLayout paramsForm            id="generate-params"
 │   ├─ Upload           uploader       id="generate-uploader"     (2 files: header + data)
-│   ├─ IntegerField     vecsToGen    id="vecs-to-gen"
-│   ├─ Checkbox         uniqueVectors id="unique-vectors"
-│   ├─ RadioButtonGroup dataGenType  id="data-gen-type"      1/2/3
-│   └─ Button           run          id="run-generate"
-├─ Div          summaryText          id="generate-summary"   (JSoup-sanitized)
-├─ DownloadAnchor downloadData       id="generate-download"   (.dat via VectorWriter.writeWithHeader)
-└─ Grid vectorsGrid                   id="generate-preview"   (first N vectors as cells)
+│   ├─ IntegerField     vecsToGen    id="vecs-to-gen"             (required, 1–10000)
+│   ├─ Checkbox         uniqueVectors id="unique-vectors"          (-u; drop duplicate vectors)
+│   ├─ RadioButtonGroup dataGenType  id="data-gen-type"            1/2/3
+│   ├─ Button           run            id="run-generate"           (bound to viewModel.canRun())
+│   └─ Button           newSearch      id="new-search"             (calls viewModel.reset())
+├─ Div          summaryText          id="generate-summary"   (JSoup-sanitized; generator type, count, length)
+├─ DownloadAnchor downloadData       id="generate-download"   (.dat via VectorWriter.writeWithHeader, §18.5)
+└─ Grid vectorsGrid                   id="generate-preview"   (ALL generated vectors; lazy loading;
+                                                              columns: name | id | vector via Vector component)
 ```
 
 **Why `Upload` not `TextField`:** the generator needs a header/data reference pair in memory rather than a single filebase
 string; an `Upload` keeps them together via `MultiFileMemoryBuffer` and validates the set before *Run* enables. The params
 form is otherwise unchanged from the skeleton.
 
+**Preview grid (confirmed decisions):**
+- **All generated vectors, no cap.** The stock `Grid` uses a lazy data adapter — Vaadin fetches rows on demand, so large
+  generations (up to 10000 vectors × 47+ bits) stay efficient without rendering every row eagerly.
+- **Three columns: name | id | vector.** `name` and `id` carry the reference set's naming metadata where available (empty
+  for generated vectors that carry none); the `vector` column renders bits **graphically** with a component renderer that
+  creates one `org.binclass.components.partition.Vector` per row and pushes `VectorData` (`setBits(vector.getEl())`, empty
+  name/identifier, no rounded centroid / distance highlighting for synthetic data).
+- The grid is enabled once a result exists and cleared on *New search*.
+
+### 14.5 ViewModel + flow (synchronous, no EventBus)
+- **`GenerateViewModel`.** A lightweight MVVM holder in `binclass-ui/.../tools/generate/` with no `EventBusListener` and no
+  background executor — the generators are fast enough to run on the UI thread, mirroring `CentroidViewModel` (§11.5) and
+  `CompareViewModel` (§12.6). It exposes:
+  - `ValueSignal<UploadValidation> uploadValid` — updated by the view after every upload; carries the two-file `validate()`
+    outcome (valid flag + reason) that gates *Run*;
+  - `Signal<Boolean> canRun()` — computed from `uploadValid`, a parsed reference set with ≥1 vector, and
+    `GenerateParametersForm.isValid()` (`vecsToGen` in `[1, 10000]`, `dataGenType ∈ {1,2,3}`); bound to *Run*;
+  - `ValueSignal<VectorSet> result` and `ValueSignal<String> summary` — set synchronously by `run()`; the summary text is
+    the JSoup-sanitized line *"Generator: <RAND|MARKOV|BERN> — Generated <n> vectors of length <l>"* (confirmed content);
+  - `ValueSignal<String> parseError` — set by `run()` when the shared-header parse fails; the view shows it as a
+    `Notification`;
+  - `void run()` — reads the buffered files, builds the reference `VectorSet` via `UploadedDataLoader.load`, wraps it in a
+    single-cluster `Partition(1)` for BERN, dispatches to `vectorGen`/`markovGen`/`bernoulliGen` with the `uniqueVectors`
+    flag, converts the result to `int[][]` for the download producer, and updates `result`/`summary`;
+  - `void reset()` — clears the buffers, restores defaults (`dataGenType = 1`, `uniqueVectors = false`), and clears
+    `result`, `summary` and `parseError`.
+- **Flow.** `#run-generate` click → view calls `viewModel.run()`. The view binds the summary text, the preview grid's lazy
+  data adapter and the `#generate-download` `DownloadAnchor`'s content/availability to the `result`/`summary` signals via
+  `Signal.effect`, so all update together when a result arrives. On *New search* (`#new-search`) the view calls
+  `viewModel.reset()`.
+
 ### 14.6 Testing
-- **Unit:** each generator type produces `n` vectors of correct length; unique flag respected; `writeWithHeader` output carries the vector count and length metadata.
+- **Unit — `GenerateViewModelTest` (`binclass-ui`).** `canRun()` transitions from disabled (0/1/2 files, empty reference set,
+  `vecsToGen` out of `[1, 10000]`, bad `dataGenType`) to enabled (valid pair + valid form); `run()` dispatches to the right
+  generator per `dataGenType` (BEM wraps the reference set in `Partition(1)`); `uniqueVectors` is passed through and removes
+  duplicates; the summary text carries generator type, count and length; `reset()` clears everything.
+- **Unit — algorithm/CLI gap (`binclass-algorithms` + `binclass-cli`).** Extended `DataGeneratorTest` cases prove the new
+  `uniqueVectors` parameter drops duplicate vectors for all three generators (and the existing no-arg signatures are
+  unchanged); `GenerateCommandTest` asserts `-u` now reaches the generator call instead of being log-only.
 - **BrowserlessTests — `RouteGenerateViewBrowserlessTest` (`binclass-ui`).** Drive the upload of a header/data pair and assert *Run*
-enables only when both are present; a file that fails to parse with the shared header disables *Run* (and shows an error
-notification); set `vecsToGen`/generator type and assert the preview grid populates with expected rows/columns and the download
-control becomes enabled. (Stock Vaadin `Grid`, not a custom component.)
+  enables only when both are present; a file that fails to parse with the shared header disables *Run* (and shows an error
+  notification); set `vecsToGen`/generator type and assert the preview grid populates with the expected rows (name/id/vector
+  columns), the summary text carries the expected values, and `#generate-download` enables with the `writeWithHeader`
+  content producer. Assert *New search* clears the form. (Stock Vaadin `Grid`; no Playwright IT — confirmed.
+  `writeWithHeader` metadata itself already covered by `VectorWriterTest` — not repeated, DRY.)
 
 ---
 
