@@ -8,7 +8,10 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import org.binclass.components.ComponentIT;
@@ -161,5 +164,114 @@ class TreeIT extends ComponentIT {
         Locator large = tree(page, "tree-large");
         assertThat(labels(large)).hasCount(50);
         assertThat(knobs(large)).hasCount(49);
+    }
+
+    @Test
+    void knobDotIsEnlargedWithInvisibleHitAreaForTooltip() {
+        page.navigate(BASE_URL + "/" + TEST_ROUTE);
+        waitForTreesRendered(page);
+
+        // Every knob is a group holding a visible dot at KNOB_RADIUS plus a
+        // larger invisible hit circle at KNOB_HIT_RADIUS that carries the
+        // native tooltip, so the hover area extends well past the dot.
+        Locator knob = knobs(tree(page, "tree-two")).first();
+        Locator dot = knob.locator(".knob-dot");
+        Locator hit = knob.locator(".knob-hit");
+        assertThat(dot).hasCount(1);
+        assertThat(hit).hasCount(1);
+        assertEquals(Tree.KNOB_RADIUS,
+                Integer.parseInt(dot.getAttribute("r")));
+        assertEquals(Tree.KNOB_HIT_RADIUS,
+                Integer.parseInt(hit.getAttribute("r")));
+        assertTrue(Tree.KNOB_HIT_RADIUS > Tree.KNOB_RADIUS,
+                "the invisible hit area should extend past the visible dot");
+        assertThat(hit.locator("title")).hasCount(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void largeTreeEdgesRouteAtParentColumnWithoutCrossings() {
+        page.navigate(BASE_URL + "/" + TEST_ROUTE);
+        waitForTreesRendered(page);
+
+        List<String> paths = (List<String>) edges(tree(page, "tree-large"))
+                .evaluateAll("els => els.map(el => el.getAttribute('d'))");
+        assertTrue(paths.size() >= 2,
+                "expected edge paths in the large tree demo");
+
+        // Each edge routes its vertical connector at the parent's own column
+        // (M px py V cy H cx); that routing keeps the dendrogram
+        // crossing-free, so no two segments may properly cross.
+        List<Segment> segments = parseSegments(paths);
+        assertEquals(0, crossingPairs(segments),
+                "dendrogram edges must not cross each other");
+    }
+
+    /**
+     * Parses edge path data of the form {@code M px py V cy H cx} into its two
+     * orthogonal segments: the vertical connector at the parent column and the
+     * horizontal stem at the child row.
+     */
+    private static List<Segment> parseSegments(List<String> paths) {
+        Pattern routing = Pattern.compile(
+                "M (\\S+) (\\S+) V (\\S+) H (\\S+)");
+        List<Segment> segments = new ArrayList<>();
+        for (String path : paths) {
+            Matcher matcher = routing.matcher(path);
+            assertTrue(matcher.matches(),
+                    "edge must route its connector at the parent column: "
+                            + path);
+            double px = Double.parseDouble(matcher.group(1));
+            double py = Double.parseDouble(matcher.group(2));
+            double cy = Double.parseDouble(matcher.group(3));
+            double cx = Double.parseDouble(matcher.group(4));
+            segments.add(new Segment(px, py, px, cy));
+            segments.add(new Segment(px, cy, cx, cy));
+        }
+        return segments;
+    }
+
+    /** Counts pairs of segments that properly intersect in their interiors. */
+    private static int crossingPairs(List<Segment> segments) {
+        final double eps = 1e-9;
+        int count = 0;
+        for (int i = 0; i < segments.size(); i++) {
+            for (int j = i + 1; j < segments.size(); j++) {
+                Segment a = segments.get(i);
+                Segment b = segments.get(j);
+                boolean aHorizontal = a.y1() == a.y2();
+                boolean bHorizontal = b.y1() == b.y2();
+                if (aHorizontal != bHorizontal) {
+                    Segment h = aHorizontal ? a : b;
+                    Segment v = aHorizontal ? b : a;
+                    double vx = v.x1();
+                    double vLow = Math.min(v.y1(), v.y2());
+                    double vHigh = Math.max(v.y1(), v.y2());
+                    double hLow = Math.min(h.x1(), h.x2());
+                    double hHigh = Math.max(h.x1(), h.x2());
+                    if (vx > hLow + eps && vx < hHigh - eps
+                            && h.y1() > vLow + eps && h.y1() < vHigh - eps) {
+                        count++;
+                    }
+                } else if (aHorizontal && a.y1() == b.y1()) {
+                    // Collinear horizontal stems on one leaf row: overlap is
+                    // a genuine crossing (distinct leaf rows never share y).
+                    double aLow = Math.min(a.x1(), a.x2());
+                    double aHigh = Math.max(a.x1(), a.x2());
+                    double bLow = Math.min(b.x1(), b.x2());
+                    double bHigh = Math.max(b.x1(), b.x2());
+                    if (Math.max(aLow, bLow) < Math.min(aHigh, bHigh) - eps) {
+                        count++;
+                    }
+                }
+                // Collinear/overlapping verticals are siblings of the same
+                // merge connector meeting at the knob, not crossings.
+            }
+        }
+        return count;
+    }
+
+    /** An axis-aligned SVG segment. */
+    private record Segment(double x1, double y1, double x2, double y2) {
     }
 }

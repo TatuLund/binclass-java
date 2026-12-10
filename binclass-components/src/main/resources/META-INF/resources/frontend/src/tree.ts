@@ -33,9 +33,17 @@ const SVG_NS = "http://www.w3.org/2000/svg";
  * Renders a binary dendrogram as an orthogonal SVG layout: branches drawn as
  * right-angle polylines, knobs at every branching point and inline labels on the
  * leaves. Internal nodes are described by their knob's native {@code <title>}
- * tooltip. The whole flat node list is pushed once under the {@code model}
- * property; the layout (leaf columns via a tidy-tree pass, merge depth for x) is
- * computed client-side from it.
+ * tooltip, exposed through an enlarged invisible hit circle so the tooltip is
+ * easy to raise on hover. The whole flat node list is pushed once under the
+ * {@code model} property; the layout (leaf columns via a tidy-tree pass, merge
+ * depth for x) is computed client-side from it.
+ * <p>
+ * The drawing is crossing-free by construction: leaves are packed in traversal
+ * order without overlap, every internal node is centered between its children on
+ * the row axis, and each branch routes its vertical connector at its parent's
+ * own column before turning horizontally towards the child. Subtree connectors
+ * therefore occupy disjoint row bands that never overlap a deeper merge's
+ * horizontal stem, so no two segments can cross.
  */
 @customElement("binclass-tree")
 export class Tree extends ThemableMixin(LitElement) {
@@ -55,6 +63,13 @@ export class Tree extends ThemableMixin(LitElement) {
   public static readonly MERGE_SPACING = 60;
   /** Vertical spacing between adjacent leaves, in layout units. */
   public static readonly LEAF_GAP = 24;
+  /** Radius of the visible knob dot at a merge point, in pixels. */
+  public static readonly KNOB_RADIUS = 6;
+  /**
+   * Radius of the invisible circle around a knob that enlarges the hover area
+   * so the tooltip is raised easily, in pixels.
+   */
+  public static readonly KNOB_HIT_RADIUS = 14;
 
   /** Canvas SVG element, queried from shadow DOM after first render. */
   @query(".canvas") private _svg?: SVGSVGElement;
@@ -115,18 +130,29 @@ export class Tree extends ThemableMixin(LitElement) {
       this._drawEdge(svg, node, right);
     }
 
-    // Knobs for internal nodes.
+    // Knobs for internal nodes: a visible dot enlarged by an invisible hit
+    // circle so the tooltip is easy to raise on hover.
     for (const node of layout.nodes) {
       if (node.isLeaf || node.leftChild < 0) {
         continue;
       }
-      const knob = document.createElementNS(SVG_NS, "circle");
+      const knob = document.createElementNS(SVG_NS, "g");
       knob.setAttribute("class", "knob");
-      knob.setAttribute("cx", String(node.x));
-      knob.setAttribute("cy", String(node.y));
-      knob.setAttribute("r", "4");
-      knob.appendChild(document.createElementNS(SVG_NS, "title")).textContent =
-        this._tooltipText(node);
+      const dot = document.createElementNS(SVG_NS, "circle");
+      dot.setAttribute("class", "knob-dot");
+      dot.setAttribute("cx", String(node.x));
+      dot.setAttribute("cy", String(node.y));
+      dot.setAttribute("r", String(Tree.KNOB_RADIUS));
+      const hit = document.createElementNS(SVG_NS, "circle");
+      hit.setAttribute("class", "knob-hit");
+      hit.setAttribute("cx", String(node.x));
+      hit.setAttribute("cy", String(node.y));
+      hit.setAttribute("r", String(Tree.KNOB_HIT_RADIUS));
+      hit.appendChild(
+        document.createElementNS(SVG_NS, "title"),
+      ).textContent = this._tooltipText(node);
+      knob.appendChild(dot);
+      knob.appendChild(hit);
       svg.appendChild(knob);
     }
 
@@ -157,10 +183,12 @@ export class Tree extends ThemableMixin(LitElement) {
 
   private _drawEdge(svg: SVGSVGElement, parent: LayoutNode, child: LayoutNode) {
     const path = document.createElementNS(SVG_NS, "path");
-    // Orthogonal right-angle polyline: horizontal from the merge knob to the
-    // child's column, vertical down/up to the child row.
-    const midX = (parent.x + child.x) / 2;
-    const d = `M ${parent.x} ${parent.y} H ${midX} V ${child.y} H ${child.x}`;
+    // Orthogonal right-angle polyline: vertical from the merge knob down/up to
+    // the child's row at the parent's own column, then horizontal to the
+    // child. Because leaves are packed in traversal order and every merge sits
+    // between its children's rows, routing the connector at the parent's column
+    // guarantees no two segments cross.
+    const d = `M ${parent.x} ${parent.y} V ${child.y} H ${child.x}`;
     path.setAttribute("d", d);
     path.setAttribute("class", "edge");
     svg.appendChild(path);
@@ -216,8 +244,18 @@ export class Tree extends ThemableMixin(LitElement) {
       }
 
       .knob {
-        fill: hsl(215, 60%, 45%);
         cursor: default;
+      }
+
+      .knob-dot {
+        fill: hsl(215, 60%, 45%);
+      }
+
+      /* Invisible circle enlarging the hover area for the knob tooltip. */
+      .knob-hit {
+        fill: transparent;
+        stroke: none;
+        pointer-events: all;
       }
 
       .label {

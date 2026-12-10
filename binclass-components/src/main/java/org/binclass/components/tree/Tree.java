@@ -23,9 +23,10 @@ import org.jspecify.annotations.NullMarked;
 /**
  * Vaadin wrapper for the {@code binclass-tree} web component.
  * <p>
- * Renders a binary dendrogram as SVG: orthogonal branches, knob dots at every
- * branching point, inline labels on leaves and native {@code <title>} tooltips
- * on knobs. The whole flat node list is pushed to the client under the
+ * Renders a binary dendrogram as SVG: orthogonal branches routed so no two
+ * segments cross, knob dots at every branching point with an enlarged invisible
+ * hover area, inline labels on leaves and native {@code <title>} tooltips on
+ * knobs. The whole flat node list is pushed to the client under the
  * {@code model} property; when bound through a reactive {@link ValueSignal} it
  * travels reactively instead of being set individually.
  * </p>
@@ -47,6 +48,19 @@ public class Tree extends Component {
      * component.
      */
     public static final int TOP_MARGIN = 24;
+
+    /**
+     * Radius (in pixels) of the visible knob dot drawn at each merge point,
+     * mirroring {@code KNOB_RADIUS} in the {@code binclass-tree} web component.
+     */
+    public static final int KNOB_RADIUS = 6;
+
+    /**
+     * Radius (in pixels) of the invisible circle around a knob that enlarges
+     * the hover area so the native tooltip is raised easily, mirroring
+     * {@code KNOB_HIT_RADIUS} in the {@code binclass-tree} web component.
+     */
+    public static final int KNOB_HIT_RADIUS = 14;
 
     @Nullable
     private ValueSignal<TreeModel> modelSignal;
