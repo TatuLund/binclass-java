@@ -1682,8 +1682,15 @@ table text updates. (Graph rendering already covered in `binclass-components`.)
 
 ## 14. Display L — Data Generator (`GenerateCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Data Generator")` title and a placeholder body
-> (`id="generate-body"`). The parameter form, summary text and preview grid described below are not yet built.
+> **Status:** built — `RouteGenerateView` (`@Route("generate")`) renders the upload-driven params form (`#generate-params` with a
+> two-file `Upload` (`#generate-uploader`, exactly like §11/§15), the `#vecs-to-gen` vector-count `IntegerField` [1, 10000], the
+> `#unique-vectors` checkbox and the `#data-gen-type` `RadioButtonGroup` (RAND/MARKOV/BERN)), the JSoup-sanitized summary
+> (`#generate-summary`), the `DownloadAnchor` (`#generate-download`, streaming `VectorWriter.writeWithHeader` as `generated.dat`)
+> and the lazy preview `Grid` (`#generate-preview`, lazy `BackEndDataProvider`, name | id | vector columns, one `Vector`
+> component per row). `GenerateViewModel` (synchronous, no EventBus — mirrors `CentroidViewModel`) dispatches to
+> `DataGenerator.vectorGen`/`markovGen`/`bernoulliGen` (BERN wrapping the reference in a single-cluster `new Partition(1)`),
+> passing the new `uniqueVectors` flag through to all three overloads so the CLI's `-u` option now changes the CLI output too.
+> Covered by `GenerateViewModelTest` and `RouteGenerateViewBrowserlessTest`; no Playwright IT (confirmed).
 
 Produce synthetic binary vectors (RAND / MARKOV / BERN) from the reference data. Output feeds other displays. The CLI's
 `GenerateCommand` derives the header/data pair from a single `<filebase>`; the UI mirrors this with a two-file `Upload`,
@@ -2016,11 +2023,10 @@ The report was reorganized so dense tables stay compact instead of forcing exten
 
 ## 18. Cross-cutting concerns
 
-> **Status:** mostly wired — the built displays (§3 … §7, §9, §12, §15, §16) each expose a ViewModel with `ValueSignal`
+> **Status:** mostly wired — the built displays (§3 … §7, §9 … §12, §14 … §16) each expose a ViewModel with `ValueSignal`
 > binding, `canRun()` validation reflected on the *Run* button, and `DownloadAnchor` result controls; §18.8's help dialog is
 > implemented for all routes. Still missing: the per-user search gate (§1.7/§18.2) and everything specific to the skeleton
-> displays (Bootstrap §10, Centroids §11, Data Generator §14) — add per those displays as
-> their chapters are implemented.
+> display (Bootstrap §10) — add per those displays as their chapters are implemented.
 
 ### 18.1 Routing & `@Layout`
 - `MainLayout extends AppLayout` annotated `@Layout`; every display view is a `@Route("…")` `VerticalLayout`.

@@ -70,12 +70,14 @@ public class GenerateCommand implements BaseCommand {
         case 1:
             // RAND - random binary vectors from reference set
             log.info("Using random vector generation");
-            generated = DataGenerator.vectorGen(vectorSet, vecsToGen);
+            generated = DataGenerator.vectorGen(vectorSet, vecsToGen,
+                    uniqueVectors);
             break;
         case 2:
             // MARKOV - Markov chain sequences
             log.info("Using Markov chain generation");
-            generated = DataGenerator.markovGen(vectorSet, vecsToGen);
+            generated = DataGenerator.markovGen(vectorSet, vecsToGen,
+                    uniqueVectors);
             break;
         case 3:
             // BERN - Bernoulli model from partition
@@ -84,7 +86,8 @@ public class GenerateCommand implements BaseCommand {
             for (BinaryVector bv : vectorSet) {
                 partition.getElements(1).add(bv);
             }
-            generated = DataGenerator.bernoulliGen(partition, vecsToGen);
+            generated = DataGenerator.bernoulliGen(partition, vecsToGen,
+                    uniqueVectors);
             break;
         default:
             throw new IllegalArgumentException(

@@ -7,7 +7,9 @@ import static org.mockito.Mockito.*;
 
 import java.util.HashMap;
 
+import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
+import org.binclass.algorithms.generate.DataGenerator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -130,6 +132,60 @@ class GenerateCommandTest {
             int result = command.execute(args);
 
             assertEquals(0, result);
+        }
+    }
+
+    @Test
+    void testUniqueVectorsFlagReachesRandomGenerator() throws Exception {
+        // Setup - custom count with the unique flag present
+        TestUtils.setupOptions(args,
+                TestUtils.createOptions("-v", "50", "-u", ""));
+        VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
+
+        try (var mockedLoader = mockStatic(DataLoader.class);
+                var mockedGenerator = mockStatic(DataGenerator.class)) {
+            mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
+                    .thenReturn(mockVectorSet);
+            mockedGenerator
+                    .when(() -> DataGenerator.vectorGen(mockVectorSet, 50,
+                            true))
+                    .thenReturn(mockVectorSet);
+
+            // Execute - the -u flag must reach the generator call instead of
+            // being log-only
+            int result = command.execute(args);
+
+            assertEquals(0, result);
+            mockedGenerator.verify(() -> DataGenerator.vectorGen(
+                    mockVectorSet, 50, true));
+        }
+    }
+
+    @Test
+    void testUniqueVectorsFlagReachesBernoulliGenerator() throws Exception {
+        // Setup - Bernoulli model (type 3) with the unique flag present
+        TestUtils.setupOptions(args,
+                TestUtils.createOptions("-v", "50", "-G", "3", "-u", ""));
+        VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
+
+        try (var mockedLoader = mockStatic(DataLoader.class);
+                var mockedGenerator = mockStatic(DataGenerator.class)) {
+            mockedLoader.when(() -> DataLoader.loadVectors(anyString()))
+                    .thenReturn(mockVectorSet);
+            mockedGenerator
+                    .when(() -> DataGenerator.bernoulliGen(
+                            any(Partition.class), anyInt(), anyBoolean()))
+                    .thenReturn(mockVectorSet);
+
+            // Execute - the command wraps the reference set in a
+            // single-cluster partition and passes the flag through
+            int result = command.execute(args);
+
+            assertEquals(0, result);
+            mockedGenerator.verify(() -> DataGenerator.bernoulliGen(
+                    argThat(p -> p.size() == 1
+                            && p.getElements(1).size() == 3),
+                    eq(50), eq(true)));
         }
     }
 

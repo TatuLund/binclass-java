@@ -6,6 +6,10 @@ package org.binclass.algorithms.generate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
@@ -138,6 +142,81 @@ final class DataGeneratorTest {
     void vectorGenWithNullVectors() {
         assertThrows(NullPointerException.class,
                 () -> DataGenerator.vectorGen(null, 5));
+    }
+
+    // uniqueVectors overloads
+
+    @Test
+    void vectorGenWithUniqueFlagDropsDuplicates() {
+        // A length-1 reference admits only the patterns "0" and "1", so
+        // generating 50 random vectors and deduplicating keeps at most 2.
+        VectorSet vectors = new VectorSet();
+        vectors.addElement(new BinaryVector(new int[] { 1 }, 1));
+
+        VectorSet result = DataGenerator.vectorGen(vectors, 50, true);
+
+        assertTrue(result.size() <= 2);
+        assertNoDuplicateBits(result);
+        for (BinaryVector generated : result) {
+            assertEquals(1, generated.getLength()); // Length preserved
+        }
+    }
+
+    @Test
+    void vectorGenWithoutUniqueFlagKeepsAllGeneratedVectors() {
+        // The existing two-arg signature must keep every generated vector
+        // even when bit patterns repeat (VectorSet dedupes by identity).
+        VectorSet vectors = new VectorSet();
+        vectors.addElement(new BinaryVector(new int[] { 1 }, 1));
+
+        VectorSet result = DataGenerator.vectorGen(vectors, 50);
+
+        assertEquals(50, result.size());
+    }
+
+    @Test
+    void markovGenWithUniqueFlagDropsDuplicates() {
+        // Reference vectors "00" and "11" teach P(0->1) = 0 and P(1->1) = 1,
+        // so every generated vector is deterministically "00" and
+        // deduplication collapses the whole set to a single vector.
+        VectorSet vectors = new VectorSet();
+        vectors.addElement(new BinaryVector(new int[] { 0, 0 }, 2));
+        vectors.addElement(new BinaryVector(new int[] { 1, 1 }, 2));
+
+        VectorSet result = DataGenerator.markovGen(vectors, 50, true);
+
+        assertEquals(1, result.size());
+        assertNoDuplicateBits(result);
+        for (BinaryVector generated : result) {
+            assertArrayEquals(new int[] { 0, 0 }, generated.getEl());
+        }
+    }
+
+    @Test
+    void bernoulliGenWithUniqueFlagDropsDuplicates() {
+        // The centroid of {1, 0} is [0.25, 0.0]: bit 1 is generated 0 with
+        // probability 1, so only the "00"/"10" patterns can occur and
+        // deduplication keeps at most 2.
+        Partition partition = createPartition(new int[][] { { 1, 0 } },
+                new int[] { 4 });
+
+        VectorSet result = DataGenerator.bernoulliGen(partition, 50, true);
+
+        assertTrue(result.size() <= 2);
+        assertNoDuplicateBits(result);
+    }
+
+    /**
+     * Asserts the set holds no two vectors with identical bits — the
+     * equality-by-bit-content semantics of the {@code uniqueVectors} flag.
+     */
+    private static void assertNoDuplicateBits(VectorSet vectors) {
+        Set<String> seen = new HashSet<>();
+        for (BinaryVector bv : vectors) {
+            assertTrue(seen.add(Arrays.toString(bv.getEl())),
+                    "duplicate vector found: "
+                            + Arrays.toString(bv.getEl()));
+        }
     }
 
     // Helper methods

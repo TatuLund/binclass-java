@@ -59,10 +59,10 @@ public final class BootstrapEngine {
      * <p>
      * Each of {@code numTrials} trials builds a fresh {@link Partition}, seeds
      * its centroids from k uniformly random input vectors, runs one standard
-     * GLA pass and scores the result with stochastic complexity over the non-empty
-     * cluster count (degenerate single-cluster results are treated as the worst
-     * model). The best partition and its centroids are copied on every
-     * improvement. After every trial a {@link BootstrapProgress} event is
+     * GLA pass and scores the result with stochastic complexity over the
+     * non-empty cluster count (degenerate single-cluster results are treated as
+     * the worst model). The best partition and its centroids are copied on
+     * every improvement. After every trial a {@link BootstrapProgress} event is
      * posted; best-partition snapshots use {@link SearchBestPartition},
      * completion posts {@link SearchCompleted} and failure posts
      * {@link SearchError} before the exception is rethrown.
