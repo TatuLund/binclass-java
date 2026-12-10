@@ -17,9 +17,9 @@ import org.junit.jupiter.api.Test;
 /**
  * Unit tests for {@link BootstrapParametersForm} (PRD §10.2): the form maps to
  * the engine configuration with k = K (the C parser's {@code +1} was a
- * trashcan-slot offset the Java engine does not need), a trial count clamped
- * to at least one, propagated distance/centroid codes and flags, and a
- * heuristic pinned to standard GLA.
+ * trashcan-slot offset the Java engine does not need), a trial count clamped to
+ * at least one, propagated distance/centroid codes and flags, and a heuristic
+ * pinned to standard GLA.
  */
 class BootstrapParametersFormTest {
 

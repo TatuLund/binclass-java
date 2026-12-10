@@ -1382,8 +1382,15 @@ The **engine produces** events (§1.2), the VM only listens (same pattern as `Cu
 
 ## 11. Display I — Centroid Manager (`CentroidCommand`)
 
-> **Status:** skeleton view implemented — `VerticalLayout` with an `H1("Centroid Manager")` title and a placeholder body
-> (`id="centroids-body"`). The parameter form, summary text, grid and translator described below are not yet built.
+> **Status:** built — `RouteCentroidView` (`@Route("centroids")`) renders the upload-driven params form (`#centroid-params` with a
+> two-file `Upload`, the `-R` rounded checkbox and the *Run* button gated on `validatePartition()` + a clean partition parse), the
+> JSoup-sanitized summary (`#centroid-summary`, carrying k, vector length and the rounded flag), the `DownloadAnchor`
+> (`#centroids-download`, `CentroidWriter.toBytes`) and a stock Vaadin `Grid` (`#centroids-grid`) whose label column carries each
+> class's dominant vector name as a cell tooltip followed by one `%.4f` probability column per bit.
+> `CentroidViewModel` (synchronous, no EventBus) parses the partition at the shared header offsets, sizes
+> `InfiniteCentroids(k, length)` from the first non-empty cluster, recomputes with `GLAEngine.recomputeCentroids(partition,
+> centroids, rounded, partition.getNumberOfVectors())` and emits the row labels alongside the result. Covered by
+> `CentroidViewModelTest` and `RouteCentroidViewBrowserlessTest`; no Playwright IT (confirmed).
 
 Compute centroids from an existing `.partition` file (per-bit frequency average), optionally rounded. The CLI's
 `CentroidCommand` derives both the partition (`<filebase>.partition`) and its header (`<filebase>.header`/`.hdr`) from a single
