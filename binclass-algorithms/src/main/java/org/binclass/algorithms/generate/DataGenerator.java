@@ -35,9 +35,9 @@ import org.binclass.algorithms.core.VectorSet;
  * <li>{@link #randomGen(int)} — generates a single random binary vector of
  * specified length</li>
  * </ul>
- * Each generator also has a {@code uniqueVectors} overload that drops
- * duplicate vectors (equality by bit content) before returning, mirroring the
- * C {@code unique_vectors} filter.
+ * Each generator also has a {@code uniqueVectors} overload that drops duplicate
+ * vectors (equality by bit content) before returning, mirroring the C
+ * {@code unique_vectors} filter.
  * </p>
  */
 public final class DataGenerator {
@@ -89,8 +89,8 @@ public final class DataGenerator {
      * <p>
      * Equivalent to {@link #bernoulliGen(Partition, int)} except that when
      * {@code uniqueVectors} is true, vectors with duplicate bit content
-     * (equality by bit pattern, keeping the first occurrence) are removed
-     * from the returned set, mirroring C's {@code unique_vectors} filter in
+     * (equality by bit pattern, keeping the first occurrence) are removed from
+     * the returned set, mirroring C's {@code unique_vectors} filter in
      * {@code gendat.c}. The filter post-processes the generated vectors — at
      * most {@code amount * k} are produced, so the result may hold fewer than
      * {@code amount} vectors per cluster when duplicates occur.
@@ -178,8 +178,8 @@ public final class DataGenerator {
      * <p>
      * Equivalent to {@link #markovGen(VectorSet, int)} except that when
      * {@code uniqueVectors} is true, vectors with duplicate bit content
-     * (equality by bit pattern, keeping the first occurrence) are removed
-     * from the returned set, mirroring C's {@code unique_vectors} filter in
+     * (equality by bit pattern, keeping the first occurrence) are removed from
+     * the returned set, mirroring C's {@code unique_vectors} filter in
      * {@code gendat.c}. The filter post-processes the generated vectors — at
      * most {@code amount} are produced, so the result may hold fewer vectors
      * when duplicates occur.
@@ -265,8 +265,8 @@ public final class DataGenerator {
      * <p>
      * Equivalent to {@link #vectorGen(VectorSet, int)} except that when
      * {@code uniqueVectors} is true, vectors with duplicate bit content
-     * (equality by bit pattern, keeping the first occurrence) are removed
-     * from the returned set, mirroring C's {@code unique_vectors} filter in
+     * (equality by bit pattern, keeping the first occurrence) are removed from
+     * the returned set, mirroring C's {@code unique_vectors} filter in
      * {@code gendat.c}. The filter post-processes the generated vectors — at
      * most {@code amount} are produced, so the result may hold fewer vectors
      * when duplicates occur.
@@ -353,14 +353,14 @@ public final class DataGenerator {
      * <p>
      * Java's {@link VectorSet} deduplicates by object identity only, so
      * generated vectors carrying identical bits would otherwise all be kept;
-     * this helper implements the C {@code unique_vectors} semantics used by
-     * the generators' {@code uniqueVectors} overloads.
+     * this helper implements the C {@code unique_vectors} semantics used by the
+     * generators' {@code uniqueVectors} overloads.
      * </p>
      *
      * @param vectors
      *            the vectors to filter
-     * @return a new VectorSet holding one vector per distinct bit pattern,
-     *         in first-seen order
+     * @return a new VectorSet holding one vector per distinct bit pattern, in
+     *         first-seen order
      */
     private static VectorSet dedupeByContent(VectorSet vectors) {
         VectorSet unique = new VectorSet();
