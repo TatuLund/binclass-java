@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.bootstrap.BootstrapConfig;
 import org.binclass.algorithms.bootstrap.BootstrapEngine;
 import org.binclass.algorithms.bootstrap.BootstrapResult;
+import org.binclass.algorithms.bootstrap.BootstrapResult.Stats;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.eventbus.EventBus;
 import org.binclass.algorithms.events.AbstractEvent;
@@ -58,6 +59,14 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
     private final ValueSignal<Boolean> running;
     private final ValueSignal<MultiFileMemoryBuffer.UploadValidation> uploadValid;
     private final ValueSignal<String> statsText;
+
+    /**
+     * The statistical summary of the most recent completed run, rendered by the
+     * Bootstrap display's stats table; {@code null} while no run has completed
+     * (or when a new one starts).
+     */
+    private final ValueSignal<@Nullable Stats> statsResult;
+
     private final ValueSignal<Boolean> resultAvailable = new ValueSignal<>(
             false);
 
@@ -101,7 +110,7 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
     private BootstrapParametersForm form;
 
     // Raw parameter value signals bound two-way by the view.
-    private final ValueSignal<Integer> bootstrapK = new ValueSignal<>(1);
+    private final ValueSignal<Integer> bootstrapK = new ValueSignal<>(2);
     private final ValueSignal<Integer> bootstrapSize = new ValueSignal<>(50);
     private final ValueSignal<Double> epsilon = new ValueSignal<>(0.001);
     private final ValueSignal<Integer> bootstrapI = new ValueSignal<>(0);
@@ -122,6 +131,7 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
         this.uploadValid = new ValueSignal<>(
                 new MultiFileMemoryBuffer.UploadValidation(false, ""));
         this.statsText = new ValueSignal<>("");
+        this.statsResult = new ValueSignal<>(null);
         this.partitionModel = new ValueSignal<>(emptyPartition());
         this.formValid = Signal.computed(() -> {
             BootstrapParametersForm snapshot = parameters().get();
@@ -231,11 +241,20 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
     }
 
     /**
-     * Returns the signal holding the JSoup-plain stats summary text (built by
-     * {@link BootstrapViewTranslator#toStatsText}) or the failure message.
+     * Returns the signal holding the JSoup-plain run-status text (data load
+     * confirmation, per-trial progress, or the failure message). The
+     * statistical summary itself is carried by {@link #statsResult()}.
      */
     public ValueSignal<String> statsText() {
         return statsText;
+    }
+
+    /**
+     * Returns the signal holding the statistical summary of the most recent
+     * completed run, or {@code null} when none exists yet.
+     */
+    public ValueSignal<@Nullable Stats> statsResult() {
+        return statsResult;
     }
 
     /** Returns the signal tracking whether a completed result exists. */
@@ -311,6 +330,8 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
         progress.set(0.0);
         statsText.set("Bootstrap analysis started…");
 
+        statsResult.update(_ -> null);
+
         BootstrapParametersForm boundForm = Signal.untracked(
                 () -> parameters().get());
         BootstrapConfig config = boundForm.toConfig(vectorSet.size());
@@ -326,8 +347,8 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
                     }
                     finished = true;
                     lastResult = result;
-                    statsText.set(BootstrapViewTranslator.toStatsText(
-                            result.stats()));
+                    statsText.set("Bootstrap analysis finished.");
+                    statsResult.update(_ -> result.stats());
                     graphModel.update(_ -> toHistogram(result));
                     partitionModel.update(_ -> toPartitionModel(result));
                     resultAvailable.update(_ -> true);

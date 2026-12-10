@@ -203,7 +203,7 @@ public class BootstrapCommandTest {
 
     @Test
     void testExecuteWithBootstrapK() throws Exception {
-        // Setup - bootstrap K=2 (will use k=3 in GLA)
+        // Setup - bootstrap K=2 (the engine clusters into exactly 2 groups)
         TestUtils.setupOptions(args, TestUtils.createOptions("-K", "2"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);
 
@@ -399,8 +399,10 @@ public class BootstrapCommandTest {
         // <filebase>.par. GLA is mocked to produce a two-cluster partition so
         // that stochastic complexity is finite and a best partition is chosen.
         String filebase = tempDir.resolve("out").toString();
+        // -K 2 gives the engine a two-cluster partition, matching the two
+        // non-empty clusters the mocked GLA populates below.
         TestUtils.setupOptions(args,
-                TestUtils.createOptions("-P", "", "-N", "1", "-K", "1",
+                TestUtils.createOptions("-P", "", "-N", "1", "-K", "2",
                         "filebase", filebase));
 
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(3, 10);

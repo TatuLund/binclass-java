@@ -35,6 +35,7 @@ public class GraphView extends VerticalLayout {
         add(createSingleValueSection());
         add(createNoMinimumSection());
         add(createCustomValueLabelSection());
+        add(createHistogramSection());
     }
 
     private VerticalLayout createNarrowSection() {
@@ -162,8 +163,8 @@ public class GraphView extends VerticalLayout {
     /**
      * A chart of a non-SC measure (monotonically decreasing codelength-style
      * data) relabelled through the value-label and y-axis-title APIs, so the
-     * scale label, annotations and tooltip carry the measure's name instead
-     * of the "SC" default.
+     * scale label, annotations and tooltip carry the measure's name instead of
+     * the "SC" default.
      */
     private VerticalLayout createCustomValueLabelSection() {
         VerticalLayout section = new VerticalLayout();
@@ -181,6 +182,36 @@ public class GraphView extends VerticalLayout {
                 new GraphPoint(3, 27.5),
                 new GraphPoint(4, 26.0),
                 new GraphPoint(5, 25.0))));
+        section.add(graph);
+
+        return section;
+    }
+
+    /**
+     * A bar histogram of a bootstrap-style SC distribution: fractional x bin
+     * centres must appear verbatim in the scale label, tick labels and
+     * tooltips, and no "k" prefix may survive anywhere on the chart.
+     */
+    private VerticalLayout createHistogramSection() {
+        VerticalLayout section = new VerticalLayout();
+        section.add("Graph — bar histogram (fractional bin centres)");
+
+        Graph graph = new Graph();
+        graph.setId("graph-histogram");
+        graph.setWidth("700px");
+        graph.setHeight("400px");
+        graph.setBar(true);
+        graph.setShowMinimum(false);
+        graph.setValueLabel("Stochastic complexity");
+        graph.getElement().setAttribute("x-axis-title",
+                "Stochastic complexity");
+        graph.getElement().setAttribute("y-axis-title", "Trials");
+        graph.setData(new GraphModel(List.of(
+                new GraphPoint(22.15, 1),
+                new GraphPoint(22.35, 3),
+                new GraphPoint(22.55, 8),
+                new GraphPoint(22.75, 6),
+                new GraphPoint(22.95, 2))));
         section.add(graph);
 
         return section;

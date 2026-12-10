@@ -171,7 +171,7 @@ class GlaViewTranslatorTest {
 
         List<org.binclass.components.graph.GraphPoint> points = model.points();
         assertEquals(3, points.size());
-        assertEquals(1, points.get(0).x());
+        assertEquals(1.0, points.get(0).x(), 0.0);
         assertEquals(10.0, points.get(0).y());
     }
 
@@ -193,8 +193,8 @@ class GlaViewTranslatorTest {
         List<org.binclass.components.graph.GraphPoint> points = model.points();
 
         assertEquals(2, points.size());
-        assertEquals(4, points.get(0).x());
-        assertEquals(6, points.get(1).x());
+        assertEquals(4.0, points.get(0).x(), 0.0);
+        assertEquals(6.0, points.get(1).x(), 0.0);
     }
 
     /** Builds a centroid array of length {@code l} with alternating values. */

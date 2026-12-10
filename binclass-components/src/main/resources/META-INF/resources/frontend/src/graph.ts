@@ -74,6 +74,14 @@ export class Graph extends ThemableMixin(LitElement) {
   @property({ attribute: "show-minimum", type: Boolean })
   showMinimum = true;
 
+  /** When true the points render as a vertical-bar histogram instead of a
+   * connected line, the x coordinates keep their real (possibly fractional)
+   * values in every label, and the "k" prefix is dropped so a distribution
+   * chart is not misread as a class-count curve. Histogram-style uses push
+   * {@code true} under {@code bar}. */
+  @property({ type: Boolean })
+  bar = false;
+
   /** Theme attribute value propagated through the shadow DOM. */
   @property()
   theme: string | null = null;
@@ -249,17 +257,46 @@ export class Graph extends ThemableMixin(LitElement) {
       ((y - yRange.min) / Math.max(1e-9, yRange.max - yRange.min)) *
         (plotBottom - plotTop);
 
-    let path = "";
-    for (const p of points) {
-      const px = scaleX(p.x);
-      const py = scaleY(p.y);
-      path += (path === "" ? "M" : "L") + `${px.toFixed(2)} ${py.toFixed(2)} `;
-    }
-    if (path !== "") {
-      const line = document.createElementNS(SVG_NS, "path");
-      line.setAttribute("d", path.trim());
-      line.setAttribute("class", "line");
-      svg.appendChild(line);
+    if (this.bar) {
+      // Histogram mode: one bar per point spanning from the x-axis baseline
+      // up to the bin count. Bar width is 80% of the x-range mapped to a
+      // minimum tick-to-pixel distance capped per point.
+      const barPx = Math.min(
+        64,
+        Math.max(
+          8,
+          ((plotRight - plotLeft) /
+            Math.max(1, points.length)) *
+            0.8,
+        ),
+      );
+      for (const p of points) {
+        const px = scaleX(p.x);
+        const py = scaleY(p.y);
+        const bar = document.createElementNS(SVG_NS, "rect");
+        bar.setAttribute("x", (px - barPx / 2).toFixed(2));
+        bar.setAttribute("y", py.toFixed(2));
+        bar.setAttribute("width", barPx.toFixed(2));
+        bar.setAttribute(
+          "height",
+          Math.max(0, plotBottom - py).toFixed(2),
+        );
+        bar.setAttribute("class", "bar");
+        svg.appendChild(bar);
+      }
+    } else {
+      let path = "";
+      for (const p of points) {
+        const px = scaleX(p.x);
+        const py = scaleY(p.y);
+        path += (path === "" ? "M" : "L") + `${px.toFixed(2)} ${py.toFixed(2)} `;
+      }
+      if (path !== "") {
+        const line = document.createElementNS(SVG_NS, "path");
+        line.setAttribute("d", path.trim());
+        line.setAttribute("class", "line");
+        svg.appendChild(line);
+      }
     }
 
     // Tracking crosshair element, updated on hover.
@@ -290,7 +327,7 @@ export class Graph extends ThemableMixin(LitElement) {
       knob.setAttribute("r", "5");
       this._title(
         knob,
-        `k = ${minPoint.x}\n${this.valueLabel} = ` +
+        `${this.xValueLabel(minPoint.x)}\n${this.valueLabel} = ` +
           `${this.formatSc(minPoint.y)}`,
       );
       svg.appendChild(knob);
@@ -304,7 +341,12 @@ export class Graph extends ThemableMixin(LitElement) {
         my - 8,
         `${this.valueLabel} = ${this.formatSc(minPoint.y)}`,
       );
-      this._annotation(svg, mx + 6, plotBottom + 32, `k = ${minPoint.x}`);
+      this._annotation(
+        svg,
+        mx + 6,
+        plotBottom + 32,
+        this.xValueLabel(minPoint.x),
+      );
     }
 
     // Hover handling for the tracking crosshair.
@@ -348,7 +390,7 @@ export class Graph extends ThemableMixin(LitElement) {
       guideDot.setAttribute("cy", String(py));
       guideDot.style.display = "";
 
-      const labelK = `k = ${p.x}`;
+      const labelK = this.xValueLabel(p.x);
       const labelSc = `${this.valueLabel} = ${this.formatSc(p.y)}`;
       while (tooltip.firstChild) {
         tooltip.removeChild(tooltip.firstChild);
@@ -412,6 +454,13 @@ export class Graph extends ThemableMixin(LitElement) {
   private _xAxis(points: GraphPoint[]) {
     const minX = Math.min(...points.map((p) => p.x));
     const maxX = Math.max(...points.map((p) => p.x));
+    if (this.bar) {
+      // Histogram mode: the cluster-count steps (2/5/10/20) would squash a
+      // fractional data range onto a single tick, so fall back to the same
+      // friendly nice-tick computation the y-axis uses.
+      const range = this._niceTicks(minX, maxX, 6);
+      return { min: range.min, max: range.max, step: range.spacing };
+    }
     const step = this._xStep(maxX);
     const minTick = Math.floor(minX / step) * step;
     return { min: Math.min(minTick, minX), max: maxX, step };
@@ -527,6 +576,22 @@ export class Graph extends ThemableMixin(LitElement) {
     return value.toFixed(2);
   }
 
+  /** Formats an x-axis value for histogram display: up to two decimals with
+   * trailing zeros dropped, so 22.5 renders "22.5" and 22 renders "22". */
+  private formatX(value: number): string {
+    return String(parseFloat(value.toFixed(2)));
+  }
+
+  /** Tooltip / annotation prefix for an x value. Line charts label the x
+   * axis with the cluster count "k"; histogram mode drops the "k" (which
+   * would misread a distribution chart as a class-count curve) and falls
+   * back to the x-axis title. */
+  private xValueLabel(value: number): string {
+    return this.bar
+      ? `${this.xAxisTitle} = ${this.formatX(value)}`
+      : `k = ${this.formatX(value)}`;
+  }
+
   /** Builds a coarse accessibility summary covering the axis titles, the
    * cluster range and the global-minimum SC value. Returns an empty string so
    * callers can skip setting {@code aria-label} when there is no data yet. */
@@ -537,12 +602,13 @@ export class Graph extends ThemableMixin(LitElement) {
     }
     const minX = Math.min(...points.map((p) => p.x));
     const maxX = Math.max(...points.map((p) => p.x));
-    const range = `[${Math.round(minX)}, ${Math.round(maxX)}]`;
+    const fmt = this.bar ? this.formatX.bind(this) : (v: number) => String(Math.round(v));
+    const range = `[${fmt(minX)}, ${fmt(maxX)}]`;
     if (!this.showMinimum) {
-      return `${this.yAxisTitle} for ${this.xAxisTitle}, cluster range ${range}`;
+      return `${this.yAxisTitle} for ${this.xAxisTitle}, x range ${range}`;
     }
     const minPoint = this._minimumPoint(points);
-    return `${this.yAxisTitle} for ${this.xAxisTitle}, cluster range ` +
+    return `${this.yAxisTitle} for ${this.xAxisTitle}, x range ` +
       `${range}, global minimum ${this.valueLabel} ` +
       `${minPoint ? this.formatSc(minPoint.y) : "n/a"}`;
   }
@@ -597,9 +663,11 @@ export class Graph extends ThemableMixin(LitElement) {
     xLabel.setAttribute("class", "scale-label");
     xLabel.setAttribute("x", String(left));
     xLabel.setAttribute("y", String(top - 6));
-    xLabel.textContent = `k ${Math.round(xRange.min)}–${Math.round(
-      xRange.max,
-    )}`;
+    xLabel.textContent = this.bar
+      ? `${this.xAxisTitle} ${this.formatX(xRange.min)}–${this.formatX(
+          xRange.max,
+        )}`
+      : `k ${Math.round(xRange.min)}–${Math.round(xRange.max)}`;
     svg.appendChild(xLabel);
     // The y-range scale label is right-anchored at the plot's right edge so
     // long labels ("Codelength 15–40") stay fully inside the SVG instead of
@@ -609,8 +677,9 @@ export class Graph extends ThemableMixin(LitElement) {
     yLabel.setAttribute("x", String(right));
     yLabel.setAttribute("y", String(top));
     yLabel.setAttribute("text-anchor", "end");
+    const yLabelValue = this.bar ? this.yAxisTitle : this.valueLabel;
     yLabel.textContent =
-      `${this.valueLabel} ${yRange.min.toFixed(0)}–` +
+      `${yLabelValue} ${yRange.min.toFixed(0)}–` +
       `${yRange.max.toFixed(0)}`;
     svg.appendChild(yLabel);
   }
@@ -638,7 +707,7 @@ export class Graph extends ThemableMixin(LitElement) {
       label.setAttribute("x", String(px));
       label.setAttribute("y", String(bottom + 16));
       label.setAttribute("text-anchor", "middle");
-      label.textContent = String(Math.round(x));
+      label.textContent = this.bar ? this.formatX(x) : String(Math.round(x));
       svg.appendChild(label);
     }
   }
@@ -734,6 +803,11 @@ export class Graph extends ThemableMixin(LitElement) {
         fill: none;
         stroke: hsl(0, 0%, 45%);
         stroke-width: 1.5;
+      }
+
+      .bar {
+        fill: hsl(215, 60%, 45%);
+        opacity: 0.85;
       }
 
       .axis {

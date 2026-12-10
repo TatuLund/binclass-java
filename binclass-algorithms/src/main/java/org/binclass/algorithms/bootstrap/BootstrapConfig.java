@@ -6,7 +6,8 @@ import org.binclass.algorithms.gla.GLAConfig;
  * Immutable configuration for a bootstrap analysis run.
  *
  * @param k
- *            fixed number of clusters (user's {@code -K} value + 1)
+ *            fixed number of clusters (the user's {@code -K} value; unlike the
+ *            C parser, no extra slot is reserved for a trashcan)
  * @param numTrials
  *            number of bootstrap trials (clamped to at least one)
  * @param resampleCount

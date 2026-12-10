@@ -44,12 +44,12 @@ public class Graph extends Component implements HasSize {
     public static final String PROPERTY_MODEL = "model";
 
     /**
-     * Property name under which the show-minimum flag is pushed to the
-     * client. It mirrors the camelCase {@code showMinimum} field of the web
-     * component (whose observed {@code show-minimum} attribute feeds that
-     * same field); pushing {@code false} hides the global-minimum knob, its
-     * crosshairs and the axis annotations. A dashed {@code show-minimum}
-     * JS property, by contrast, would never reach the Lit field.
+     * Property name under which the show-minimum flag is pushed to the client.
+     * It mirrors the camelCase {@code showMinimum} field of the web component
+     * (whose observed {@code show-minimum} attribute feeds that same field);
+     * pushing {@code false} hides the global-minimum knob, its crosshairs and
+     * the axis annotations. A dashed {@code show-minimum} JS property, by
+     * contrast, would never reach the Lit field.
      */
     public static final String PROPERTY_SHOW_MINIMUM = "showMinimum";
 
@@ -162,14 +162,14 @@ public class Graph extends Component implements HasSize {
     /**
      * Controls whether the global-minimum affordance (the highlighted minimum
      * point with crosshairs to both axes and its axis annotations) is drawn.
-     * Enabled by default, which suits the SC-vs-k curve the component was
-     * built for; histogram-style charts where the minimum carries no meaning
-     * should pass {@code false}. Pushing a new value triggers a redraw.
+     * Enabled by default, which suits the SC-vs-k curve the component was built
+     * for; histogram-style charts where the minimum carries no meaning should
+     * pass {@code false}. Pushing a new value triggers a redraw.
      * <p>
      * The flag travels as a Flow property under the camelCase
-     * {@code showMinimum} name so it lands on the web component's Lit field;
-     * a Flow property set under the dashed {@code show-minimum} name would
-     * only create an unread JS property on the element.
+     * {@code showMinimum} name so it lands on the web component's Lit field; a
+     * Flow property set under the dashed {@code show-minimum} name would only
+     * create an unread JS property on the element.
      * </p>
      *
      * @param show
@@ -184,24 +184,63 @@ public class Graph extends Component implements HasSize {
     /**
      * Returns whether the global-minimum affordance is drawn.
      *
-     * @return {@code true} when the minimum-point knob and crosshairs are
-     *         shown (the default), {@code false} when suppressed
+     * @return {@code true} when the minimum-point knob and crosshairs are shown
+     *         (the default), {@code false} when suppressed
      */
     public boolean isShowMinimum() {
         return showMinimum;
     }
 
     /**
+     * Property name under which the histogram flag is pushed to the client. It
+     * mirrors the camelCase {@code bar} field of the web component: pushing
+     * {@code true} renders the points as a vertical-bar histogram instead of a
+     * connected line and drops every hardcoded "k" prefix from the axis labels,
+     * ticks and tooltips so a distribution chart is not misread as a
+     * class-count curve.
+     */
+    public static final String PROPERTY_BAR = "bar";
+
+    private boolean bar = false;
+
+    /**
+     * Controls whether the points render as a vertical-bar histogram instead of
+     * a connected line. Histogram mode also keeps the real (possibly
+     * fractional) x coordinates in every label, tick and tooltip, since a
+     * distribution of e.g. stochastic-complexity values must not be labelled "k
+     * 20–23" or "k = 22.5". Disabled by default, which suits the SC-vs-k curve
+     * the component was built for. Pushing a new value triggers a redraw.
+     *
+     * @param bar
+     *            {@code true} to draw vertical bars per point, {@code false}
+     *            for the connected-line default
+     */
+    public void setBar(boolean bar) {
+        this.bar = bar;
+        getElement().setProperty(PROPERTY_BAR, bar);
+    }
+
+    /**
+     * Returns whether the chart draws vertical bars per point.
+     *
+     * @return {@code true} in histogram mode, {@code false} for the default
+     *         connected-line rendering
+     */
+    public boolean isBar() {
+        return bar;
+    }
+
+    /**
      * Sets the display name of the plotted measure. The label prefixes the
      * top-right axis-range scale label, the minimum-point annotations and the
      * hover tooltip, so a chart of Shannon entropy or codelength no longer
-     * mislabels its series as "SC". Defaults to {@code "SC"}, which matches
-     * the stochastic-complexity curve the component was built for.
+     * mislabels its series as "SC". Defaults to {@code "SC"}, which matches the
+     * stochastic-complexity curve the component was built for.
      * <p>
      * The label travels as a Flow property under the camelCase
-     * {@code valueLabel} name so it lands on the web component's Lit field;
-     * the dashed {@code value-label} name would only create an unread JS
-     * property on the element.
+     * {@code valueLabel} name so it lands on the web component's Lit field; the
+     * dashed {@code value-label} name would only create an unread JS property
+     * on the element.
      * </p>
      *
      * @param label
@@ -223,9 +262,9 @@ public class Graph extends Component implements HasSize {
     }
 
     /**
-     * Sets the rotated y-axis title of the chart. Charts of measures other
-     * than stochastic complexity should retitle it so the axis is not
-     * mislabeled. Pushing a new value triggers a redraw by the client.
+     * Sets the rotated y-axis title of the chart. Charts of measures other than
+     * stochastic complexity should retitle it so the axis is not mislabeled.
+     * Pushing a new value triggers a redraw by the client.
      *
      * @param title
      *            the y-axis title; {@code null} hides the title

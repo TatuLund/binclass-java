@@ -116,7 +116,7 @@ class SemiCumulativeViewModelTest {
         GraphModel model = viewModel.graphPoints().peek();
         List<GraphPoint> points = model.points();
         assertEquals(1, points.size());
-        assertEquals(2, points.get(0).x());
+        assertEquals(2.0, points.get(0).x(), 0.0);
         assertEquals(12.5, points.get(0).y());
     }
 

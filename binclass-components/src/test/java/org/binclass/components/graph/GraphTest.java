@@ -26,19 +26,29 @@ class GraphTest {
 
     @Test
     void graphPointStoresCoordinates() {
-        GraphPoint point = new GraphPoint(3, 24.5);
-        assertEquals(3, point.x());
+        GraphPoint point = new GraphPoint(3.0, 24.5);
+        assertEquals(3.0, point.x(), 0.0);
         assertEquals(24.5, point.y(), 0.0);
     }
 
     @Test
     void graphPointRejectsNonFiniteY() {
         assertThrows(IllegalArgumentException.class,
-                () -> new GraphPoint(1, Double.NaN));
+                () -> new GraphPoint(1.0, Double.NaN));
         assertThrows(IllegalArgumentException.class,
-                () -> new GraphPoint(1, Double.POSITIVE_INFINITY));
+                () -> new GraphPoint(1.0, Double.POSITIVE_INFINITY));
         assertThrows(IllegalArgumentException.class,
-                () -> new GraphPoint(1, Double.NEGATIVE_INFINITY));
+                () -> new GraphPoint(1.0, Double.NEGATIVE_INFINITY));
+    }
+
+    @Test
+    void graphPointRejectsNonFiniteX() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new GraphPoint(Double.NaN, 1.0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GraphPoint(Double.POSITIVE_INFINITY, 1.0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GraphPoint(Double.NEGATIVE_INFINITY, 1.0));
     }
 
     // --- GraphModel ------------------------------------------------------
@@ -156,16 +166,16 @@ class GraphTest {
     void getPointsReturnsFlatListOfPointMaps() {
         Graph graph = new Graph();
         graph.setData(new GraphModel(List.of(
-                new GraphPoint(1, 30.0),
-                new GraphPoint(2, 25.0))));
+                new GraphPoint(1.0, 30.0),
+                new GraphPoint(2.0, 25.0))));
 
         List<Map<String, Object>> points = graph.getPoints();
         assertEquals(2, points.size());
 
         Map<String, Object> first = points.get(0);
-        assertEquals(1, (Integer) first.get("x"));
+        assertEquals(1.0, (Double) first.get("x"), 0.0);
         assertEquals(30.0, (Double) first.get("y"), 0.0);
-        assertEquals(2, (Integer) points.get(1).get("x"));
+        assertEquals(2.0, (Double) points.get(1).get("x"), 0.0);
     }
 
     @Test

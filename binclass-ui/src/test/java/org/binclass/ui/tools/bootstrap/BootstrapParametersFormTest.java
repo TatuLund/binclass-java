@@ -16,9 +16,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Unit tests for {@link BootstrapParametersForm} (PRD §10.2): the form maps to
- * the engine configuration with k = K + 1, a trial count clamped to at least
- * one, propagated distance/centroid codes and flags, and a heuristic pinned to
- * standard GLA.
+ * the engine configuration with k = K (the C parser's {@code +1} was a
+ * trashcan-slot offset the Java engine does not need), a trial count clamped
+ * to at least one, propagated distance/centroid codes and flags, and a
+ * heuristic pinned to standard GLA.
  */
 class BootstrapParametersFormTest {
 
@@ -26,7 +27,8 @@ class BootstrapParametersFormTest {
     void defaultsMatchCommandDefaults() {
         BootstrapParametersForm form = BootstrapParametersForm.defaults();
 
-        assertEquals(1, form.bootstrapK());
+        // K defaults to the smallest non-degenerate cluster count.
+        assertEquals(2, form.bootstrapK());
         assertEquals(50, form.bootstrapSize());
         assertEquals(0.001, form.epsilon(), 1e-12);
         assertEquals(0, form.bootstrapI());
@@ -38,15 +40,15 @@ class BootstrapParametersFormTest {
     }
 
     @Test
-    void toConfigUsesKPlusOneAndClampedTrialCount() {
+    void toConfigUsesKDirectlyAndClampedTrialCount() {
         BootstrapParametersForm form = new BootstrapParametersForm(4, 10,
                 0.01, 3, DistanceType.HAMMING, CentroidType.CLASSIC, false,
                 false);
 
         BootstrapConfig config = form.toConfig(42);
 
-        // k = K + 1 mirrors the C parser and the CLI command.
-        assertEquals(5, config.k());
+        // k = K 1:1 — no trashcan slot is reserved in Java partitions.
+        assertEquals(4, config.k());
         assertEquals(10, config.numTrials());
         assertEquals(3, config.resampleCount());
     }

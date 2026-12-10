@@ -25,6 +25,7 @@ import com.vaadin.browserless.ViewPackages;
 
 import org.binclass.algorithms.events.BootstrapProgress;
 import org.binclass.components.download.DownloadAnchor;
+import org.binclass.components.graph.Graph;
 import org.binclass.components.graph.GraphModel;
 import org.binclass.components.partition.PartitionModel;
 import org.binclass.ui.MainLayout;
@@ -186,17 +187,36 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
         runPendingSignalsTasks();
         assertFalse(vm.running().peek(), "Run should have completed");
 
-        assertNotNull(vm.result(), "A completed run must produce a result; "
+        var result = vm.result();
+        assertNotNull(result, "A completed run must produce a result; "
                 + "running=" + vm.running().peek() + ", statsText="
                 + vm.statsText().peek());
-        assertEquals(2, vm.result().scValues().size());
+        assertEquals(2, result.scValues().size());
         assertTrue(vm.resultAvailable().peek());
-        assertTrue(vm.statsText().peek().contains("Trials: 2"));
 
-        // The SC histogram holds one bar per fixed-width bin.
+        // The statistical summary renders as a labelled table row per
+        // statistic instead of one continuous text line.
+        assertNotNull(vm.statsResult().peek(),
+                "a completed run must publish its stats for the table");
+        BootstrapStatsTable statsTable = find(BootstrapStatsTable.class)
+                .withId("bootstrap-stats").single();
+        assertTrue(statsTable.isVisible(),
+                "the stats table must become visible once the run completes");
+        assertEquals("2", statsTable.valueOf("Trials"));
+        assertFalse(statsTable.valueOf("Mean SC").isEmpty());
+
+        // The SC histogram holds one bar per fixed-width bin and renders in
+        // histogram (bar) mode: the x axis holds real SC bin centres, so a
+        // hardcoded "k" prefix must never appear again (Graph + labels).
         GraphModel graph = vm.graphModel().peek();
         assertNotNull(graph);
         assertFalse(graph.points().isEmpty());
+        Graph scGraph = find(Graph.class).withId("sc-graph").single();
+        assertTrue(scGraph.isBar(), "the SC distribution must render as a "
+                + "bar histogram, not an SC-vs-k line");
+        assertFalse(scGraph.isShowMinimum(),
+                "the minimum-knob affordance carries no meaning for a "
+                        + "distribution");
 
         PartitionModel partition = vm.partitionModel().peek();
         assertNotNull(partition);

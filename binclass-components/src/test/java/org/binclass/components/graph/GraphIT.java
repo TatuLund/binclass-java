@@ -64,7 +64,7 @@ class GraphIT extends ComponentIT {
     private void waitForGraphsRendered(Page page) {
         for (String id : List.of("graph-narrow", "graph-wide", "graph-interior",
                 "graph-endpoint", "graph-flat", "graph-single",
-                "graph-no-min", "graph-custom-label")) {
+                "graph-no-min", "graph-custom-label", "graph-histogram")) {
             page.waitForSelector("#" + id + " .canvas");
         }
     }
@@ -360,8 +360,8 @@ class GraphIT extends ComponentIT {
 
     /**
      * Reads the y attributes of the k annotation, an x tick label and the
-     * x-axis title of the endpoint demo graph so their vertical ordering can
-     * be asserted.
+     * x-axis title of the endpoint demo graph so their vertical ordering can be
+     * asserted.
      */
     @SuppressWarnings("unchecked")
     private Map<String, Number> kAnnotationGeometry(Page page) {
@@ -403,6 +403,45 @@ class GraphIT extends ComponentIT {
         Locator knob = minKnob(graph(page, "graph-interior")).first();
         assertThat(knob.locator("title")).hasCount(1);
         assertEquals("k = 6\nSC = 23.10", knob.locator("title").textContent());
+    }
+
+    @Test
+    void barHistogramRendersBarsWithoutKPrefixes() {
+        page.navigate(BASE_URL + "/" + TEST_ROUTE);
+        waitForGraphsRendered(page);
+
+        // The histogram demo pushes bar=true with fractional bin centres:
+        // one bar rect per point, no connected line, and every visible label
+        // keeps the real (decimal) x values instead of the "k" prefix that
+        // once misread a distribution chart as an SC-vs-k curve.
+        Locator graph = graph(page, "graph-histogram");
+        assertThat(svg(graph)).hasCount(1);
+        assertThat(graph.locator(".canvas .bar")).hasCount(5);
+        assertThat(graph.locator(".canvas .line")).hasCount(0);
+        assertThat(minKnob(graph)).hasCount(0);
+
+        // The x scale label carries the x-axis title and decimal values.
+        List<String> scaleLabels = graph.locator(".canvas .scale-label")
+                .allTextContents();
+        assertTrue(scaleLabels.stream()
+                .anyMatch(t -> t.startsWith("Stochastic complexity 22")),
+                "the x scale label should show real bin centres: "
+                        + scaleLabels);
+        assertTrue(scaleLabels.stream().noneMatch(t -> t.startsWith("k ")),
+                "no scale label may keep the k prefix: " + scaleLabels);
+
+        // Tick labels keep their decimals (e.g. "22.3"), never integers of a
+        // class count.
+        List<String> ticks = xTicks(graph).allTextContents();
+        assertFalse(ticks.isEmpty(), "the histogram must render x ticks");
+        assertTrue(ticks.stream().anyMatch(t -> t.contains(".")),
+                "x ticks should carry the real decimal values: " + ticks);
+
+        // The y scale label reads the y-axis title, not the "SC" series label.
+        Locator yScale = graph.locator(".canvas .scale-label").last();
+        assertTrue(yScale.textContent().startsWith("Trials "),
+                "the y scale label should read the y-axis title: "
+                        + yScale.textContent());
     }
 
     @Test

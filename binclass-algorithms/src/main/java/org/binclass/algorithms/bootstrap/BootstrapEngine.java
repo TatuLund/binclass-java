@@ -27,10 +27,11 @@ import org.slf4j.LoggerFactory;
  * Shared bootstrap analysis engine (PRD §10.1).
  * <p>
  * Runs many single-pass GLA trials over the same vector set — mirroring the C
- * {@code bootstraper()} — each on a fresh partition seeded from the first k
- * vectors, scores every result with stochastic complexity, keeps the
- * best-scoring partition together with its centroids, and computes the
- * statistical summary the CLI (and, since the shared-engine extraction of
+ * {@code bootstraper()} — each on a fresh partition seeded from k vectors drawn
+ * uniformly at random (mirroring C {@code random_centroids()} /
+ * {@code pick_centroids()}), scores every result with stochastic complexity,
+ * keeps the best-scoring partition together with its centroids, and computes
+ * the statistical summary the CLI (and, since the shared-engine extraction of
  * decision 1, the Bootstrap display) needs. The per-trial progress, best
  * partition and completion events are posted on the EventBus from here, so the
  * view model only listens.
@@ -57,8 +58,8 @@ public final class BootstrapEngine {
      * aggregated result.
      * <p>
      * Each of {@code numTrials} trials builds a fresh {@link Partition}, seeds
-     * its centroids from the first k input vectors, runs one standard GLA pass
-     * and scores the result with stochastic complexity over the non-empty
+     * its centroids from k uniformly random input vectors, runs one standard
+     * GLA pass and scores the result with stochastic complexity over the non-empty
      * cluster count (degenerate single-cluster results are treated as the worst
      * model). The best partition and its centroids are copied on every
      * improvement. After every trial a {@link BootstrapProgress} event is
@@ -76,6 +77,26 @@ public final class BootstrapEngine {
      */
     public static BootstrapResult run(VectorSet vectorSet,
             BootstrapConfig config) {
+        return run(vectorSet, config, RANDOM);
+    }
+
+    /**
+     * Runs every bootstrap trial described by the given config with an
+     * explicitly supplied random source. Exposed (package visibility) so tests
+     * can make a run deterministic by fixing the seed.
+     *
+     * @param vectorSet
+     *            the vectors being clustered (must not be null)
+     * @param config
+     *            the bootstrap configuration (k &gt;= 1, per-trial
+     *            {@code GLAConfig})
+     * @param random
+     *            the random source used to seed the per-trial centroids
+     * @return the aggregated trial results, best partition and statistics
+     */
+    @SuppressWarnings("null")
+    static BootstrapResult run(VectorSet vectorSet,
+            BootstrapConfig config, Random random) {
         int k = config.k() > 0 ? config.k() : 3;
         int numTrials = Math.max(1, config.numTrials());
 
@@ -100,18 +121,11 @@ public final class BootstrapEngine {
             InfiniteCentroids centroids = new InfiniteCentroids(k,
                     vectorLength);
 
-            // Initialize centroids from the first k vectors (with replacement
-            // would mirror C; the current seeding draws the leading vectors in
-            // order).
-            int idx = 0;
-            for (BinaryVector bv : vectorSet) {
-                if (idx >= k) {
-                    break;
-                }
-                Centroid centroid = centroids.get(idx);
-                centroid.setEl(bv.getEl());
-                idx++;
-            }
+            // Seed centroids from k distinct vectors drawn uniformly at random
+            // without replacement (mirrors C pick_centroids' random_index /
+            // is_in_set rejection), so every trial explores a different GLA
+            // trajectory.
+            seedCentroidsRandomly(centroids, vectorSet, k, random);
 
             double[] dmin = new double[1];
 
@@ -136,7 +150,11 @@ public final class BootstrapEngine {
 
             // Track the best partition and copy its centroids on every
             // improvement, and publish a live snapshot for the Partition view.
-            if (sc < minSC) {
+            // The first trial always seeds the best slot: when every trial
+            // scores the Double.MAX_VALUE sentinel (degenerate runs with fewer
+            // than two populated clusters), no strict improvement would ever
+            // occur.
+            if (bestPartition == null || sc < minSC) {
                 minSC = sc;
                 bestPartition = partition.copy();
                 InfiniteCentroids best = new InfiniteCentroids(k,
@@ -161,6 +179,38 @@ public final class BootstrapEngine {
         return new BootstrapResult(List.copyOf(scValues),
                 List.copyOf(partitions), bestPartition, bestCentroids,
                 minSC, stats);
+    }
+
+    /**
+     * Seeds the trial's centroids from k distinct input vectors drawn uniformly
+     * at random without replacement, mirroring C {@code pick_centroids()}
+     * (which uses {@code random_index()} plus an {@code is_in_set()} rejection
+     * test in {@code bootstra.c}). If the vector set holds fewer than k
+     * vectors, every available vector is used and the remaining centroids keep
+     * their default values.
+     *
+     * @param centroids
+     *            the (empty) trial centroids to seed (must not be null)
+     * @param vectorSet
+     *            the vectors to draw the seeds from (must not be null)
+     * @param k
+     *            the number of centroids to seed
+     * @param random
+     *            the random source used for the draw (must not be null)
+     */
+    static void seedCentroidsRandomly(InfiniteCentroids centroids,
+            VectorSet vectorSet, int k, Random random) {
+        List<BinaryVector> all = List.copyOf(vectorSet.getElements());
+        List<Integer> indices = new ArrayList<>(all.size());
+        for (int i = 0; i < all.size(); i++) {
+            indices.add(i);
+        }
+        java.util.Collections.shuffle(indices, random);
+        int picks = Math.min(k, all.size());
+        for (int idx = 0; idx < picks; idx++) {
+            Centroid centroid = centroids.get(idx);
+            centroid.setEl(all.get(indices.get(idx)).getEl());
+        }
     }
 
     /**

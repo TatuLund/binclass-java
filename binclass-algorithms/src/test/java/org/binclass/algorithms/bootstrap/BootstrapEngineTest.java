@@ -13,6 +13,8 @@ import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.binclass.algorithms.core.BinaryVector;
+import org.binclass.algorithms.core.Centroid;
+import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.eventbus.EventBus;
@@ -160,6 +162,114 @@ class BootstrapEngineTest {
         assertTrue(sawProgress, "every trial must post a progress event");
         assertTrue(sawBest, "an improvement must post a snapshot");
         assertTrue(sawCompletion, "completion must post SearchCompleted");
+    }
+
+    @Test
+    void seededTrialsDifferBetweenRandomSources() {
+        // Each trial must start from randomly drawn initial centroids
+        // (mirroring C random_centroids): a fixed seed must produce a
+        // reproducible run, and two different seeds must generally produce
+        // different per-trial SC sequences — the histogram only becomes
+        // meaningful when the trials differ.
+        VectorSet vectors = createRandomVectorSet(30, 12);
+        BootstrapConfig config = defaultConfig(3, 6);
+
+        BootstrapResult first = BootstrapEngine.run(vectors, config,
+                new Random(101));
+        BootstrapResult rerun = BootstrapEngine.run(vectors, config,
+                new Random(101));
+        BootstrapResult other = BootstrapEngine.run(vectors, config,
+                new Random(202));
+
+        // Same seed: identical SC sequences (deterministic pipeline).
+        assertEquals(first.scValues(), rerun.scValues());
+
+        // Different seeds: at least some trials must diverge — every trial
+        // seeded from the same first-k vectors would keep producing the very
+        // same partition for all trials and runs.
+        boolean anyDifferent = false;
+        for (int i = 0; i < first.scValues().size() && !anyDifferent; i++) {
+            anyDifferent = Double.compare(first.scValues().get(i),
+                    other.scValues().get(i)) != 0;
+        }
+        assertTrue(anyDifferent,
+                "different random seeds must yield different trial results");
+
+        // Within one run the trials themselves must not all be identical.
+        boolean trialsDiffer = false;
+        double firstSc = first.scValues().get(0);
+        for (double sc : first.scValues()) {
+            if (Double.compare(sc, firstSc) != 0) {
+                trialsDiffer = true;
+                break;
+            }
+        }
+        assertTrue(trialsDiffer,
+                "bootstrap trials must not all produce the same partition");
+    }
+
+    @Test
+    void seedingDrawsOnlyDistinctInputVectors() {
+        VectorSet vectors = createRandomVectorSet(10, 6);
+        int k = 3;
+
+        InfiniteCentroids centroids = new InfiniteCentroids(k, 6);
+        BootstrapEngine.seedCentroidsRandomly(centroids, vectors, k,
+                new Random(7));
+
+        // Every centroid must equal the element array of some input vector,
+        // and all k seeds must be distinct draws.
+        int length = vectors.getVectorLength();
+        List<String> candidates = vectors.getElements().stream()
+                .map(bv -> toString((double[]) convert(bv.getEl()))).toList();
+        java.util.Set<String> drawn = new java.util.HashSet<>();
+        for (int i = 0; i < k; i++) {
+            Centroid centroid = centroids.get(i);
+            double[] values = new double[length];
+            for (int j = 0; j < length; j++) {
+                values[j] = centroid.get(j);
+            }
+            String rendered = toString(values);
+            assertTrue(candidates.contains(rendered),
+                    "each seed centroid must be one of the input vectors");
+            assertTrue(drawn.add(rendered),
+                    "seed centroids must be drawn without replacement");
+        }
+    }
+
+    private static double[] convert(int[] src) {
+        double[] dst = new double[src.length];
+        for (int i = 0; i < src.length; i++) {
+            dst[i] = src[i];
+        }
+        return dst;
+    }
+
+    private static String toString(double[] values) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(values[i]);
+        }
+        return sb.append("]").toString();
+    }
+
+    @Test
+    void degenerateSingleClusterRunStillKeepsBestPartition() {
+        // Single-cluster runs score the Double.MAX_VALUE sentinel on every
+        // trial, so no strict improvement over the sentinel ever occurs — the
+        // first trial must still seed the best-partition slot instead of
+        // leaving the result without any partition.
+        VectorSet vectors = createRandomVectorSet(10, 6);
+
+        BootstrapResult result = BootstrapEngine.run(vectors,
+                new BootstrapConfig(1, 2, 0, GLAConfig.DEFAULT));
+
+        assertNotNull(result.bestPartition(),
+                "a degenerate run must still keep a best partition");
+        assertEquals(1, result.bestPartition().size());
     }
 
     @Test

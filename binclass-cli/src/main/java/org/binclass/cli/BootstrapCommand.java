@@ -50,8 +50,12 @@ public class BootstrapCommand implements BaseCommand {
         int bootstrapSize = parseOptionInt(opts, "-N",
                 "Invalid bootstrap_size: " + opts.get("-N"), 50);
 
+        // -K directly specifies the number of clusters. The C parser stored
+        // k = K + 1 because C reserves array slot 0 for the (optional)
+        // trashcan; every Java Partition cluster is a real one, so no offset
+        // applies here.
         int bootstrapK = parseOptionInt(opts, "-K",
-                "Invalid bootstrap_k: " + opts.get("-K")) + 1;
+                "Invalid bootstrap_k: " + opts.get("-K"));
 
         double epsilon = parseEpsilon(opts);
         int bootstrapI = parseBootstrapI(opts);

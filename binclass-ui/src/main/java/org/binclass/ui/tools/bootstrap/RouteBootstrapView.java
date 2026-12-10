@@ -88,6 +88,7 @@ public class RouteBootstrapView extends VerticalLayout
     // percentage; the bar advances determinately per completed trial.
     private final ProgressBar progress = new ProgressBar(0, 1);
     private final Div statsText = new Div();
+    private final BootstrapStatsTable statsTable = new BootstrapStatsTable();
     private final Graph graphSC = new Graph();
     private final Partition partitionView = new Partition();
     private final DownloadAnchor download = new DownloadAnchor(
@@ -116,18 +117,31 @@ public class RouteBootstrapView extends VerticalLayout
         runButton.bindEnabled(viewModel.canRun());
         progress.setId("bootstrap-progress");
         progress.bindValue(viewModel.progress());
-        statsText.setId("bootstrap-stats");
-        // JSoup-sanitized (Agents.md, §18.3): the engine's summary is plain
-        // text today, but any markup carried by strain- or config-derived
+        statsText.setId("bootstrap-status");
+        statsText.getElement().setAttribute("class", "bootstrap-status");
+        // JSoup-sanitized (Agents.md, §18.3): the run-status line is plain
+        // text today, but any markup carried by upload- or config-derived
         // content must not escape as HTML.
         Signal.effect(statsText, () -> statsText
                 .setText(Jsoup.parseBodyFragment(
                         viewModel.statsText().get()).body().text()));
+        // The statistical summary renders as a labelled one-statistic-per-row
+        // table (replacing the old run-on text line).
+        statsTable.setId("bootstrap-stats");
+        Signal.effect(statsTable, () -> statsTable
+                .render(viewModel.statsResult().get()));
         graphSC.setId("sc-graph");
         // Histogram affordances: the global-minimum knob/crosshairs carry no
-        // meaning for a distribution (PRD §10.5).
+        // meaning for a distribution (PRD §10.5), so bars replace the line
+        // and the "k" prefix is dropped everywhere — the x axis holds real
+        // stochastic-complexity bin centres, not class counts. The bare "SC"
+        // abbreviation is spelled out so the series label, axis titles and
+        // hover tooltips read unambiguously.
         graphSC.setShowMinimum(false);
-        graphSC.getElement().setAttribute("x-axis-title", "SC");
+        graphSC.setBar(true);
+        graphSC.setValueLabel("Stochastic complexity");
+        graphSC.getElement().setAttribute("x-axis-title",
+                "Stochastic complexity");
         graphSC.getElement().setAttribute("y-axis-title", "Trials");
         graphSC.setWidthFull();
         graphSC.setHeight("360px");
@@ -183,7 +197,7 @@ public class RouteBootstrapView extends VerticalLayout
      */
     private VerticalLayout buildResults() {
         VerticalLayout results = new VerticalLayout(progress, statsText,
-                graphSC, partitionView, download);
+                statsTable, graphSC, partitionView, download);
         results.setSpacing(true);
         return results;
     }
@@ -200,7 +214,7 @@ public class RouteBootstrapView extends VerticalLayout
         bootstrapKField.setLabel("bootstrap-k (-K)");
         bootstrapKField.setTooltipText(
                 "Fixed number of clusters for every trial (the engine runs "
-                        + "K + 1 clusters, mirroring the CLI -K flag). "
+                        + "exactly K clusters, same as the CLI -K flag). "
                         + "Required, minimum 1.");
         bootstrapKField.setRequired(true);
         bootstrapKField.setMin(1);

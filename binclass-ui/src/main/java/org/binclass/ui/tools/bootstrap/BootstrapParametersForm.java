@@ -16,23 +16,24 @@ import org.jspecify.annotations.NullMarked;
  * {@link org.binclass.algorithms.bootstrap.BootstrapEngine#run}.
  * <p>
  * Mirrors the flag-to-control mapping in {@code docs/WebUI.PRD.md} §10.2:
- * {@code -K} is the required fixed cluster count (the engine receives
- * {@code k = K + 1}, mirroring the C parser's {@code +1}), {@code -N} is the
- * trial count (clamped to at least one), {@code -E} epsilon is validated in the
- * open interval {@code (0, 0.5)} with no decreasing-epsilon mode (unlike GLA
- * Search), {@code -I} counts resampling iterations (0 disables the resampling
- * summary), and the distance/centroid selects reuse the shared presentation
- * enums. The per-trial {@link GLAConfig} is built exactly as the CLI command
- * builds it — heuristic pinned to 1 (standard GLA), alternateMode 1 and
- * alternateWorstMatch true, everything else default — with the chosen
- * distance/centroid codes and the two prior/weight flags propagated.
+ * {@code -K} is the required fixed cluster count (the engine receives it
+ * unchanged as its cluster count — unlike the C parser's {@code +1}, no slot is
+ * reserved for a trashcan), {@code -N} is the trial count (clamped to at least
+ * one), {@code -E} epsilon is validated in the open interval {@code (0, 0.5)}
+ * with no decreasing-epsilon mode (unlike GLA Search), {@code -I} counts
+ * resampling iterations (0 disables the resampling summary), and the
+ * distance/centroid selects reuse the shared presentation enums. The per-trial
+ * {@link GLAConfig} is built exactly as the CLI command builds it — heuristic
+ * pinned to 1 (standard GLA), alternateMode 1 and alternateWorstMatch true,
+ * everything else default — with the chosen distance/centroid codes and the two
+ * prior/weight flags propagated.
  * </p>
  */
 @NullMarked
 public record BootstrapParametersForm(
         /**
          * Fixed cluster count ({@code -K}); validated in {@link #isValid()}.
-         * The engine receives {@code bootstrapK + 1} clusters.
+         * The engine receives {@code bootstrapK} clusters.
          */
         int bootstrapK,
         /**
@@ -67,23 +68,25 @@ public record BootstrapParametersForm(
 
     /**
      * Returns the default form values matching the bootstrap command defaults:
-     * {@code -K = 1}, {@code -N = 50}, {@code epsilon = 0.001}, {@code -I = 0},
-     * Hamming distance and Classic centroids.
+     * {@code -K = 2} (the smallest non-degenerate cluster count — a single
+     * cluster yields no stochastic complexity), {@code -N = 50},
+     * {@code epsilon = 0.001}, {@code -I = 0}, Hamming distance and Classic
+     * centroids.
      *
      * @return a fresh defaults instance
      */
     public static BootstrapParametersForm defaults() {
-        return new BootstrapParametersForm(1, 50, 0.001, 0,
+        return new BootstrapParametersForm(2, 50, 0.001, 0,
                 DistanceType.HAMMING, CentroidType.CLASSIC, false, false);
     }
 
     /**
      * Builds the {@link BootstrapConfig} for the engine. The number of clusters
-     * is {@code bootstrapK + 1}, mirroring the C parser's {@code +1} and the
-     * CLI command's {@code parseOptionInt("-K") + 1}; the trial count is
-     * {@code max(1, bootstrapSize)}; the per-trial {@link GLAConfig} carries
-     * the selected distance/centroid codes and flag values with the heuristic
-     * pinned to standard GLA.
+     * is {@code bootstrapK} itself — the C parser's {@code +1} reserved an
+     * array slot for the optional trashcan, but every Java Partition cluster is
+     * a real one; the trial count is {@code max(1, bootstrapSize)}; the
+     * per-trial {@link GLAConfig} carries the selected distance/centroid codes
+     * and flag values with the heuristic pinned to standard GLA.
      *
      * @param vectorCount
      *            the number of vectors in the loaded dataset, threaded into the
@@ -121,7 +124,7 @@ public record BootstrapParametersForm(
                 true, // alternateWorstMatch (default per C vars.c)
                 false // alternateEmptyCellFix
         );
-        return new BootstrapConfig(bootstrapK + 1,
+        return new BootstrapConfig(bootstrapK,
                 Math.max(1, bootstrapSize), bootstrapI, gla);
     }
 
