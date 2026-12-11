@@ -579,6 +579,28 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Restores every form field to its default value, drops the loaded data and
+     * invalidates the upload so a fresh local search starts from the initial
+     * state. Called by the view's New search action.
+     */
+    public void reset() {
+        cancel();
+        data.set(null);
+        statusText.set("");
+        operatorLogModel.update(_ -> OperatorLogModel.empty());
+        heuristic.set(Heuristic.fromCode(GLAConfig.DEFAULT.heuristic()));
+        heuristicCount.set(GLAConfig.DEFAULT.heuristicCount());
+        epsilon.set(GLAConfig.DEFAULT.epsilon());
+        decreasingEpsilon.set(false);
+        emptyCellFix.set(EmptyCellFix.WORST_MATCH);
+        centroidType
+                .set(CentroidType.fromCode(GLAConfig.DEFAULT.centroidType()));
+        distanceType
+                .set(DistanceType.fromCode(GLAConfig.DEFAULT.distanceType()));
+        uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
+    }
+
+    /**
      * Registers this view model as an event-bus listener. Called by the view on
      * attach.
      */

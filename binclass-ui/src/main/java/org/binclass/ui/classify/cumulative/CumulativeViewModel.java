@@ -435,6 +435,28 @@ public final class CumulativeViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Restores every form field to its default value, drops the loaded data and
+     * invalidates the upload so a fresh cumulative analysis starts from the
+     * initial state. Called by the view's New search action.
+     */
+    public void reset() {
+        cancel();
+        data.set(null);
+        statusText.set("");
+        delta.set(CumulativeConfig.defaults().delta());
+        fixedDelta.set(CumulativeConfig.defaults().fixedDelta());
+        cumulativeAnalysis.set(false);
+        cumulativeSamples.set(0);
+        bayesianPredictive.set(true);
+        testFeatureSignificance.set(false);
+        cumSaveByPf.set(true);
+        cumNoNewClasses.set(false);
+        inOrder.set(false);
+        epsilon.set(CumulativeConfig.defaults().epsilon());
+        uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
+    }
+
+    /**
      * Registers this view model as an event-bus listener. Called by the view on
      * attach.
      */

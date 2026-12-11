@@ -12,6 +12,43 @@
     white-space: nowrap;
 }
 
+/* An oversized matrix scrolls inside its own viewport: the wrapper div
+   around the table caps the height and carries the scrollbars, so a large
+   matrix no longer stretches the report and the whole view. The wrapper is
+   the scroll container the sticky label column below sticks to. Browsers
+   ignore overflow on the <table> box itself, hence the wrapper. */
+.affinity-matrix-scroll {
+    max-height: 70vh;
+    overflow: auto;
+    /* Without a definite width the wrapper widens to its table (nested
+       layout/details ancestors are content-sized), pushing the overflow
+       back to the outer view. width: 0 with min-width: 100% pins it to the
+       container's width so both scroll directions stay local. */
+    width: 0;
+    min-width: 100%;
+    max-width: 100%;
+}
+
+/* Flex items along the report chain default to min-width: auto, which lets
+   the nowrap table stretch them (and the whole Details section) past the
+   container. Keeping their minimum at zero ties every ancestor back to the
+   container width, so the viewport's 100% resolves to the visible column. */
+#report-body > *,
+#report-body .report-section,
+#report-body .report-section > div {
+    min-width: 0;
+}
+/*
+ * Vaadin's theme leaves the report body's cross-axis alignment at
+ * flex-start, which keeps each details section at its content width.
+ * Stretch the sections so the matrix scroll wrapper (which sizes itself
+ * to min-width: 100% of its parent) can resolve a real width and clip
+ * the wide table instead of the whole report staying paper-thin.
+ */
+#report-body {
+    align-items: stretch;
+}
+
 /* Every logical cell shares borders, compact padding and no text wrapping so
  * wide matrices stay dense and aligned instead of sprawling across lines. */
 .affinity-matrix .matrix-header-cell,

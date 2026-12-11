@@ -179,7 +179,11 @@ public class RouteCumulativeView extends VerticalLayout
             cumTabs.setVisible(true);
         });
         newSearchButton.addClickListener(_ -> {
-            viewModel.cancel();
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes, then restore the form defaults.
+            uploader.clearFileList();
+            memoryBuffer.clear();
+            viewModel.reset();
             paramsForm.setVisible(true);
             cumTabs.setVisible(false);
         });
@@ -334,6 +338,7 @@ public class RouteCumulativeView extends VerticalLayout
         cumTabs.add("Report", reportComponent);
 
         dendrogramScroller.setId("cumulative-dendrogram-scroller");
+        dendrogramScroller.addClassName("dendrogram-scroll");
         VerticalLayout dendrogramPanel = new VerticalLayout(
                 generateTreeButton, dendrogram);
         dendrogramPanel.setSpacing(true);
@@ -529,7 +534,9 @@ public class RouteCumulativeView extends VerticalLayout
             var vectorSet = UploadedDataLoader.load(header, lines);
             viewModel.setData(vectorSet);
         } catch (Exception e) {
-            statusText.setText("Upload failed: " + e.getMessage());
+            // text is signal-bound (bindText), so the backing signal must be
+            // updated — a direct setText throws BindingActiveException.
+            viewModel.statusText().set("Upload failed: " + e.getMessage());
         }
     }
 

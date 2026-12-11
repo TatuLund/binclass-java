@@ -218,5 +218,7 @@ class RouteIdentifyViewBrowserlessTest extends BrowserlessTest {
         assertTrue(viewModel(view).log().peek().isBlank());
         assertFalse(test(find(Button.class).withId("run-identify").single())
                 .isUsable());
+        assertFalse(viewModel(view).uploadValid().peek().valid(),
+                "New search invalidates the buffered upload");
     }
 }

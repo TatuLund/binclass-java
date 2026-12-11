@@ -419,6 +419,24 @@ public final class SemiCumulativeViewModel
     }
 
     /**
+     * Restores every form field to its default value, drops the loaded data and
+     * invalidates the upload so a fresh semi-cumulative run starts from the
+     * initial state. Called by the view's New search action.
+     */
+    public void reset() {
+        cancel();
+        data.set(null);
+        statusText.set("");
+        useAbsMatch.set(false);
+        epsilon.set(GLAConfig.DEFAULT.epsilon());
+        decreasingEpsilon.set(false);
+        jeffreysPrior.set(false);
+        joinTarget.set(2);
+        glaThreshold.set(1.1);
+        uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
+    }
+
+    /**
      * Registers this view model as an event-bus listener. Called by the view on
      * attach.
      */

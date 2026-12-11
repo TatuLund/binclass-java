@@ -211,6 +211,14 @@ public final class CutViewModel {
     }
 
     /**
+     * Derives whether the intersection download is enabled: a result exists.
+     * Bound to the download control's enabled state by the view.
+     */
+    public Signal<Boolean> canDownload() {
+        return Signal.computed(() -> result.get() != null);
+    }
+
+    /**
      * Parses both buffered partitions against the shared header and dispatches
      * to the selected {@link CutEngine} strategy, storing the resulting
      * partition, its presentation model, a short summary, and any parse error.

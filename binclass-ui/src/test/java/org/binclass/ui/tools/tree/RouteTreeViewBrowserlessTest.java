@@ -7,7 +7,9 @@ package org.binclass.ui.tools.tree;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.OptionalInt;
 
+import com.vaadin.flow.component.accordion.Accordion;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -131,11 +133,44 @@ class RouteTreeViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
-    void hellingerSelectBindsToViewModel() throws Exception {
-        RouteTreeView view = loadedView();
+    void runOpensDendrogramPanelAndNewSearchReturnsToForm()
+            throws Exception {
+        loadedView();
+        Accordion accordion = find(Accordion.class).withId("tree-accordion")
+                .single();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex());
 
-        test(find(Select.class).withId("use-hellinger").single())
-                .selectItem("Hellinger (2)");
+        test(find(Button.class).withId("run-tree").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(OptionalInt.of(1), accordion.getOpenedIndex(),
+                "Run should collapse the form and open the dendrogram panel");
+
+        test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex(),
+                "New search should re-open the parameters panel");
+        assertFalse(test(find(Button.class).withId("run-tree").single())
+                .isUsable(),
+                "New search disables Run until files are uploaded again");
+    }
+
+    @Test
+    void distanceSelectHasDescriptiveLabelsAndBindsToViewModel()
+            throws Exception {
+        RouteTreeView view = loadedView();
+        Select<Integer> select = find(Select.class)
+                .withId("use-hellinger").single();
+
+        assertEquals("Class nearness (default)",
+                select.getItemLabelGenerator().apply(0));
+        assertEquals("Hellinger distance",
+                select.getItemLabelGenerator().apply(1));
+        assertEquals("Average minimum distance",
+                select.getItemLabelGenerator().apply(2));
+        assertEquals("Stochastic complexity",
+                select.getItemLabelGenerator().apply(4));
+
+        test(select).selectItem("Average minimum distance");
         runPendingSignalsTasks();
 
         assertEquals(2, viewModel(view).useHellinger().peek());

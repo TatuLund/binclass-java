@@ -391,6 +391,22 @@ public final class FastClassifyViewModel
     }
 
     /**
+     * Restores every form field to its default value, drops the loaded data and
+     * invalidates the upload so a fresh fast-classify run starts from the
+     * initial state. Called by the view's New search action.
+     */
+    public void reset() {
+        cancel();
+        data.set(null);
+        statusText.set("");
+        useAbsMatch.set(false);
+        kStopWhen.set(GLAConfig.DEFAULT.kstopwhen());
+        jeffreysPrior.set(false);
+        epsilon.set(GLAConfig.DEFAULT.epsilon());
+        uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
+    }
+
+    /**
      * Registers this view model as an event-bus listener. Called by the view on
      * attach.
      */

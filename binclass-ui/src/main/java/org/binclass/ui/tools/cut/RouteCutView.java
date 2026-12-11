@@ -4,6 +4,8 @@
  */
 package org.binclass.ui.tools.cut;
 
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -44,6 +46,12 @@ import org.binclass.ui.help.HelpSupport;
  * background executor is needed — updating a signal here rebuilds the bound
  * component automatically.
  * </p>
+ * <p>
+ * The display is organised as an accordion with a Parameters panel and a
+ * Results panel: clicking Run collapses the form and opens the Results panel
+ * (summary text, download control and the partition view); New search flips
+ * back to the Parameters panel.
+ * </p>
  */
 @NullMarked
 @Route("cut")
@@ -67,6 +75,8 @@ public class RouteCutView extends VerticalLayout {
     private final DownloadAnchor downloadResult;
     private final Partition partitionView = new Partition();
 
+    private final Accordion viewAccordion = new Accordion();
+
     public RouteCutView() {
         setId("cut-view");
         summaryText.setId("cut-summary");
@@ -78,8 +88,31 @@ public class RouteCutView extends VerticalLayout {
         downloadResult = createDownloadResult();
         buildParamsForm();
         bindSignals();
+        buildPanels();
 
-        add(paramsForm, summaryText, downloadResult, partitionView);
+        add(viewAccordion);
+    }
+
+    /**
+     * Organises the display as an accordion: panel 0 holds the parameters form
+     * (open initially), panel 1 the results area. Run opens the results panel,
+     * New search returns to the form.
+     */
+    private void buildPanels() {
+        viewAccordion.setId("cut-accordion");
+        viewAccordion.setWidthFull();
+        viewAccordion.add("Parameters", paramsForm);
+
+        VerticalLayout results = new VerticalLayout(summaryText,
+                downloadResult, partitionView);
+        results.setId("cut-results");
+        results.addClassName("binclass-results-panel");
+
+        AccordionPanel resultsPanel = viewAccordion.add("Results", results);
+        resultsPanel.setId("cut-results-panel");
+        resultsPanel.addClassName("binclass-results-panel");
+
+        viewAccordion.open(0);
     }
 
     private void buildParamsForm() {
@@ -147,10 +180,24 @@ public class RouteCutView extends VerticalLayout {
         runButton.addClickListener(_ -> {
             viewModel.run();
             showParseErrorIfNeeded();
+            // Collapse the form and reveal the results; the intersection is
+            // computed synchronously, so the model is already set when the
+            // panel opens.
+            viewAccordion.open(1);
         });
-        newSearchButton.addClickListener(_ -> viewModel.reset());
+        newSearchButton.addClickListener(_ -> {
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes along with the results.
+            uploader.clearFileList();
+            viewModel.reset();
+            viewAccordion.open(0);
+        });
 
         partitionView.bindPartitionModel(viewModel.partitionModel());
+
+        // The download control stays disabled while no result exists and is
+        // enabled once a result arrives (§18.5).
+        downloadResult.bindEnabled(viewModel.canDownload());
 
         // Re-render the summary text whenever a result arrives.
         Signal.effect(this, () -> {
@@ -212,7 +259,9 @@ public class RouteCutView extends VerticalLayout {
                 });
         download.setDownloadFileName("cut.partition");
         download.setId("cut-download");
-        download.setEnabled(true);
+        // Start disabled: no result exists yet, and the binding in
+        // bindSignals() only enables it once the intersection is computed.
+        download.setEnabled(false);
         return download;
     }
 }

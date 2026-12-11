@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -44,8 +46,14 @@ import org.binclass.ui.help.HelpSupport;
  * Data Generator display — produces synthetic binary vectors (RAND / MARKOV /
  * BERN) from an uploaded reference header/data pair (`-v` count, `-u` unique
  * vectors, `-G` generator type). The generated set feeds the other displays: it
- * is previewed in a lazily-loaded grid (name | id | vector) and streamed for
- * download as a `.dat` file via {@code VectorWriter.writeWithHeader}.
+ * is previewed in a lazily-loaded grid and streamed for download as a `.dat`
+ * file via {@code VectorWriter.writeWithHeader}.
+ * <p>
+ * The display is organised as an accordion with a Parameters panel and a
+ * Results panel: clicking Run collapses the form and opens the Results panel
+ * (summary text, download control and the preview grid); New search flips back
+ * to the Parameters panel so the next generation can be configured.
+ * </p>
  * <p>
  * Follows the MVVM pattern from {@code docs/WebUI.PRID.md} §14.4/§14.5: owns a
  * {@link GenerateViewModel}, binds its components to the VM's signals once,
@@ -60,14 +68,6 @@ import org.binclass.ui.help.HelpSupport;
 @Menu(title = "Data Generator", order = 12, icon = "vaadin:code")
 public class RouteGenerateView extends VerticalLayout {
 
-    /**
-     * One preview-grid row: the generated vector's name and id (empty for
-     * synthetic vectors that carry no naming metadata) plus its bit values
-     * rendered graphically by the {@code Vector} component.
-     */
-    record GeneratedRow(String name, String id, int[] bits) {
-    }
-
     private final transient GenerateViewModel viewModel = new GenerateViewModel();
 
     private final FormLayout paramsForm = new FormLayout();
@@ -78,23 +78,27 @@ public class RouteGenerateView extends VerticalLayout {
     private final Button runButton = new Button("Run");
     private final Button newSearchButton = new Button("New search");
 
+    private final Accordion viewAccordion = new Accordion();
     private final Div summaryText = new Div();
     private final DownloadAnchor download = new DownloadAnchor(
             "Download generated data", viewModel::generatedBytes);
-    private final Grid<GeneratedRow> vectorsGrid = new Grid<>();
+    private final Grid<int[]> vectorsGrid = new Grid<>();
 
     /**
      * Row backing store for the grid's lazy data adapter — Vaadin fetches rows
      * on demand (offset/limit queries), so large generations of up to 10000
-     * vectors stay efficient without rendering every row eagerly.
+     * vectors stay efficient without rendering every row eagerly. The rows are
+     * generated vectors without naming metadata, so a row is just the bit
+     * array.
      */
-    private final List<GeneratedRow> rows = new ArrayList<>();
+    private final List<int[]> rows = new ArrayList<>();
 
     public RouteGenerateView() {
         setId("generate-view");
         summaryText.setId("generate-summary");
         download.setId("generate-download");
         vectorsGrid.setId("generate-preview");
+        vectorsGrid.addClassName("generate-preview-grid");
         setSpacing(true);
         setPadding(true);
 
@@ -102,8 +106,7 @@ public class RouteGenerateView extends VerticalLayout {
         buildParamsForm();
         buildResults();
         bindSignals();
-
-        add(paramsForm, summaryText, download, vectorsGrid);
+        buildPanels();
     }
 
     private void buildParamsForm() {
@@ -133,9 +136,10 @@ public class RouteGenerateView extends VerticalLayout {
         dataGenTypeField.setId("data-gen-type");
         dataGenTypeField.setLabel("generator type (-G)");
         dataGenTypeField.setTooltipText(
-                "RAND generates random vectors, MARKOV learns transition "
-                        + "probabilities from the reference set and BERN fits "
-                        + "a Bernoulli model to it.");
+                "Random generates purely random binary vectors, Markov chain "
+                        + "learns transition probabilities from the reference "
+                        + "set and Bernoulli model fits per-bit probabilities "
+                        + "to it.");
         dataGenTypeField.setItems(
                 GenerateParametersForm.GENERATOR_RAND,
                 GenerateParametersForm.GENERATOR_MARKOV,
@@ -147,10 +151,20 @@ public class RouteGenerateView extends VerticalLayout {
         runButton.addClickListener(_ -> {
             viewModel.run();
             showParseErrorIfNeeded();
+            // Collapse the form and reveal the results as soon as the
+            // generation finished; generation is synchronous, so the grid is
+            // already populated when the panel opens.
+            viewAccordion.open(1);
         });
 
         newSearchButton.setId("new-search");
-        newSearchButton.addClickListener(_ -> viewModel.reset());
+        newSearchButton.addClickListener(_ -> {
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes along with the results.
+            uploader.clearFileList();
+            viewModel.reset();
+            viewAccordion.open(0);
+        });
 
         // Bind each field two-way to its view-model signal so edits update
         // the source of truth directly. The signals already hold default
@@ -173,13 +187,16 @@ public class RouteGenerateView extends VerticalLayout {
     private void buildResults() {
         download.setDownloadFileName("generated.dat");
         download.setSaveDialog(true);
+        // Start disabled: no result exists yet, and the binding in
+        // bindSignals() only enables it once generated data exists (§18.5).
+        download.setEnabled(false);
 
-        vectorsGrid.setSizeFull();
-        vectorsGrid.addColumn(GeneratedRow::name).setHeader("name");
-        vectorsGrid.addColumn(GeneratedRow::id).setHeader("id");
-        vectorsGrid.addComponentColumn(row -> {
+        vectorsGrid.setWidthFull();
+        // The generated vectors carry no naming metadata, so the grid shows
+        // one "vector" column only and the bit strip fills the full width.
+        vectorsGrid.addComponentColumn(bits -> {
             Vector vector = new Vector();
-            vector.setBits(row.bits());
+            vector.setBits(bits);
             // Synthetic vectors carry no naming metadata and no centroid is
             // fitted to them, so no hover highlighting applies.
             vector.setName("");
@@ -189,19 +206,21 @@ public class RouteGenerateView extends VerticalLayout {
 
         // Lazy data adapter: the grid queries this provider for the current
         // viewport (offset/limit), so up to 10000 generated vectors never
-        // render eagerly (§14.4).
-        vectorsGrid.setItems(new BackEndDataProvider<GeneratedRow, Void>() {
+        // render eagerly (§14.4). The cast is unchecked only for the array
+        // component type, which JSpecify cannot verify.
+        @SuppressWarnings("null")
+        BackEndDataProvider<int[], Void> provider = new BackEndDataProvider<>() {
 
             private static final long serialVersionUID = 1L;
 
             @Override
-            public Stream<GeneratedRow> fetch(Query<GeneratedRow, Void> query) {
+            public Stream<int[]> fetch(Query<int[], Void> query) {
                 return rows.stream().skip(query.getOffset())
                         .limit(query.getLimit());
             }
 
             @Override
-            public int size(Query<GeneratedRow, Void> query) {
+            public int size(Query<int[], Void> query) {
                 return rows.size();
             }
 
@@ -213,7 +232,7 @@ public class RouteGenerateView extends VerticalLayout {
 
             @Override
             public Registration addDataProviderListener(
-                    DataProviderListener<GeneratedRow> listener) {
+                    DataProviderListener<int[]> listener) {
                 // Rows are re-pushed through getDataCommunicator().reset()
                 // after every generation, so individual change events are
                 // never required.
@@ -228,10 +247,36 @@ public class RouteGenerateView extends VerticalLayout {
             }
 
             @Override
-            public void refreshItem(GeneratedRow item) {
+            public void refreshItem(int[] item) {
                 // No-op for the same reason as refreshAll().
             }
-        });
+        };
+        vectorsGrid.setItems(provider);
+    }
+
+    /**
+     * Organises the display as an accordion: panel 0 holds the parameters form
+     * (open initially), panel 1 the results area. Run opens the results panel,
+     * New search returns to the form.
+     */
+    private void buildPanels() {
+        viewAccordion.setId("generate-accordion");
+        viewAccordion.setWidthFull();
+        viewAccordion.add("Parameters", paramsForm);
+
+        VerticalLayout results = new VerticalLayout(summaryText, download,
+                vectorsGrid);
+        results.setId("generate-results");
+        results.addClassName("binclass-results-panel");
+
+        AccordionPanel resultsPanel = viewAccordion.add("Generated data",
+                results);
+        resultsPanel.setId("generate-results-panel");
+        resultsPanel.addClassName("binclass-results-panel");
+
+        viewAccordion.open(0);
+
+        add(viewAccordion);
     }
 
     private void bindSignals() {
@@ -280,28 +325,28 @@ public class RouteGenerateView extends VerticalLayout {
     /**
      * Replaces the grid's row backing store with the generated vectors and
      * resets the lazy data communicator so the grid refetches. Generated
-     * vectors carry no naming metadata, so the name and id columns stay empty
+     * vectors carry no naming metadata, so each row is only the bit array
      * (§14.4).
      */
     private void renderRows(@Nullable VectorSet generated) {
         rows.clear();
         if (generated != null) {
             for (BinaryVector bv : generated) {
-                rows.add(new GeneratedRow(bv.getClassName(), bv.getStrain(),
-                        bv.getEl()));
+                rows.add(bv.getEl());
             }
         }
         vectorsGrid.getDataCommunicator().reset();
     }
 
     /**
-     * Maps a {@code -G} code to its radio-button label.
+     * Maps a {@code -G} code to its radio-button label — full names instead
+     * of the CLI acronyms so the choices read clearly.
      */
     private static String generatorLabel(Integer dataGenType) {
         return switch (dataGenType == null ? 0 : dataGenType) {
-        case GenerateParametersForm.GENERATOR_MARKOV -> "MARKOV";
-        case GenerateParametersForm.GENERATOR_BERN -> "BERN";
-        default -> "RAND";
+        case GenerateParametersForm.GENERATOR_MARKOV -> "Markov chain model";
+        case GenerateParametersForm.GENERATOR_BERN -> "Bernoulli model";
+        default -> "Random vectors";
         };
     }
 

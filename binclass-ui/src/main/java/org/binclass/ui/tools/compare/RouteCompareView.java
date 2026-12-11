@@ -4,6 +4,8 @@
  */
 package org.binclass.ui.tools.compare;
 
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.html.Div;
@@ -34,7 +36,12 @@ import org.binclass.ui.tools.comparison.ComparisonMatrix;
  * this view takes three files at once: two partitions plus one shared header,
  * rather than a single filebase, and it does not run a background search.
  * <p>
- * Follows the MVVM pattern from {@code docs/WebUI.PRD.md} §12.6: owns a
+ * * The display is organised as an accordion with a Parameters panel and a
+ * Comparison panel: clicking Run collapses the form and opens the Comparison
+ * panel (distance text and matrix); New search flips back to the Parameters
+ * panel.
+ * <p>
+ * * Follows the MVVM pattern from {@code docs/WebUI.PRD.md} §12.6: owns a
  * {@link CompareViewModel}, binds its components to the VM's signals once,
  * forwards user actions as commands, and reacts to results through the view
  * model's result signal. The compute is synchronous, so no EventBus wiring or
@@ -56,21 +63,58 @@ public class RouteCompareView extends VerticalLayout {
     private final Button runButton = new Button("Run");
     private final Button newSearchButton = new Button("New search");
 
+    private final Accordion viewAccordion = new Accordion();
     private final Div distanceText = new Div();
     private final ComparisonMatrix matrixComponent = new ComparisonMatrix();
+
+    /**
+     * Scroll viewport around {@link #matrixComponent}: caps the matrix height
+     * so an oversized matrix scrolls inside the wrapper instead of stretching
+     * the view (see comparisonmatrix.css). The {@code 
+     * 
+    <table>
+     * } box ignores overflow in browsers, so the wrapper div is what scrolls.
+     */
+    private final Div matrixScroll = new Div();
 
     public RouteCompareView() {
         setId("compare-view");
         distanceText.setId("compare-distance");
         matrixComponent.setId("compare-matrix");
+        matrixScroll.add(matrixComponent);
+        matrixScroll.addClassName("comparison-matrix-scroll");
         setSpacing(true);
         setPadding(true);
 
         add(HelpSupport.headerRow("compare", "Compare Partitions"));
         buildParamsForm();
         bindSignals();
+        buildPanels();
+    }
 
-        add(paramsForm, distanceText, matrixComponent);
+    /**
+     * Organises the display as an accordion: panel 0 holds the parameters form
+     * (open initially), panel 1 the comparison results. Run opens the results
+     * panel, New search returns to the form.
+     */
+    private void buildPanels() {
+        viewAccordion.setId("compare-accordion");
+        viewAccordion.setWidthFull();
+        viewAccordion.add("Parameters", paramsForm);
+
+        VerticalLayout results = new VerticalLayout(distanceText,
+                matrixScroll);
+        results.setId("compare-results");
+        results.addClassName("binclass-results-panel");
+
+        AccordionPanel resultsPanel = viewAccordion.add("Comparison",
+                results);
+        resultsPanel.setId("compare-results-panel");
+        resultsPanel.addClassName("binclass-results-panel");
+
+        viewAccordion.open(0);
+
+        add(viewAccordion);
     }
 
     private void buildParamsForm() {
@@ -129,8 +173,18 @@ public class RouteCompareView extends VerticalLayout {
         runButton.addClickListener(_ -> {
             viewModel.run();
             showParseErrorIfNeeded();
+            // Collapse the form and reveal the comparison results; the
+            // compute is synchronous, so the matrix is already rendered when
+            // the panel opens.
+            viewAccordion.open(1);
         });
-        newSearchButton.addClickListener(_ -> viewModel.reset());
+        newSearchButton.addClickListener(_ -> {
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes along with the results.
+            uploader.clearFileList();
+            viewModel.reset();
+            viewAccordion.open(0);
+        });
 
         // Re-render the distance text and matrix whenever a result arrives.
         Signal.effect(this, () -> {

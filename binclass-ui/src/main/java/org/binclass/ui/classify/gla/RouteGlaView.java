@@ -199,7 +199,11 @@ public class RouteGlaView extends VerticalLayout
             glaTabs.setVisible(true);
         });
         newSearchButton.addClickListener(_ -> {
-            viewModel.cancel();
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes, then restore the form defaults.
+            uploader.clearFileList();
+            memoryBuffer.clear();
+            viewModel.reset();
             paramsForm.setVisible(true);
             glaTabs.setVisible(false);
         });
@@ -396,6 +400,7 @@ public class RouteGlaView extends VerticalLayout
         partitionView.setId("partition-view");
         reportComponent.setId("report-component-gla");
         dendrogramScroller.setId("gla-dendrogram-scroller");
+        dendrogramScroller.addClassName("dendrogram-scroll");
 
         // Build the download controls up front so they are non-null
         // when the
@@ -660,7 +665,9 @@ public class RouteGlaView extends VerticalLayout
             var vectorSet = UploadedDataLoader.load(header, lines);
             viewModel.setData(vectorSet);
         } catch (Exception e) {
-            statusText.setText("Upload failed: " + e.getMessage());
+            // text is signal-bound (bindText), so the backing signal must be
+            // updated — a direct setText throws BindingActiveException.
+            viewModel.statusText().set("Upload failed: " + e.getMessage());
         }
     }
 

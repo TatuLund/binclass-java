@@ -177,7 +177,11 @@ public class RouteFastClassifyView extends VerticalLayout
             fclassTabs.setVisible(true);
         });
         newSearchButton.addClickListener(_ -> {
-            viewModel.cancel();
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes, then restore the form defaults.
+            uploader.clearFileList();
+            memoryBuffer.clear();
+            viewModel.reset();
             paramsForm.setVisible(true);
             fclassTabs.setVisible(false);
         });
@@ -268,6 +272,7 @@ public class RouteFastClassifyView extends VerticalLayout
         partitionView.setId("partition-view-fclassify");
         reportComponent.setId("report-component-fclassify");
         dendrogramScroller.setId("fclassify-dendrogram-scroller");
+        dendrogramScroller.addClassName("dendrogram-scroll");
 
         buildDownloadControls();
 
@@ -444,7 +449,9 @@ public class RouteFastClassifyView extends VerticalLayout
             var vectorSet = UploadedDataLoader.load(header, lines);
             viewModel.setData(vectorSet);
         } catch (Exception e) {
-            statusText.setText("Upload failed: " + e.getMessage());
+            // text is signal-bound (bindText), so the backing signal must be
+            // updated — a direct setText throws BindingActiveException.
+            viewModel.statusText().set("Upload failed: " + e.getMessage());
         }
     }
 

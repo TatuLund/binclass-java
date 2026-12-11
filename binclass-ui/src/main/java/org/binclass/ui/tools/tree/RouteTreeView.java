@@ -4,6 +4,8 @@
  */
 package org.binclass.ui.tools.tree;
 
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -34,6 +36,10 @@ import org.binclass.ui.help.HelpSupport;
  * run a background search — centroids are recomputed in memory and the
  * dendrogram is built synchronously.
  * <p>
+ * The display is organised as an accordion with a Parameters panel and a
+ * Dendrogram panel: clicking Run collapses the form and opens the Dendrogram
+ * panel; New search flips back to the Parameters panel.
+ * <p>
  * Follows the MVVM pattern from {@code docs/WebUI.PRD.md} §15.4: owns a
  * {@link RouteTreeViewViewModel}, binds its components to the VM's signals
  * once, forwards user actions as commands, and reacts to results through the
@@ -56,6 +62,7 @@ public class RouteTreeView extends VerticalLayout {
     private final Button runButton = new Button("Run");
     private final Button newSearchButton = new Button("New search");
 
+    private final Accordion viewAccordion = new Accordion();
     private final Scroller treeScroller = new Scroller();
     private final Tree dendrogram = new Tree();
 
@@ -68,8 +75,31 @@ public class RouteTreeView extends VerticalLayout {
         add(HelpSupport.headerRow("tree", "Dendrogram"));
         buildParamsForm();
         bindSignals();
+        buildPanels();
+    }
 
-        add(paramsForm, treeScroller);
+    /**
+     * Organises the display as an accordion: panel 0 holds the parameters form
+     * (open initially), panel 1 the dendrogram scroller. Run opens the
+     * dendrogram panel, New search returns to the form.
+     */
+    private void buildPanels() {
+        viewAccordion.setId("tree-accordion");
+        viewAccordion.setWidthFull();
+        viewAccordion.add("Parameters", paramsForm);
+
+        treeScroller.setId("tree-scroller");
+        treeScroller.addClassName("dendrogram-scroll");
+        treeScroller.setContent(dendrogram);
+
+        AccordionPanel treePanel = viewAccordion.add("Dendrogram",
+                treeScroller);
+        treePanel.setId("tree-results");
+        treePanel.addClassName("binclass-results-panel");
+
+        viewAccordion.open(0);
+
+        add(viewAccordion);
     }
 
     private void buildParamsForm() {
@@ -86,15 +116,21 @@ public class RouteTreeView extends VerticalLayout {
         newSearchButton.setId("new-search");
 
         useHellingerSelect.setItems(0, 1, 2, 4);
+        // The labels mirror the original binclass tree distance criteria
+        // (-H1 Hellinger distance, -H2 average minimum distance, the default
+        // class-nearness merge and the SC-based criterion).
         useHellingerSelect.setItemLabelGenerator(mode -> switch (mode) {
-        case 0 -> "class-nearness (0)";
-        case 1 -> "Hellinger (1)";
-        case 2 -> "Hellinger (2)";
-        default -> "Hellinger (4)";
+        case 0 -> "Class nearness (default)";
+        case 1 -> "Hellinger distance";
+        case 2 -> "Average minimum distance";
+        default -> "Stochastic complexity";
         });
-        useHellingerSelect.setLabel("use Hellinger (-H)");
+        useHellingerSelect.setLabel("tree forming distance (-H)");
         useHellingerSelect.setTooltipText(
-                "Distance metric: 0=class-nearness, 1/2/4=Hellinger distance variants.");
+                "Distance criterion used to merge classes into the tree: "
+                        + "class nearness (default), Hellinger distance, "
+                        + "average minimum distance, or stochastic "
+                        + "complexity.");
 
         jeffreysPriorField.setId("jeffreys-prior");
         jeffreysPriorField.setLabel("Jefferys prior (-J)");
@@ -125,11 +161,17 @@ public class RouteTreeView extends VerticalLayout {
         runButton.addClickListener(_ -> {
             viewModel.run();
             showParseErrorIfNeeded();
+            // Collapse the form and reveal the dendrogram; the compute is
+            // synchronous, so the model is already set when the panel opens.
+            viewAccordion.open(1);
         });
-        newSearchButton.addClickListener(_ -> viewModel.reset());
-
-        treeScroller.setId("tree-scroller");
-        treeScroller.setContent(dendrogram);
+        newSearchButton.addClickListener(_ -> {
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes along with the results.
+            uploader.clearFileList();
+            viewModel.reset();
+            viewAccordion.open(0);
+        });
 
         // Re-render the dendrogram whenever a model arrives.
         Signal.effect(this, () -> {

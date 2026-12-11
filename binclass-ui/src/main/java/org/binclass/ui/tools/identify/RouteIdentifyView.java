@@ -164,6 +164,7 @@ public class RouteIdentifyView extends VerticalLayout {
         generateTreeButton.setId("generate-tree-identify");
         dendrogram.setId("dendrogram-identify");
         dendrogramScroller.setId("identify-dendrogram-scroller");
+        dendrogramScroller.addClassName("dendrogram-scroll");
 
         VerticalLayout partitionTab = new VerticalLayout(partitionView,
                 downloadAnchor);
@@ -212,7 +213,12 @@ public class RouteIdentifyView extends VerticalLayout {
             viewModel.run();
             showParseErrorIfNeeded();
         });
-        newSearchButton.addClickListener(_ -> viewModel.reset());
+        newSearchButton.addClickListener(_ -> {
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes along with the results.
+            uploader.clearFileList();
+            viewModel.reset();
+        });
 
         generateTreeButton.bindEnabled(viewModel.canGenerateTree());
         generateTreeButton.addClickListener(_ -> viewModel.generateTree());

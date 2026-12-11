@@ -11,7 +11,10 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.DetachEvent;
@@ -49,15 +52,15 @@ import org.jsoup.Jsoup;
  * GLA trials from resampled data and statistically analyses SC values, keeping
  * the best partition.
  * <p>
- * Follows the MVVM pattern: owns a {@link BootstrapViewModel}, binds its
- * components to the VM's signals once and forwards user actions as commands.
- * Results stack below the always-visible form in a flat layout (no TabSheet,
- * PRD §10.0 decision 5): a determinate progress bar tracks trials done / total
- * trials, {@code #bootstrap-stats} shows the full CLI-equivalent statistical
- * summary, {@code #sc-graph} renders the trial-SC histogram (the SC-vs-k curve
- * does not apply because bootstrap fixes k) and {@code #partition-view} shows
- * the best-partition snapshots with a download control for the final best
- * partition.
+ * The display is organised as an accordion with a Parameters panel and a
+ * Results panel: clicking Run collapses the form and opens the Results panel,
+ * where the determinate progress bar tracks trials done / total trials; New
+ * search (cancel + back to the form) restores the Parameters panel. The Results
+ * panel stacks the result surfaces in one card: {@code #bootstrap-stats} shows
+ * the full CLI-equivalent statistical summary, {@code #sc-graph} renders the
+ * trial-SC histogram (the SC-vs-k curve does not apply because bootstrap fixes
+ * k), {@code #partition-view} shows the best-partition snapshots and a download
+ * control downloads the final best partition.
  * </p>
  */
 @NullMarked
@@ -83,7 +86,9 @@ public class RouteBootstrapView extends VerticalLayout
     private final Checkbox jeffreysPriorField = new Checkbox("jeffreys-prior");
     private final Checkbox classWeightsField = new Checkbox("class-weights");
     private final Button runButton = new Button("Run");
+    private final Button newSearchButton = new Button("New search");
 
+    private final Accordion viewAccordion = new Accordion();
     // Range [0, 1] so the view model's fractional progress maps directly to a
     // percentage; the bar advances determinately per completed trial.
     private final ProgressBar progress = new ProgressBar(0, 1);
@@ -111,7 +116,7 @@ public class RouteBootstrapView extends VerticalLayout
         buildParamsForm();
 
         add(HelpSupport.headerRow("bootstrap", "Bootstrap Analysis"),
-                paramsForm, buildResults());
+                buildResults());
 
         // Bind signals to components.
         runButton.bindEnabled(viewModel.canRun());
@@ -150,15 +155,32 @@ public class RouteBootstrapView extends VerticalLayout
         partitionView.bindPartitionModel(viewModel.partitionModel());
         download.setId("bootstrap-download");
         download.setDownloadFileName("bootstrap.partition");
+        // Start disabled: no result exists yet, and the binding only enables
+        // it once the analysis has produced a best partition.
+        download.setEnabled(false);
         download.bindEnabled(viewModel.canDownload());
 
         memoryBuffer.setOnReady(this::loadUploadedData);
         uploader.addAllFinishedListener(_ -> viewModel.uploadValid()
                 .update(v -> memoryBuffer.validate()));
 
+        // Collapse the form and reveal the results the moment the run
+        // starts; running is asynchronous, so the results panel carries the
+        // progress bar while the trials advance.
         runButton.addClickListener(_ -> {
             viewModel.setForm(buildForm());
             viewModel.run();
+            viewAccordion.open(1);
+        });
+        // New search cancels a running analysis (a no-op before a run
+        // started) and flips back to the parameters panel.
+        newSearchButton.addClickListener(_ -> {
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes, then restore the form defaults.
+            uploader.clearFileList();
+            memoryBuffer.clear();
+            viewModel.reset();
+            viewAccordion.open(0);
         });
 
         viewModel.register();
@@ -189,17 +211,31 @@ public class RouteBootstrapView extends VerticalLayout
     }
 
     /**
-     * Builds the flat results area (no TabSheet, PRD §10.0 decision 5) whose
-     * components are wired in the constructor.
+     * Builds the accordion that organises the display into a Parameters panel
+     * (panel 0, open initially) and a Results panel (panel 1). The results
+     * column stacks the surfaces the constructor wires to the view model's
+     * signals.
      *
-     * @return the vertical container holding progress, stats, graph, partition
-     *         and the download control
+     * @return the accordion holding the parameters form and results panel
      */
-    private VerticalLayout buildResults() {
+    private Component buildResults() {
+        viewAccordion.setId("bootstrap-accordion");
+        viewAccordion.setWidthFull();
+        viewAccordion.add("Parameters", paramsForm);
+
         VerticalLayout results = new VerticalLayout(progress, statsText,
                 statsTable, graphSC, partitionView, download);
         results.setSpacing(true);
-        return results;
+        results.setId("bootstrap-results");
+        results.addClassName("binclass-results-panel");
+
+        AccordionPanel resultsPanel = viewAccordion.add("Results", results);
+        resultsPanel.setId("bootstrap-results-panel");
+        resultsPanel.addClassName("binclass-results-panel");
+
+        viewAccordion.open(0);
+
+        return viewAccordion;
     }
 
     private void buildParamsForm() {
@@ -285,10 +321,12 @@ public class RouteBootstrapView extends VerticalLayout
         classWeightsField.bindValue(viewModel.classWeights(),
                 viewModel.classWeights()::set);
 
+        newSearchButton.setId("new-search");
+
         paramsForm.add(uploader, bootstrapKField, bootstrapSizeField,
                 epsilonField, bootstrapIField, distanceTypeSelect,
                 centroidTypeSelect, jeffreysPriorField, classWeightsField,
-                runButton);
+                runButton, newSearchButton);
 
         paramsForm.setColspan(uploader, 3);
     }

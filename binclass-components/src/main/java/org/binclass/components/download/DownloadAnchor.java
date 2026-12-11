@@ -85,8 +85,26 @@ public class DownloadAnchor extends Anchor {
     }
 
     /**
-     * Sets the file name offered to the client on download. Applied to both the
-     * {@code setFileName} call and the returned response so the two stay in
+     * * Mirrors the enabled state onto the element as a {@code disabled}
+     * attribute so {@code downloadanchor.css} can grey the link out and block
+     * clicks while it is disabled. A plain anchor stays clickable and navigable
+     * even when only the server-side component state is disabled, so without
+     * this mirror the user could still download (empty data) before a result
+     * exists.
+     */
+    @Override
+    public void onEnabledStateChanged(boolean enabled) {
+        super.onEnabledStateChanged(enabled);
+        if (enabled) {
+            getElement().removeAttribute("disabled");
+        } else {
+            getElement().setAttribute("disabled", true);
+        }
+    }
+
+    /**
+     * * Sets the file name offered to the client on download. Applied to both
+     * the {@code setFileName} call and the returned response so the two stay in
      * sync.
      *
      * @param fileName

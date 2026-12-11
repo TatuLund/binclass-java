@@ -7,7 +7,9 @@ package org.binclass.ui.tools.compare;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.OptionalInt;
 
+import com.vaadin.flow.component.accordion.Accordion;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -158,6 +160,28 @@ class RouteCompareViewBrowserlessTest extends BrowserlessTest {
         assertEquals(1, viewModel(view).printMode().peek());
         assertFalse(viewModel(view).exactMatches().peek());
         assertNull(viewModel(view).result().peek());
+        assertFalse(test(find(Button.class).withId("run-compare").single())
+                .isUsable(),
+                "New search disables Run until files are uploaded again");
+    }
+
+    @Test
+    void runOpensComparisonPanelAndNewSearchReturnsToForm()
+            throws Exception {
+        loadedView();
+        Accordion accordion = find(Accordion.class)
+                .withId("compare-accordion").single();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex());
+
+        test(find(Button.class).withId("run-compare").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(OptionalInt.of(1), accordion.getOpenedIndex(),
+                "Run should collapse the form and open the results panel");
+
+        test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex(),
+                "New search should re-open the parameters panel");
     }
 
     @Test

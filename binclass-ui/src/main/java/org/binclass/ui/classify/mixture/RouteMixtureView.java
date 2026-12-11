@@ -162,7 +162,11 @@ public class RouteMixtureView extends VerticalLayout
             mixTabs.setVisible(true);
         });
         newSearchButton.addClickListener(_ -> {
-            viewModel.cancel();
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes, then restore the form defaults.
+            uploader.clearFileList();
+            memoryBuffer.clear();
+            viewModel.reset();
             paramsForm.setVisible(true);
             mixTabs.setVisible(false);
         });
@@ -253,6 +257,7 @@ public class RouteMixtureView extends VerticalLayout
         statusText.setId("mixture-status");
         reportComponent.setId("report-component-mixture");
         dendrogramScroller.setId("mixture-dendrogram-scroller");
+        dendrogramScroller.addClassName("dendrogram-scroll");
 
         buildDownloadControls();
 
@@ -420,7 +425,9 @@ public class RouteMixtureView extends VerticalLayout
             var vectorSet = UploadedDataLoader.load(header, lines);
             viewModel.setData(vectorSet);
         } catch (Exception e) {
-            statusText.setText("Upload failed: " + e.getMessage());
+            // text is signal-bound (bindText), so the backing signal must be
+            // updated — a direct setText throws BindingActiveException.
+            viewModel.statusText().set("Upload failed: " + e.getMessage());
         }
     }
 

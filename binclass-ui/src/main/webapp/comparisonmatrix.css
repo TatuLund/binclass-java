@@ -9,6 +9,23 @@
     white-space: nowrap;
 }
 
+/* An oversized matrix scrolls inside its own viewport: the wrapper div
+   around the table caps the height and carries the scrollbars, so a large
+   matrix no longer stretches the whole view. The wrapper is the scroll
+   container the sticky label column below sticks to. Browsers ignore
+   overflow on the <table> box itself, hence the wrapper. */
+.comparison-matrix-scroll {
+    max-height: 70vh;
+    overflow: auto;
+    /* Without a definite width the wrapper widens to its table (a flex
+       parent is content-sized), pushing the overflow back to the outer
+       view. width: 0 with min-width: 100% pins it to the container's width
+       so both scroll directions stay local. */
+    width: 0;
+    min-width: 100%;
+    max-width: 100%;
+}
+
 /* Every logical cell shares borders, compact padding and no text wrapping so
  * wide matrices stay dense and aligned instead of sprawling across lines. */
 .comparison-matrix .matrix-header-cell,

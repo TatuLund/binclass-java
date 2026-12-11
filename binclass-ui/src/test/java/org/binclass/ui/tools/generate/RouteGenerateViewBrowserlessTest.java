@@ -8,7 +8,9 @@ import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.OptionalInt;
 
+import com.vaadin.flow.component.accordion.Accordion;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -112,6 +114,24 @@ class RouteGenerateViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
+    void generatorTypeOptionsUseDescriptiveNames() {
+        navigate(RouteGenerateView.class);
+
+        RadioButtonGroup<Integer> radio = (RadioButtonGroup<Integer>) find(
+                RadioButtonGroup.class).withId("data-gen-type").single();
+
+        assertEquals("Random vectors",
+                radio.getItemLabelGenerator().apply(
+                        GenerateParametersForm.GENERATOR_RAND));
+        assertEquals("Markov chain model",
+                radio.getItemLabelGenerator().apply(
+                        GenerateParametersForm.GENERATOR_MARKOV));
+        assertEquals("Bernoulli model",
+                radio.getItemLabelGenerator().apply(
+                        GenerateParametersForm.GENERATOR_BERN));
+    }
+
+    @Test
     void runDisabledBeforeUpload() {
         navigate(RouteGenerateView.class);
         Button run = find(Button.class).withId("run-generate").single();
@@ -208,6 +228,11 @@ class RouteGenerateViewBrowserlessTest extends BrowserlessTest {
     void runPopulatesSummaryGridAndDownload() throws Exception {
         RouteGenerateView view = loadedView();
 
+        DownloadAnchor download = find(DownloadAnchor.class)
+                .withId("generate-download").single();
+        assertFalse(download.isEnabled(),
+                "download stays disabled before any data is generated");
+
         test(find(Button.class).withId("run-generate").single()).click();
         runPendingSignalsTasks();
 
@@ -216,13 +241,12 @@ class RouteGenerateViewBrowserlessTest extends BrowserlessTest {
         assertTrue(summaryText.getText()
                 .contains("Generated 10 vectors of length 40"));
 
-        // Three columns (name | id | vector) and ten lazily-fetched rows.
+        // One column (vector only — generated rows carry no naming
+        // metadata) and ten lazily-fetched rows.
         Grid<?> grid = find(Grid.class).withId("generate-preview").single();
-        assertEquals(3, grid.getColumns().size());
+        assertEquals(1, grid.getColumns().size());
         assertEquals(10, rows(view).size());
 
-        DownloadAnchor download = find(DownloadAnchor.class)
-                .withId("generate-download").single();
         assertTrue(download.isEnabled());
     }
 
@@ -258,9 +282,15 @@ class RouteGenerateViewBrowserlessTest extends BrowserlessTest {
     @Test
     void newSearchClearsFormAndResult() throws Exception {
         RouteGenerateView view = loadedView();
+        Accordion accordion = find(Accordion.class)
+                .withId("generate-accordion").single();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex());
+
         test(find(Button.class).withId("run-generate").single()).click();
         runPendingSignalsTasks();
         assertNotNull(viewModel(view).result().peek());
+        assertEquals(OptionalInt.of(1), accordion.getOpenedIndex(),
+                "Run should collapse the form and open the results panel");
 
         test(find(Button.class).withId("new-search").single()).click();
         runPendingSignalsTasks();
@@ -271,6 +301,8 @@ class RouteGenerateViewBrowserlessTest extends BrowserlessTest {
         assertEquals("", vm.parseError().peek());
         assertEquals(GenerateParametersForm.defaults(),
                 vm.parameters().peek());
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex(),
+                "New search should re-open the parameters panel");
 
         Div summaryText = find(Div.class).withId("generate-summary").single();
         assertEquals("", summaryText.getText());

@@ -127,6 +127,11 @@ class RouteCentroidViewBrowserlessTest extends BrowserlessTest {
     void runPopulatesSummaryGridAndDownload() throws Exception {
         loadedView();
 
+        DownloadAnchor download = find(DownloadAnchor.class)
+                .withId("centroids-download").single();
+        assertFalse(download.isEnabled(),
+                "download stays disabled before centroids are computed");
+
         test(find(Button.class).withId("run-centroids").single()).click();
         runPendingSignalsTasks();
 
@@ -139,8 +144,6 @@ class RouteCentroidViewBrowserlessTest extends BrowserlessTest {
         Grid<?> grid = find(Grid.class).withId("centroids-grid").single();
         assertEquals(9, grid.getColumns().size());
 
-        DownloadAnchor download = find(DownloadAnchor.class)
-                .withId("centroids-download").single();
         assertTrue(download.isEnabled());
     }
 

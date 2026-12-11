@@ -69,3 +69,37 @@ binclass-tree {
     box-shadow: var(--aura-shadow-s);
     border-radius: var(--vaadin-radius-m);
 }
+
+/* Dendrogram panels keep the scrollbars local: the vaadin-scroller already
+   scrolls its overflowing content, but only once its height is bounded. The
+   cap makes an oversized tree scroll inside the component instead of
+   stretching the whole view, so the form, tabs and headers stay in place
+   while the tree is panned. Applied to every dendrogram Scroller. */
+.dendrogram-scroll {
+    max-height: 70vh;
+    /* Keep the scroller capped to its container instead of widening to the
+       tree's content, so horizontal overflow scrolls inside it too. */
+    width: 0;
+    min-width: 100%;
+    max-width: 100%;
+}
+
+/* Results panels of the accordion views (Bootstrap, Compare, Data
+   Generator, Dendrogram) read as one card instead of per-component
+   shadows, and the panel itself keeps the content scrolled inside. */
+.binclass-results-panel {
+    box-shadow: var(--aura-shadow-s);
+    border-radius: var(--vaadin-radius-m);
+    padding: var(--vaadin-padding-l);
+    overflow: auto;
+}
+
+/* Data Generator preview grid: keep a fixed bounded height so the grid
+   always scrolls internally (Vaadin Grid only virtualises when its box
+   has a definite height). It must not shrink inside the results panel,
+   so it opts out of flex shrinking and lets the panel scroll instead. */
+.generate-preview-grid {
+    flex-shrink: 0;
+    height: 400px;
+    box-shadow: none;
+}

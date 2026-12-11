@@ -603,6 +603,28 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Restores every form field to its default value, drops the loaded data and
+     * invalidates the upload so a fresh GLA search starts from the initial
+     * state. Called by the view's New search action.
+     */
+    public void reset() {
+        cancel();
+        data.set(null);
+        statusText.set("");
+        kStart.set(1);
+        kStop.set(0);
+        kStopWhen.set(GLAConfig.DEFAULT.kstopwhen());
+        kcStopWhen.set(GLAConfig.DEFAULT.kcStopWhen());
+        epsilon.set(GLAConfig.DEFAULT.epsilon());
+        decreasingEpsilon.set(false);
+        distanceType.set(DistanceType.HAMMING);
+        centroidType.set(CentroidType.CLASSIC);
+        emptyCellFix.set(EmptyCellFix.WORST_MATCH);
+        maxIter.set(0);
+        uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
+    }
+
+    /**
      * Registers this view model as an event-bus listener. Called by the view on
      * attach.
      */

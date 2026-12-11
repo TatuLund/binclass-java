@@ -8,6 +8,8 @@ import java.lang.reflect.Field;
 
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -121,6 +123,39 @@ class RouteFunctionViewBrowserlessTest extends BrowserlessTest {
         find(Graph.class).withId("graph-sc-jeffreys").single();
         find(Graph.class).withId("graph-shannon").single();
         find(Graph.class).withId("graph-codelength").single();
+        find(Accordion.class).withId("function-accordion").single();
+        find(AccordionPanel.class).withId("function-graphs-panel").single();
+        find(AccordionPanel.class).withId("function-data-panel").single();
+    }
+
+    @Test
+    void runOpensGraphsPanelAndNewSearchReturnsToForm() throws Exception {
+        RouteFunctionView view = loadedView();
+        FunctionViewModel model = viewModel(view);
+        Accordion accordion = find(Accordion.class)
+                .withId("function-accordion").single();
+        assertEquals(0, accordion.getOpenedIndex().orElseThrow(),
+                "the Parameters panel is open initially");
+
+        test(find(Button.class).withId("run-function").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(1, accordion.getOpenedIndex().orElseThrow(),
+                "Run collapses the form and opens the Graphs panel");
+
+        waitForRun(model);
+        assertEquals(1, accordion.getOpenedIndex().orElseThrow(),
+                "the Graphs panel stays open once the run completes");
+
+        test(find(Button.class).withId("new-search-function").single())
+                .click();
+        runPendingSignalsTasks();
+        assertEquals(0, accordion.getOpenedIndex().orElseThrow(),
+                "New search returns to the Parameters panel");
+        assertFalse(test(find(Button.class).withId("run-function").single())
+                .isUsable(),
+                "New search disables Run until files are uploaded again");
+        assertFalse(model.uploadValid().peek().valid(),
+                "New search invalidates the buffered upload");
     }
 
     @Test

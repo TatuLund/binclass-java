@@ -6,7 +6,9 @@ package org.binclass.ui.tools.bootstrap;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.OptionalInt;
 
+import com.vaadin.flow.component.accordion.Accordion;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
@@ -112,6 +114,37 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
+    void runOpensResultsPanelAndNewSearchReturnsToForm() throws Exception {
+        RouteBootstrapView view = loadedView();
+        BootstrapViewModel vm = viewModel(view);
+        Accordion accordion = find(Accordion.class)
+                .withId("bootstrap-accordion").single();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex());
+
+        find(IntegerField.class).withId("bootstrap-k").single().setValue(5);
+        runPendingSignalsTasks();
+
+        test(find(Button.class).withId("run-bootstrap").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(OptionalInt.of(1), accordion.getOpenedIndex(),
+                "Run should collapse the form and open the results panel");
+
+        // New search cancels the in-flight analysis and flips back.
+        test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex(),
+                "New search should re-open the parameters panel");
+        assertFalse(vm.running().peek());
+        assertEquals(2,
+                find(IntegerField.class).withId("bootstrap-k").single()
+                        .getValue().intValue(),
+                "New search restores the form default");
+        assertFalse(test(find(Button.class).withId("run-bootstrap").single())
+                .isUsable(),
+                "New search disables Run until files are uploaded again");
+    }
+
+    @Test
     void uploadLoadsOneHundredVectorsAndEnablesRun() throws Exception {
         RouteBootstrapView view = loadedView();
         BootstrapViewModel vm = viewModel(view);
@@ -170,6 +203,11 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
         RouteBootstrapView view = loadedView();
         BootstrapViewModel vm = viewModel(view);
 
+        DownloadAnchor anchor = find(DownloadAnchor.class)
+                .withId("bootstrap-download").single();
+        assertFalse(anchor.isEnabled(),
+                "download stays disabled before the analysis produces data");
+
         // Two trials are enough for the browserless test and keep it fast.
         IntegerField size = find(IntegerField.class).withId("bootstrap-size")
                 .single();
@@ -222,8 +260,6 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
         assertNotNull(partition);
         assertTrue(partition.clusterCount() >= 1);
 
-        DownloadAnchor anchor = find(DownloadAnchor.class)
-                .withId("bootstrap-download").single();
         assertTrue(anchor.isEnabled(),
                 "Download must be enabled once a result exists");
     }

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vaadin.browserless.BrowserlessTest;
@@ -365,5 +366,44 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         assertEquals(true, vm.running().peek());
         assertTrue(RouteGlaView.class.isAssignableFrom(
                 getCurrentView().getClass()));
+    }
+
+    /**
+     * New search returns the view to its initial state: the uploaded files are
+     * discarded (Run disables until they are uploaded again) and every form
+     * field snaps back to its default.
+     */
+    @Test
+    void newSearchRestoresInitialFormState() throws Exception {
+        RouteGlaView view = loadedView();
+        GlaViewModel vm = viewModel(view);
+        IntegerField field = find(IntegerField.class)
+                .withId("k-start").single();
+        var original = field.getValue();
+        field.setValue(original + 2);
+        runPendingSignalsTasks();
+
+        // New search lives in the Summary tab content, and the
+        // TabSheet only keeps the selected panel attached, so run
+        // a search first, select the Summary tab, then click.
+        test(find(Button.class).withId("run-gla").single()).click();
+        runPendingSignalsTasks();
+        Field tabsField = RouteGlaView.class.getDeclaredField("glaTabs");
+        tabsField.setAccessible(true);
+        ((com.vaadin.flow.component.tabs.TabSheet) tabsField.get(view))
+                .setSelectedIndex(5);
+        runPendingSignalsTasks();
+        test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+
+        assertNull(vm.data().peek(),
+                "New search discards the uploaded data");
+        assertFalse(vm.uploadValid().peek().valid(),
+                "New search invalidates the buffered upload");
+        assertEquals(original, field.getValue(),
+                "New search restores the form default");
+        assertFalse(test(find(Button.class).withId("run-gla").single())
+                .isUsable(),
+                "New search disables Run until files are uploaded again");
     }
 }

@@ -194,7 +194,11 @@ public class RouteLocalSearchView extends VerticalLayout
             localTabs.setVisible(true);
         });
         newSearchButton.addClickListener(_ -> {
-            viewModel.cancel();
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes, then restore the form defaults.
+            uploader.clearFileList();
+            memoryBuffer.clear();
+            viewModel.reset();
             paramsForm.setVisible(true);
             localTabs.setVisible(false);
         });
@@ -315,6 +319,7 @@ public class RouteLocalSearchView extends VerticalLayout
         partitionView.setId("partition-view");
         reportComponent.setId("report-component-localsearch");
         dendrogramScroller.setId("local-dendrogram-scroller");
+        dendrogramScroller.addClassName("dendrogram-scroll");
 
         // Build the download controls up front so they are non-null when the
         // search panel is assembled; refreshDownloadState() later toggles their
@@ -538,7 +543,9 @@ public class RouteLocalSearchView extends VerticalLayout
             var vectorSet = UploadedDataLoader.load(header, lines);
             viewModel.setData(vectorSet);
         } catch (Exception e) {
-            statusText.setText("Upload failed: " + e.getMessage());
+            // text is signal-bound (bindText), so the backing signal must be
+            // updated — a direct setText throws BindingActiveException.
+            viewModel.statusText().set("Upload failed: " + e.getMessage());
         }
     }
 

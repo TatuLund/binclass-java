@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Locale;
 
 import com.vaadin.flow.component.DetachEvent;
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -50,6 +52,12 @@ import org.binclass.ui.help.HelpSupport;
  * one {@link Graph} per measure inside a responsive CSS Grid, a data table
  * ({@link Grid} over formatted, in-memory rows) and a CSV download.
  * </p>
+ * <p>
+ * The display is organised as an accordion with three panels: Parameters
+ * (open initially), Graphs (progress bar, status and the measure graphs) and
+ * Raw data (the data table and the CSV download). Clicking Run collapses the
+ * form and opens the Graphs panel; New search flips back to Parameters.
+ * </p>
  */
 @NullMarked
 @Route("function")
@@ -75,6 +83,8 @@ public class RouteFunctionView extends VerticalLayout {
     private final Grid<FunctionViewTranslator.FunctionTableRow> tableGrid = new Grid<>();
     private final DownloadAnchor downloadAnchor;
 
+    private final Accordion viewAccordion = new Accordion();
+
     public RouteFunctionView() {
         setId("function-view");
         setSpacing(true);
@@ -84,10 +94,10 @@ public class RouteFunctionView extends VerticalLayout {
         buildParamsForm();
         buildResults();
         bindSignals();
+        buildPanels();
 
-        add(HelpSupport.headerRow("function", "Function Plot"), paramsForm,
-                progressBar, statusText, graphGrid, tableGrid,
-                downloadAnchor);
+        add(HelpSupport.headerRow("function", "Function Plot"),
+                viewAccordion);
     }
 
     private void buildParamsForm() {
@@ -126,10 +136,20 @@ public class RouteFunctionView extends VerticalLayout {
         runButton.addClickListener(_ -> {
             viewModel.run();
             showParseErrorIfNeeded();
+            // Collapse the form and reveal the Graphs panel so the progress
+            // bar and the finished graphs are visible; Raw data can be
+            // opened from the accordion while the run continues.
+            viewAccordion.open(1);
         });
 
         newSearchButton.setId("new-search-function");
-        newSearchButton.addClickListener(_ -> viewModel.reset());
+        newSearchButton.addClickListener(_ -> {
+            // Back to a fully initial state: drop the uploaded file chips and
+            // their buffered bytes along with the results.
+            uploader.clearFileList();
+            viewModel.reset();
+            viewAccordion.open(0);
+        });
 
         paramsForm.add(uploader, classWeightsField, distanceTypeSelect,
                 runButton, newSearchButton);
@@ -192,6 +212,37 @@ public class RouteFunctionView extends VerticalLayout {
     }
 
     /**
+     * Organises the display as an accordion: panel 0 holds the parameters
+     * form (open initially), panel 1 the graphs and run progress, panel 2
+     * the raw data table with its CSV download. Run opens the Graphs panel,
+     * New search returns to the form.
+     */
+    private void buildPanels() {
+        viewAccordion.setId("function-accordion");
+        viewAccordion.setWidthFull();
+        viewAccordion.add("Parameters", paramsForm);
+
+        VerticalLayout graphs = new VerticalLayout(progressBar, statusText,
+                graphGrid);
+        graphs.setId("function-graphs-results");
+        graphs.addClassName("binclass-results-panel");
+
+        AccordionPanel graphsPanel = viewAccordion.add("Graphs", graphs);
+        graphsPanel.setId("function-graphs-panel");
+        graphsPanel.addClassName("binclass-results-panel");
+
+        VerticalLayout rawData = new VerticalLayout(tableGrid, downloadAnchor);
+        rawData.setId("function-data-results");
+        rawData.addClassName("binclass-results-panel");
+
+        AccordionPanel dataPanel = viewAccordion.add("Raw data", rawData);
+        dataPanel.setId("function-data-panel");
+        dataPanel.addClassName("binclass-results-panel");
+
+        viewAccordion.open(0);
+    }
+
+    /**
      * Wraps one measure's graph with a caption inside a card Div.
      */
     private static Div graphCard(String caption, Graph graph) {
@@ -211,6 +262,9 @@ public class RouteFunctionView extends VerticalLayout {
         anchor.setId("function-download");
         anchor.setDownloadFileName("function.csv");
         anchor.setSaveDialog(true);
+        // Start disabled: no result exists yet, and the binding below only
+        // enables it once a computed result is in place (§18.5).
+        anchor.setEnabled(false);
         return anchor;
     }
 

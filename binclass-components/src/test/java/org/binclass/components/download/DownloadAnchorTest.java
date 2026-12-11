@@ -81,4 +81,21 @@ class DownloadAnchorTest {
                 () -> new byte[0]);
         assertFalse(anchor.saveDialog());
     }
+
+    @Test
+    void disabledStateMirrorsToDisabledAttribute() {
+        DownloadAnchor anchor = new DownloadAnchor("Download partition",
+                () -> new byte[0]);
+        assertEquals(null, anchor.getElement().getAttribute("disabled"),
+                "a fresh anchor is enabled and carries no disabled attribute");
+
+        anchor.setEnabled(false);
+        assertTrue(anchor.getElement().hasAttribute("disabled"),
+                "disabling must set the disabled attribute so the CSS can "
+                        + "grey the link out and block clicks");
+
+        anchor.setEnabled(true);
+        assertEquals(null, anchor.getElement().getAttribute("disabled"),
+                "re-enabling must clear the attribute");
+    }
 }

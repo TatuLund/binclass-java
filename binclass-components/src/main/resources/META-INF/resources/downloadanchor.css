@@ -44,3 +44,15 @@
 .download-anchor .download-anchor-label {
     white-space: nowrap;
 }
+
+/* Disabled download anchors (set by {@link DownloadAnchor} via the mirrored
+   "disabled" attribute): greyed out and click-proof. A plain anchor stays
+   navigable when only its server-side state is disabled, so pointer-events
+   and the visual cue are the guard that keeps the user from downloading
+   before any data exists. */
+.download-anchor[disabled] {
+    opacity: 0.45;
+    cursor: default;
+    pointer-events: none;
+    box-shadow: none;
+}

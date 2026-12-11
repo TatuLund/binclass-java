@@ -409,6 +409,30 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Restores every form field to its default value, drops the loaded data and
+     * result state so a fresh bootstrap starts from the initial state. Called
+     * by the view's New search action.
+     */
+    public void reset() {
+        cancel();
+        data.set(null);
+        form = null;
+        bootstrapK.set(2);
+        bootstrapSize.set(50);
+        epsilon.set(0.001);
+        bootstrapI.set(0);
+        distanceType.set(DistanceType.HAMMING);
+        centroidType.set(CentroidType.CLASSIC);
+        jeffreysPrior.set(false);
+        classWeights.set(false);
+        statsText.set("");
+        statsResult.update(_ -> null);
+        resultAvailable.set(false);
+        partitionModel.update(_v -> emptyPartition());
+        uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
+    }
+
+    /**
      * Registers this view model as an event-bus listener. Called by the view on
      * attach.
      */

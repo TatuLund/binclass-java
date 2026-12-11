@@ -7,6 +7,7 @@ package org.binclass.components.report;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.details.Details;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -54,6 +55,17 @@ public class ReportComponent extends VerticalLayout {
     /** The nearness/affinity matrix, rendered inside a {@link Details}. */
     private final AffinityMatrix affinityMatrixTable = new AffinityMatrix();
 
+    /**
+     * Scroll viewport around {@link #affinityMatrixTable}: caps the matrix
+     * height so an oversized matrix scrolls inside the wrapper instead of
+     * stretching the report and the whole view (see affinitymatrix.css). The
+     * {@code 
+     * 
+    <table>
+     * } box ignores overflow in browsers, so the wrapper div is what scrolls.
+     */
+    private final Div affinityMatrixScroll = new Div();
+
     private VerticalLayout controls;
     private VerticalLayout reportBody;
 
@@ -71,12 +83,14 @@ public class ReportComponent extends VerticalLayout {
         // locate it by id even before a partition is bound. It starts empty and
         // is populated whenever nearness output is rendered.
         affinityMatrixTable.setId("report-affinity");
+        affinityMatrixScroll.add(affinityMatrixTable);
+        affinityMatrixScroll.addClassName("affinity-matrix-scroll");
 
         this.controls = createControls();
         this.reportBody = new VerticalLayout();
         reportBody.setId("report-body");
 
-        reportBody.add(affinityMatrixTable);
+        reportBody.add(affinityMatrixScroll);
 
         add(controls);
         add(reportBody);
@@ -114,7 +128,7 @@ public class ReportComponent extends VerticalLayout {
         // Keep the matrix table attached so it stays locatable by id even when
         // no partition is bound or nearness output is disabled. It starts empty
         // and is populated whenever a nearness section renders.
-        reportBody.add(affinityMatrixTable);
+        reportBody.add(affinityMatrixScroll);
 
         if (partition == null || partition.size() <= 0) {
             return;
@@ -166,7 +180,7 @@ public class ReportComponent extends VerticalLayout {
             affinityMatrixTable.render(model.matrixValues(), k,
                     model.partition());
             VerticalLayout matrixContent = new VerticalLayout();
-            matrixContent.add(affinityMatrixTable);
+            matrixContent.add(affinityMatrixScroll);
             reportBody.add(details("CLASS NEARNESS MATRIX:", matrixContent));
         } else {
             // Clear any rows left from a previous render so disabling nearness

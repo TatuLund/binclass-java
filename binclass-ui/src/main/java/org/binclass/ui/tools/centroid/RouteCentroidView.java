@@ -120,6 +120,9 @@ public class RouteCentroidView extends VerticalLayout {
     private void buildResults() {
         download.setDownloadFileName("centroids.centroids");
         download.setSaveDialog(true);
+        // Start disabled: no result exists yet, and the binding in
+        // bindSignals() only enables it once centroids are computed (§18.5).
+        download.setEnabled(false);
 
         centroidsGrid.setSizeFull();
     }

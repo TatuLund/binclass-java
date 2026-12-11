@@ -347,6 +347,22 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Restores every form field to its default value, drops the loaded data and
+     * invalidates the upload so a fresh mixture run starts from the initial
+     * state. Called by the view's New search action.
+     */
+    public void reset() {
+        cancel();
+        data.set(null);
+        statusText.set("");
+        epsilon.set(0.001);
+        mixtureClasses.set(2);
+        sampleMixture.set(2);
+        jeffreysPrior.set(false);
+        uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
+    }
+
+    /**
      * Registers this view model as an event-bus listener. Called by the view on
      * attach.
      */

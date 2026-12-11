@@ -135,12 +135,50 @@ class RouteCutViewBrowserlessTest extends BrowserlessTest {
         RouteCutView view = loadedView();
         viewModel(view).strategy().set(CutStrategy.RELATIVE);
 
+        // The download control exists and starts disabled while no result
+        // exists; it only enables once the intersection is computed.
+        com.vaadin.flow.component.html.Anchor download = find(
+                com.vaadin.flow.component.html.Anchor.class)
+                .withId("cut-download").single();
+        assertFalse(download.isEnabled(),
+                "download stays disabled before a result");
+
         test(find(Button.class).withId("run-cut").single()).click();
         runPendingSignalsTasks();
 
-        // The download control exists and is enabled once a result arrives.
-        find(com.vaadin.flow.component.html.Anchor.class)
+        assertTrue(download.isEnabled(),
+                "download enables once a result exists");
+    }
+
+    @Test
+    void runOpensResultsPanelAndNewSearchReturnsToForm() throws Exception {
+        RouteCutView view = loadedView();
+        com.vaadin.flow.component.accordion.Accordion accordion = find(
+                com.vaadin.flow.component.accordion.Accordion.class)
+                .withId("cut-accordion").single();
+        assertEquals(0, accordion.getOpenedIndex().orElseThrow(),
+                "the Parameters panel is open initially");
+
+        viewModel(view).strategy().set(CutStrategy.RELATIVE);
+        test(find(Button.class).withId("run-cut").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(1, accordion.getOpenedIndex().orElseThrow(),
+                "Run collapses the form and opens the Results panel");
+
+        test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+        assertEquals(0, accordion.getOpenedIndex().orElseThrow(),
+                "New search returns to the Parameters panel");
+
+        // New search clears the result, so the download disables again.
+        com.vaadin.flow.component.html.Anchor download = find(
+                com.vaadin.flow.component.html.Anchor.class)
                 .withId("cut-download").single();
+        assertFalse(download.isEnabled(),
+                "download disables again after a reset");
+        assertFalse(test(find(Button.class).withId("run-cut").single())
+                .isUsable(),
+                "New search disables Run until files are uploaded again");
     }
 
     @Test
