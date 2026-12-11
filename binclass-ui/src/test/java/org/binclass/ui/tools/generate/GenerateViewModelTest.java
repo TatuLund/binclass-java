@@ -160,9 +160,10 @@ class GenerateViewModelTest {
 
     @Test
     void markovDispatchLearnsTransitionsFromReference() {
-        // Reference "0111" teaches P(0->1) = P(1->1) = 1, so the Markov
-        // generator deterministically reproduces the alternating "1010"
-        // pattern — output no uniform-random generator could guarantee.
+        // The automaton built from reference "0111" leaves every node with a
+        // single observed next bit, so the Markov generator deterministically
+        // reproduces the input pattern — output no uniform-random generator
+        // could guarantee.
         upload(header(4), data("0111"));
         viewModel.vecsToGen().set(10);
         viewModel.dataGenType().set(GenerateParametersForm.GENERATOR_MARKOV);
@@ -172,7 +173,7 @@ class GenerateViewModelTest {
         assertNotNull(result);
         assertEquals(10, result.size());
         for (BinaryVector bv : result) {
-            assertArrayEquals(new int[] { 1, 0, 1, 0 }, bv.getEl());
+            assertArrayEquals(new int[] { 0, 1, 1, 1 }, bv.getEl());
         }
         assertTrue(viewModel.summary().peek().contains("Generator: MARKOV"));
     }

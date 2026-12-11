@@ -241,10 +241,11 @@ class RouteGenerateViewBrowserlessTest extends BrowserlessTest {
         assertTrue(summaryText.getText()
                 .contains("Generated 10 vectors of length 40"));
 
-        // Three columns (name | id | vector, §14.4) and ten lazily-fetched
-        // rows carrying the generator's naming metadata.
+        // One column (the vector component renders name and id itself,
+        // §14.4) and ten lazily-fetched rows carrying the generator's naming
+        // metadata.
         Grid<?> grid = find(Grid.class).withId("generate-preview").single();
-        assertEquals(3, grid.getColumns().size());
+        assertEquals(1, grid.getColumns().size());
         assertEquals(10, rows(view).size());
         org.binclass.algorithms.core.BinaryVector firstRow = (org.binclass.algorithms.core.BinaryVector) rows(
                 view).get(0);

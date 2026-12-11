@@ -46,9 +46,10 @@ import org.binclass.ui.help.HelpSupport;
  * Data Generator display — produces synthetic binary vectors (RAND / MARKOV /
  * BERN) from an uploaded reference header/data pair (`-v` count, `-u` unique
  * vectors, `-G` generator type). The generated set feeds the other displays: it
- * is previewed in a lazily-loaded grid (name | id | vector columns) and
- * streamed for download as a `.dat` file via {@code VectorWriter.writeAligned},
- * aligned with the uploaded header so the file works as input elsewhere.
+ * is previewed in a lazily-loaded grid (a single vector column — the
+ * {@link Vector} component already shows each row's name and id) and streamed
+ * for download as a `.dat` file via {@code VectorWriter.writeAligned}, aligned
+ * with the uploaded header so the file works as input elsewhere.
  * <p>
  * The display is organised as an accordion with a Parameters panel and a
  * Results panel: clicking Run collapses the form and opens the Results panel
@@ -90,8 +91,8 @@ public class RouteGenerateView extends VerticalLayout {
      * on demand (offset/limit queries), so large generations of up to 10000
      * vectors stay efficient without rendering every row eagerly. Each row is a
      * generated {@link BinaryVector} carrying the generator's name label and
-     * sequential id set by {@code DataGenerator}, so the grid can show the name
-     * and id columns next to the bits.
+     * sequential id set by {@code DataGenerator}, which the {@link Vector}
+     * component renders alongside the bits.
      */
     private final List<BinaryVector> rows = new ArrayList<>();
 
@@ -194,12 +195,10 @@ public class RouteGenerateView extends VerticalLayout {
         download.setEnabled(false);
 
         vectorsGrid.setWidthFull();
-        // Three columns per §14.4: the generator label (name), the sequential
-        // id and the bit strip. The generators stamp both onto every produced
-        // vector (mirroring gendat.c's bv_set_name/bv_set_id), so the columns
-        // carry real metadata and the downloaded file aligns with the header.
-        vectorsGrid.addColumn(bv -> bv.getClassName()).setHeader("name");
-        vectorsGrid.addColumn(bv -> bv.getStrain()).setHeader("id");
+        // One column per §14.4: the bit strip. The generators stamp the name
+        // label and sequential id onto every produced vector (mirroring
+        // gendat.c's bv_set_name/bv_set_id), and the Vector component already
+        // renders them per row, so separate name/id columns are unnecessary.
         vectorsGrid.addComponentColumn(bv -> {
             Vector vector = new Vector();
             vector.setBits(bv.getEl());
@@ -330,8 +329,8 @@ public class RouteGenerateView extends VerticalLayout {
     /**
      * Replaces the grid's row backing store with the generated vectors and
      * resets the lazy data communicator so the grid refetches. Each row keeps
-     * its generated name label and sequential id so the name and id columns
-     * render alongside the bits (§14.4).
+     * its generated name label and sequential id so the Vector component can
+     * render them alongside the bits (§14.4).
      */
     private void renderRows(@Nullable VectorSet generated) {
         rows.clear();

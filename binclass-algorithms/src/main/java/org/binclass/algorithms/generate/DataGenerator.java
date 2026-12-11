@@ -28,8 +28,8 @@ import org.binclass.algorithms.core.VectorSet;
  * <ul>
  * <li>{@link #bernoulliGen(Partition, int)} — generates vectors using Bernoulli
  * distribution based on cluster centroids</li>
- * <li>{@link #markovGen(VectorSet, int)} — generates Markov chain sequences
- * with transition probabilities from existing vectors</li>
+ * <li>{@link #markovGen(VectorSet, int)} — generates Markov chain sequences by
+ * building a prefix-tree automaton of the existing vectors' dependencies</li>
  * <li>{@link #vectorGen(VectorSet, int)} — generates random binary vectors
  * using uniform distribution</li>
  * <li>{@link #randomGen(int)} — generates a single random binary vector of
@@ -183,24 +183,19 @@ public final class DataGenerator {
      * data.
      * <p>
      * Equivalent to C function {@code markov_gen()} from {@code gendat.c}.
-     * Analyzes transition probabilities between consecutive bit positions in
-     * the input vector set and generates new sequences that follow similar
-     * patterns. This preserves local correlation structure present in the
-     * original data.
-     * </p>
-     * <p>
-     * Algorithm:
-     * <ol>
-     * <li>Compute transition probabilities from input vectors (P(bit[i+1]=1 |
-     * bit[i]))</li>
-     * <li>For each new vector, randomly select starting bit based on marginal
-     * distribution</li>
-     * <li>Generate subsequent bits using learned transition probabilities</li>
-     * </ol>
+     * Builds an automaton (prefix tree) from the input vector set: each node
+     * counts how many times training vectors followed the node's prefix with a
+     * 1 versus a 0, and holds a child node for each next bit. The counts are
+     * normalized into transition probabilities ({@code fix_automata} in C),
+     * then each generated vector walks the automaton bit by bit, choosing the
+     * next bit with probability {@code oneProb} at the current node. This
+     * preserves the full prefix dependencies present in the original data —
+     * unlike a plain order-1 chain, generated data classifies similarly to the
+     * input.
      * </p>
      *
      * @param vectors
-     *            the input VectorSet to learn Markov transitions from
+     *            the input VectorSet to learn the Markov automaton from
      * @param amount
      *            number of new vectors to generate
      * @return a VectorSet containing all generated vectors
@@ -223,7 +218,7 @@ public final class DataGenerator {
      * </p>
      *
      * @param vectors
-     *            the input VectorSet to learn Markov transitions from
+     *            the input VectorSet to learn the Markov automaton from
      * @param amount
      *            number of new vectors to generate
      * @param uniqueVectors
@@ -244,22 +239,37 @@ public final class DataGenerator {
         BinaryVector first = vectors.iterator().next();
         int l = first.getLength();
 
-        // Compute transition probabilities: P(bit[i+1]=1 | bit[i])
-        double[][] transitions = computeTransitionProbabilities(vectors, l);
+        // Build the prefix-tree automaton from the input set and normalize
+        // its counts into transition probabilities (C's markov_gen():
+        // add_to_automata + fix_automata).
+        AutomatonNode root = new AutomatonNode();
+        for (BinaryVector bv : vectors) {
+            addToAutomaton(root, bv.getEl());
+        }
+        fixAutomaton(root);
 
         VectorSet result = new VectorSet();
 
         for (int i = 0; i < amount; i++) {
             int[] el = new int[l];
 
-            // Randomly select starting bit based on marginal distribution
-            el[0] = DEFAULT_RANDOM.nextDouble() < transitions[0][1] ? 1 : 0;
-
-            // Generate subsequent bits using transition probabilities
-            for (int j = 1; j < l; j++) {
-                int prevBit = el[j - 1];
-                double prob = transitions[prevBit][j > 0 ? j - 1 : 0];
-                el[j] = DEFAULT_RANDOM.nextDouble() < prob ? 1 : 0;
+            // Walk the automaton bit by bit: choose the next bit with the
+            // node's learned one-probability, then follow the matching child
+            // (C's markov_gen() generation loop).
+            AutomatonNode node = root;
+            for (int j = 0; j < l; j++) {
+                int bit = DEFAULT_RANDOM.nextDouble() < node.oneProb ? 1 : 0;
+                el[j] = bit;
+                if (bit == 1 && node.one != null) {
+                    node = node.one;
+                } else if (node.zero != null) {
+                    node = node.zero;
+                } else {
+                    // Mirrors C's internal_error(): the automaton has no
+                    // node for the generated prefix.
+                    throw new IllegalStateException(
+                            "Markov automaton has no node for the generated prefix");
+                }
             }
 
             BinaryVector bv = new BinaryVector(el, l);
@@ -268,6 +278,75 @@ public final class DataGenerator {
         }
 
         return uniqueVectors ? dedupeByContent(result) : result;
+    }
+
+    /**
+     * One node of the Markov automaton, mirroring the C {@code Automata} struct
+     * from {@code gendat.c}. {@code oneProb}/{@code zeroProb} double as the
+     * training counters and, after {@link #fixAutomaton} normalizes them, as
+     * the transition probabilities of the next bit given this node's prefix;
+     * {@code one}/{@code zero} are the child nodes reached when the next bit is
+     * 1 or 0.
+     */
+    private static final class AutomatonNode {
+        double oneProb = 0.0;
+        double zeroProb = 0.0;
+        AutomatonNode one;
+        AutomatonNode zero;
+    }
+
+    /**
+     * Feeds one training vector into the automaton, mirroring C's
+     * {@code add_to_automata()}: for every bit position, the current node's
+     * counter for that bit is incremented and the walk descends into the
+     * matching child, creating it on first use.
+     *
+     * @param root
+     *            the automaton tree to extend
+     * @param el
+     *            the bits of one training vector
+     */
+    private static void addToAutomaton(AutomatonNode root, int[] el) {
+        AutomatonNode node = root;
+        for (int bit : el) {
+            AutomatonNode next;
+            if (bit == 1) {
+                node.oneProb += 1.0;
+                if (node.one == null) {
+                    node.one = new AutomatonNode();
+                }
+                next = node.one;
+            } else {
+                node.zeroProb += 1.0;
+                if (node.zero == null) {
+                    node.zero = new AutomatonNode();
+                }
+                next = node.zero;
+            }
+            node = next;
+        }
+    }
+
+    /**
+     * Normalizes every node's counters into transition probabilities, mirroring
+     * C's {@code fix_automata()}: oneProb and zeroProb are divided by their sum
+     * (floored at 1.0 so unseen contexts stay at probability zero).
+     *
+     * @param node
+     *            the current node; its children are fixed recursively
+     */
+    private static void fixAutomaton(AutomatonNode node) {
+        if (node == null) {
+            return;
+        }
+        double n = node.oneProb + node.zeroProb;
+        if (n < 1.0) {
+            n = 1.0;
+        }
+        node.oneProb /= n;
+        node.zeroProb /= n;
+        fixAutomaton(node.one);
+        fixAutomaton(node.zero);
     }
 
     /**
@@ -412,50 +491,6 @@ public final class DataGenerator {
             }
         }
         return unique;
-    }
-
-    /**
-     * Computes transition probabilities from a set of binary vectors.
-     * <p>
-     * Helper method that analyzes consecutive bit pairs to learn Markov chain
-     * transition probabilities. Returns a matrix where transitions[i][j] =
-     * P(bit=1 | previous_bit=i).
-     * </p>
-     *
-     * @param vectors
-     *            the input VectorSet to analyze
-     * @param l
-     *            vector length (number of bits)
-     * @return a 2x2 matrix of transition probabilities [prevBit][currentBit]
-     */
-    private static double[][] computeTransitionProbabilities(VectorSet vectors,
-            int l) {
-        // Count transitions: count[prevBit][currentBit]
-        int[][] counts = new int[2][2];
-
-        for (BinaryVector bv : vectors) {
-            int[] el = bv.getEl();
-            for (int i = 0; i < l - 1; i++) {
-                int prevBit = el[i];
-                int currentBit = el[i + 1];
-                counts[prevBit][currentBit]++;
-            }
-        }
-
-        // Convert to probabilities: P(currentBit=1 | prevBit)
-        double[][] transitions = new double[2][l];
-        for (int prevBit = 0; prevBit < 2; prevBit++) {
-            int totalPrev = counts[prevBit][0] + counts[prevBit][1];
-            if (totalPrev > 0) {
-                transitions[prevBit][1] = (double) counts[prevBit][1]
-                        / totalPrev;
-            } else {
-                // Default to 0.5 if no data for this previous bit
-                transitions[prevBit][1] = 0.5;
-            }
-        }
-
-        return transitions;
     }
 
     /**

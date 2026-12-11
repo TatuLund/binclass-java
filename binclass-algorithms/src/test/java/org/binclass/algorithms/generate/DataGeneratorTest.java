@@ -63,6 +63,11 @@ final class DataGeneratorTest {
 
         assertNotNull(result);
         assertEquals(3, result.size()); // Generated 3 vectors
+        // The automaton built from a single vector has one observed next
+        // bit per node, so every generated vector reproduces the input.
+        for (BinaryVector generated : result) {
+            assertArrayEquals(new int[] { 1, 0, 1, 0 }, generated.getEl());
+        }
     }
 
     @Test
@@ -176,20 +181,26 @@ final class DataGeneratorTest {
 
     @Test
     void markovGenWithUniqueFlagDropsDuplicates() {
-        // Reference vectors "00" and "11" teach P(0->1) = 0 and P(1->1) = 1,
-        // so every generated vector is deterministically "00" and
-        // deduplication collapses the whole set to a single vector.
+        // Reference vectors "00" and "11" leave the automaton with the
+        // observed prefix "" -> {0,1} but a deterministically forced second
+        // bit per branch, so every generated vector is "00" or "11" and
+        // deduplication collapses the 50 draws to those two patterns.
         VectorSet vectors = new VectorSet();
         vectors.addElement(new BinaryVector(new int[] { 0, 0 }, 2));
         vectors.addElement(new BinaryVector(new int[] { 1, 1 }, 2));
 
         VectorSet result = DataGenerator.markovGen(vectors, 50, true);
 
-        assertEquals(1, result.size());
+        assertEquals(2, result.size());
         assertNoDuplicateBits(result);
+        Set<String> patterns = new HashSet<>();
         for (BinaryVector generated : result) {
-            assertArrayEquals(new int[] { 0, 0 }, generated.getEl());
+            String key = Arrays.toString(generated.getEl());
+            assertTrue(key.equals("[0, 0]") || key.equals("[1, 1]"),
+                    "unexpected pattern: " + key);
+            patterns.add(key);
         }
+        assertEquals(2, patterns.size());
     }
 
     @Test
