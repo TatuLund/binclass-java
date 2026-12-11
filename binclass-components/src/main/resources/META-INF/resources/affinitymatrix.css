@@ -89,12 +89,27 @@
     z-index: 1;
 }
 
-/* Subtle hover highlight on data rows for readability across dense matrices. */
+/* Crosshair hover: darkening the hovered row's cells darkens the heat-map
+ * colors in place (instead of replacing them with a flat tint), so the row
+ * stays readable while standing out. The intersecting column is darkened by
+ * matrix-crosshair.js toggling matrix-crosshair-col; the doubly-darkened
+ * intersection marks the hovered cell itself. */
 .affinity-matrix tbody tr:hover .matrix-cell,
-.affinity-matrix tbody tr:hover .matrix-diagonal {
-    /* !important keeps the hover tint visible over each cell's inline
-       background-color set from the interpolated distance heat map. */
-    background: var(--vaadin-container-secondary-color) !important;
+.affinity-matrix tbody tr:hover .matrix-diagonal,
+.affinity-matrix tbody tr:hover .matrix-label {
+    filter: brightness(0.85);
+}
+
+.affinity-matrix .matrix-crosshair-col {
+    filter: brightness(0.9);
+}
+
+/* Each row's best match (shortest non-zero distance) gets a thicker border
+ * so the closest partner of every cluster stands out at a glance. */
+.affinity-matrix .matrix-cell.matrix-best {
+    border-color: var(--vaadin-border-color, currentColor);
+    border-width: 3px;
+    border-style: solid;
 }
 
 .affinity-matrix .matrix-label {

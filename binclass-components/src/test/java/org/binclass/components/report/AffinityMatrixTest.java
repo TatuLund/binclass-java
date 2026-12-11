@@ -5,19 +5,29 @@
 package org.binclass.components.report;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Locale;
 
+import com.vaadin.flow.component.html.Table;
+import com.vaadin.flow.component.html.TableCell;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
+
+import org.binclass.algorithms.core.BinaryVector;
+import org.binclass.algorithms.core.Partition;
 
 /**
  * Unit tests for the {@link AffinityMatrix} helpers that are extracted so they
  * can be exercised directly: {@code matrixRange} (the observed distance span)
- * and {@code colorFor} (the interpolated background color). Both live on
+ * and {@code colorFor} (the interpolated background color), plus the per-row
+ * best-match marking ({@code bestColumnPerRow}) and the rendering of the
+ * thick-bordered {@code NAME vs. NAME} best-match cells. All live on
  * {@link AffinityMatrix} behind package-private / protected access so this test
  * in the same package can call them.
  */
+@NullMarked
 class AffinityMatrixTest {
 
     /** Parses an {@code #rrggbb} string into its three channel values. */
@@ -184,5 +194,111 @@ class AffinityMatrixTest {
         String color = AffinityMatrix.colorFor(5.0, 0.0, 10.0);
         assertTrue(color.equals(color.toLowerCase(Locale.ROOT)),
                 "hex color should be lowercase: " + color);
+    }
+
+    @Test
+    void bestColumnPerRowReturnsShortestNonZeroDistancePerRow() {
+        double[][] matrix = new double[5][5];
+        matrix[1][2] = 3;
+        matrix[2][1] = 3;
+        matrix[1][3] = 5;
+        matrix[3][1] = 5;
+        matrix[2][3] = 7;
+        matrix[3][2] = 7;
+        // Row/column 4 stays all zero: no best match for row 4.
+
+        int[] best = AffinityMatrix.bestColumnPerRow(matrix, 4);
+
+        assertEquals(2, best[1]);
+        assertEquals(1, best[2]);
+        assertEquals(1, best[3]);
+        assertEquals(0, best[4], "all-zero row has no best match");
+    }
+
+    @Test
+    void bestColumnPerRowKeepsFirstOnTiesAndHandlesSingleCluster() {
+        double[][] matrix = new double[4][4];
+        // Ties keep the first column seen so the marking is deterministic.
+        matrix[1][2] = 4;
+        matrix[2][1] = 4;
+        matrix[1][3] = 4;
+        matrix[3][1] = 4;
+
+        int[] best = AffinityMatrix.bestColumnPerRow(matrix, 3);
+        assertEquals(2, best[1]);
+
+        int[] single = AffinityMatrix.bestColumnPerRow(new double[2][2], 1);
+        assertEquals(0, single[1], "single cluster has no best match");
+    }
+
+    /** Builds the fixture distances of a three-cluster report. */
+    private static double[][] threeClusterDistances() {
+        double[][] matrix = new double[4][4];
+        matrix[1][2] = 3;
+        matrix[2][1] = 3;
+        matrix[1][3] = 5;
+        matrix[3][1] = 5;
+        matrix[2][3] = 7;
+        matrix[3][2] = 7;
+        return matrix;
+    }
+
+    @Test
+    void renderMarksEachRowsBestMatchWithThickBorderAndTooltip() {
+        AffinityMatrix matrix = new AffinityMatrix();
+        matrix.render(threeClusterDistances(), 3, null);
+
+        Table table = (Table) matrix;
+        // Row 1's best match is column 2 (distance 3 < 5); with no partition
+        // the names fall back to the bare one-based indices.
+        TableCell bestOfRowOne = table.getBodyRows().get(0).getCells()
+                .get(2);
+        assertTrue(bestOfRowOne.hasClassName("matrix-best"),
+                "row 1's shortest cell should be marked best");
+        assertEquals("1 vs. 2", bestOfRowOne.getTitle().orElse(""));
+
+        // Row 1's non-best cell (distance 5) stays unmarked and tooltip-free.
+        TableCell otherOfRowOne = table.getBodyRows().get(0).getCells().get(3);
+        assertFalse(otherOfRowOne.hasClassName("matrix-best"));
+        assertTrue(otherOfRowOne.getTitle().isEmpty());
+
+        // Row 3's best match is column 1 (distance 5 < 7).
+        TableCell bestOfRowThree = table.getBodyRows().get(2).getCells().get(1);
+        assertTrue(bestOfRowThree.hasClassName("matrix-best"));
+        assertEquals("3 vs. 1", bestOfRowThree.getTitle().orElse(""));
+
+        // Diagonal cells never carry the best marking.
+        for (int i = 0; i < table.getBodyRows().size(); i++) {
+            TableCell diagonal = table.getBodyRows().get(i).getCells()
+                    .get(i + 1);
+            assertTrue(diagonal.hasClassName("matrix-diagonal"));
+            assertFalse(diagonal.hasClassName("matrix-best"));
+        }
+    }
+
+    @Test
+    void bestMatchTooltipUsesDominantClusterNames() {
+        Partition partition = new Partition(2);
+        BinaryVector v1 = new BinaryVector(new int[] { 1, 0 }, 2);
+        v1.setClassName("alpha");
+        BinaryVector v2 = new BinaryVector(new int[] { 0, 1 }, 2);
+        v2.setClassName("beta");
+        partition.addElement(1, v1);
+        partition.addElement(2, v2);
+
+        double[][] matrix = new double[3][3];
+        matrix[1][2] = 3;
+        matrix[2][1] = 3;
+
+        AffinityMatrix rendered = new AffinityMatrix();
+        rendered.render(matrix, 2, partition);
+
+        Table table = (Table) rendered;
+        // The matrix is symmetric, so both mirrored best-match cells carry a
+        // tooltip pairing the clusters' dominant names.
+        assertEquals("alpha vs. beta", table.getBodyRows().get(0).getCells()
+                .get(2).getTitle().orElse(""));
+        assertEquals("beta vs. alpha", table.getBodyRows().get(1).getCells()
+                .get(1).getTitle().orElse(""));
     }
 }
