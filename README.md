@@ -15,6 +15,7 @@ Originally developed in C by Tatu J. Lund at the University of Turku, this is a 
 - **Cumulative classification analysis** with dynamic partition tracking
 - **Synthetic data generation** (Bernoulli, Markov models)
 - **Partition comparison and reporting**
+- **Feature-complete web UI** (Vaadin) covering classification, analysis and data tools
 
 ## Project Structure
 
@@ -74,12 +75,26 @@ Or run directly with Maven:
 mvn exec:java -pl binclass-cli -Dexec.mainClass="org.binclass.cli.BinClass" -- <args>
 ```
 
+### Run the Web UI
+
+Start the Vaadin UI development server with Jetty (from the project root):
+
+```bash
+mvn jetty:run -pl binclass-ui
+```
+
+Then open http://localhost:8080/ in your browser. The first run builds the frontend, so it can take a while.
+
+The UI provides pages for classification (**/gla**, **/fclassify**, **/sclassify**, **/local-search**, **/mixture**, **/cumulative**) and tools (**/identify**, **/compare**, **/tree**, **/cut**, **/function**, **/bootstrap**, **/centroids**, **/generate**).
+
 ### Available Commands
 
 | Command | Description |
 |---------|-------------|
 | `identify` | Identify vectors by classification |
 | `classify` | Classify vectors with GLA |
+| `fclassify` / `splitgla` | Fast classify with Split-GLA |
+| `sclassify` / `joingla` | Semi-cumulative classification |
 | `compare` | Compare two partitions |
 | `report` | Generate statistical report |
 | `generate` | Generate synthetic data |
@@ -88,6 +103,9 @@ mvn exec:java -pl binclass-cli -Dexec.mainClass="org.binclass.cli.BinClass" -- <
 | `mixture` | Mixture classifier (EM) |
 | `tree` | Build hierarchical tree |
 | `centroids` | Save/load centroids |
+| `sortpart` | Sort/partition operations |
+| `cut` | Cut/trim partitions |
+| `function` | Render SC/Shannon functions vs k |
 
 ### Example Usage
 
