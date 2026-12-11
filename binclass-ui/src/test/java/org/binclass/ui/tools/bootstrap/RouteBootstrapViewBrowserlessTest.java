@@ -7,6 +7,8 @@ package org.binclass.ui.tools.bootstrap;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import com.vaadin.flow.component.accordion.Accordion;
 import com.vaadin.flow.component.button.Button;
@@ -50,16 +52,24 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
     private RouteBootstrapView searchView;
 
     /**
-     * Waits for a started run to finish (or gives up after a bounded poll) and
-     * unregisters its view model so its events stop leaking into the JVM-wide
-     * {@code EventBus} and polluting later tests' view models.
+     * Drains any search started by a test before tearing it down: waits for
+     * the background task to complete, then cancels and unregisters the view
+     * model so stale events stop being posted. Waiting on the task itself
+     * (rather than polling {@code running()} against a time bound) makes the
+     * handoff deterministic at any machine speed: the task's completion
+     * guarantees every event the search posted has already been captured by
+     * the old view model, so none can leak into the next test's view model on
+     * the JVM-wide bus. {@code CompletableFuture.cancel} does not interrupt
+     * the worker, so a bounded poll alone could time out with the search still
+     * posting.
      */
     @AfterEach
     void drainBackgroundSearch() throws Exception {
         if (searchView != null) {
             BootstrapViewModel vm = viewModel(searchView);
-            for (int i = 0; i < 500 && vm.running().peek(); i++) {
-                Thread.sleep(10);
+            CompletableFuture<?> task = vm.task;
+            if (task != null) {
+                task.exceptionally(error -> null).get(60, TimeUnit.SECONDS);
             }
             vm.cancel();
             vm.unregister();
@@ -125,6 +135,7 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
         runPendingSignalsTasks();
 
         test(find(Button.class).withId("run-bootstrap").single()).click();
+        searchView = view;
         runPendingSignalsTasks();
         assertEquals(OptionalInt.of(1), accordion.getOpenedIndex(),
                 "Run should collapse the form and open the results panel");
