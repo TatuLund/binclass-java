@@ -53,10 +53,10 @@ import org.binclass.ui.help.HelpSupport;
  * ({@link Grid} over formatted, in-memory rows) and a CSV download.
  * </p>
  * <p>
- * The display is organised as an accordion with three panels: Parameters
- * (open initially), Graphs (progress bar, status and the measure graphs) and
- * Raw data (the data table and the CSV download). Clicking Run collapses the
- * form and opens the Graphs panel; New search flips back to Parameters.
+ * The display is organised as an accordion with three panels: Parameters (open
+ * initially), Graphs (progress bar, status and the measure graphs) and Raw data
+ * (the data table and the CSV download). Clicking Run collapses the form and
+ * opens the Graphs panel; New search flips back to Parameters.
  * </p>
  */
 @NullMarked
@@ -212,10 +212,10 @@ public class RouteFunctionView extends VerticalLayout {
     }
 
     /**
-     * Organises the display as an accordion: panel 0 holds the parameters
-     * form (open initially), panel 1 the graphs and run progress, panel 2
-     * the raw data table with its CSV download. Run opens the Graphs panel,
-     * New search returns to the form.
+     * Organises the display as an accordion: panel 0 holds the parameters form
+     * (open initially), panel 1 the graphs and run progress, panel 2 the raw
+     * data table with its CSV download. Run opens the Graphs panel, New search
+     * returns to the form.
      */
     private void buildPanels() {
         viewAccordion.setId("function-accordion");

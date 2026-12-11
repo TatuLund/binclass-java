@@ -339,8 +339,8 @@ public class RouteGenerateView extends VerticalLayout {
     }
 
     /**
-     * Maps a {@code -G} code to its radio-button label — full names instead
-     * of the CLI acronyms so the choices read clearly.
+     * Maps a {@code -G} code to its radio-button label — full names instead of
+     * the CLI acronyms so the choices read clearly.
      */
     private static String generatorLabel(Integer dataGenType) {
         return switch (dataGenType == null ? 0 : dataGenType) {

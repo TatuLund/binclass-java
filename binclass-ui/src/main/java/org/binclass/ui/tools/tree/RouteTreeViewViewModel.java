@@ -60,9 +60,9 @@ public final class RouteTreeViewViewModel {
             new MultiFileMemoryBuffer.UploadValidation(false, ""));
 
     /**
-     * Tree forming distance mode bound two-way to the {@code -H} select
-     * (0 = class nearness, 1 = Hellinger distance, 2 = average minimum
-     * distance, 4 = stochastic complexity).
+     * Tree forming distance mode bound two-way to the {@code -H} select (0 =
+     * class nearness, 1 = Hellinger distance, 2 = average minimum distance, 4 =
+     * stochastic complexity).
      */
     private final ValueSignal<Integer> useHellinger = new ValueSignal<>(0);
 
