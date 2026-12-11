@@ -5,9 +5,9 @@
 package org.binclass.ui.classify.mixture;
 
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ValueSignal;
@@ -77,15 +77,22 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
 
     /**
      * Whether the current fit has finished or been cancelled, so late events
-     * are ignored.
+     * are ignored. Volatile because the worker thread reads it while the UI
+     * thread writes it in {@link #cancel()}.
      */
-    private boolean finished;
+    private volatile boolean finished;
 
     /** Display name used for all events posted by this view model. */
     private static final String DISPLAY = "mixture";
 
+    /**
+     * The in-flight fit as a plain executor {@link Future}, so {@link
+     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
+     * created with {@code supplyAsync} cannot be used here:
+     * {@code cancel(true)} on it ignores {@code mayInterruptIfRunning}.
+     */
     @Nullable
-    CompletableFuture<?> task;
+    Future<?> task;
 
     @SuppressWarnings("null")
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
@@ -289,37 +296,50 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
         int trials = boundForm.trials();
         int l = vectorSet.getVectorLength();
 
-        task = CompletableFuture.supplyAsync(() -> {
-            InfiniteCentroids best = null;
-            double bestLikelihood = Double.NEGATIVE_INFINITY;
-            for (int trial = 0; trial < trials; trial++) {
-                InfiniteCentroids fitted = new InfiniteCentroids(k, l);
-                MixtureClassifier.applyMixtureClassifier(vectorSet, fitted, k);
-                double likelihood = MixtureClassifier
-                        .mixtureLogLikelihood(vectorSet, fitted);
-                if (likelihood > bestLikelihood) {
-                    bestLikelihood = likelihood;
-                    best = fitted;
+        // Submit as a plain Future so cancel() can interrupt the virtual
+        // thread running the fit: the trial loop checks
+        // Thread.currentThread().isInterrupted() and stops early, which a
+        // CompletableFuture.cancel(true) never achieves.
+        task = executor.submit(() -> {
+            try {
+                InfiniteCentroids best = null;
+                double bestLikelihood = Double.NEGATIVE_INFINITY;
+                for (int trial = 0; trial < trials; trial++) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        return null;
+                    }
+                    InfiniteCentroids fitted = new InfiniteCentroids(k, l);
+                    MixtureClassifier.applyMixtureClassifier(vectorSet,
+                            fitted, k);
+                    double likelihood = MixtureClassifier
+                            .mixtureLogLikelihood(vectorSet, fitted);
+                    if (likelihood > bestLikelihood) {
+                        bestLikelihood = likelihood;
+                        best = fitted;
+                    }
                 }
+                if (!finished && best != null) {
+                    bestCentroids = best;
+                    resultAvailable.update(_ -> true);
+                    statusText.set("Fit complete.");
+                    EventBus.get().post(new SearchBestPartition(DISPLAY,
+                            new PartitionResult(1, Double.NaN, k, emptyScs(),
+                                    emptyKs(), null, best)));
+                    EventBus.get().post(new SearchCompleted(DISPLAY,
+                            new PartitionResult(1, Double.NaN, k, emptyScs(),
+                                    emptyKs(), null, best)));
+                }
+                return best;
+            } catch (RuntimeException failure) {
+                if (!finished) {
+                    statusText.set("Fit failed: " + failure.getMessage());
+                }
+                return null;
+            } finally {
+                running.set(false);
+                progressIndeterminate.set(false);
+                progress.set(1.0);
             }
-            return best;
-        }, executor).whenComplete((result, error) -> {
-            running.set(false);
-            progressIndeterminate.set(false);
-            progress.set(1.0);
-            if (error != null) {
-                statusText.set("Fit failed: " + error.getMessage());
-                return;
-            }
-            bestCentroids = result;
-            resultAvailable.update(_ -> true);
-            statusText.set("Fit complete.");
-            EventBus.get().post(new SearchBestPartition(DISPLAY,
-                    new PartitionResult(1, Double.NaN, k, emptyScs(),
-                            emptyKs(), null, result)));
-            EventBus.get().post(new SearchCompleted(DISPLAY,
-                    new PartitionResult(1, Double.NaN, k, emptyScs(),
-                            emptyKs(), null, result)));
         });
     }
 
@@ -340,9 +360,13 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
         bestCentroids = null;
         treeModel.update(_ -> null);
         if (task != null) {
+            // FutureTask from ExecutorService.submit propagates the interrupt
+            // to the worker thread, stopping the EM trial loop.
             task.cancel(true);
             task = null;
         }
+        // Clear the flag unconditionally: running can be forced true (e.g. in
+        // tests) without a task, and no task may ever outlive cancel().
         running.set(false);
     }
 
@@ -462,17 +486,20 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
             return;
         }
         boolean prior = jeffreysPriorUsed;
-        task = CompletableFuture.supplyAsync(() -> TreeBuilder.makeTreePnn(
-                ReportTab.toPartition(partitionModel().peek()), bestCentroids,
-                prior), executor);
-        task.whenComplete((root, error) -> {
-            if (error != null) {
-                statusText.set("Dendrogram failed: " + error.getMessage());
-                return;
+        // Capture the centroids in a local so a cancel() that nulls the field
+        // before the task starts cannot break the generator.
+        InfiniteCentroids centroids = bestCentroids;
+        task = executor.submit(() -> {
+            try {
+                TreeNode root = TreeBuilder.makeTreePnn(
+                        ReportTab.toPartition(partitionModel().peek()),
+                        centroids, prior);
+                treeModel.update(_ -> GlaViewTranslator.toTreeModel(
+                        ReportTab.toPartition(partitionModel().peek()), root));
+            } catch (RuntimeException failure) {
+                statusText.set(
+                        "Dendrogram failed: " + failure.getMessage());
             }
-            treeModel.update(_ -> GlaViewTranslator.toTreeModel(
-                    ReportTab.toPartition(partitionModel().peek()),
-                    (TreeNode) root));
         });
     }
 }

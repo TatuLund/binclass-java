@@ -259,7 +259,15 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
         test(dialog).confirm();
         runPendingSignalsTasks();
 
+        // cancel() must have run: the running flag drops and, even though this
+        // fixture forced running without a real search, no task may survive —
+        // a confirm handler that silently skips cancel() (leaving a stale
+        // running flag or task) fails here or above.
         assertEquals(false, vm.running().peek());
+        assertNull(vm.task,
+                "confirm must clear the task field via cancel()");
+        assertTrue(vm.finishedForTest(),
+                "confirm must mark the search finished");
         assertTrue(RouteGlaView.class.isAssignableFrom(
                 getCurrentView().getClass()));
     }

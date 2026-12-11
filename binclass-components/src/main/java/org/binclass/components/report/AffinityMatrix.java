@@ -31,12 +31,12 @@ import org.binclass.algorithms.core.VectorSet;
  * {@code NAME} is the most common vector name in that cluster. Cells do not
  * wrap so wide matrices stay compact.
  * <p>
- * Each row's best match — the cell holding its shortest non-zero distance —
- * is drawn with a thicker border and carries a {@code NAME vs. NAME} tooltip
- * pairing the two clusters' dominant names, mirroring
- * {@code ComparisonMatrix}. Hovering a cell darkens its row, and a client-side
- * crosshair helper additionally darkens its column, so the hovered pair stands
- * out without losing the heat-map colours (see matrix-crosshair.js).
+ * Each row's best match — the cell holding its shortest non-zero distance — is
+ * drawn with a thicker border and carries a {@code NAME vs. NAME} tooltip
+ * pairing the two clusters' dominant names, mirroring {@code ComparisonMatrix}.
+ * Hovering a cell darkens its row, and a client-side crosshair helper
+ * additionally darkens its column, so the hovered pair stands out without
+ * losing the heat-map colours (see matrix-crosshair.js).
  */
 @NullMarked
 @JsModule("./src/matrix-crosshair.js")
@@ -160,8 +160,8 @@ public class AffinityMatrix extends Table {
     }
 
     /**
-     * Finds each row's best match: the column whose off-diagonal cell holds
-     * the smallest non-zero distance. Ties keep the first column found so the
+     * Finds each row's best match: the column whose off-diagonal cell holds the
+     * smallest non-zero distance. Ties keep the first column found so the
      * marking stays deterministic. Rows whose off-diagonal cells are all zero
      * (and the single-cluster case) get {@code 0}, meaning no best match.
      *

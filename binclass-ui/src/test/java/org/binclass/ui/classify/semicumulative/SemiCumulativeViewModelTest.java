@@ -5,7 +5,9 @@
 package org.binclass.ui.classify.semicumulative;
 
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
@@ -52,13 +54,18 @@ class SemiCumulativeViewModelTest {
     @AfterEach
     void tearDown() throws Exception {
         // A test may leave a real join-GLA search running on the view
-        // model's executor. CompletableFuture.cancel does not interrupt the
+        // model's executor. a plain Future's cancel interrupts the worker, but
         // worker, so wait for the task itself to finish before unregistering;
         // otherwise its Search* events are posted while the next test's view
         // model is already registered on the JVM-wide bus and land on it.
-        CompletableFuture<?> task = viewModel.task;
+        Future<?> task = viewModel.task;
         if (task != null) {
-            task.exceptionally(error -> null).get(30, TimeUnit.SECONDS);
+            try {
+                task.get(30, TimeUnit.SECONDS);
+            } catch (ExecutionException
+                    | CancellationException _) {
+                // Task failed or was cancelled; draining is complete.
+            }
         }
         viewModel.cancel();
         viewModel.unregister();

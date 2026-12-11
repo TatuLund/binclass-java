@@ -7,7 +7,7 @@ package org.binclass.ui.tools.function;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -110,16 +110,23 @@ public final class FunctionViewModel implements EventBus.EventBusListener {
 
     /**
      * Whether the current computation has finished or been cancelled, so late
-     * events are ignored.
+     * events are ignored. Volatile because the worker thread and the event
+     * bus consumer read it while the UI thread writes it in {@link #cancel()}.
      */
-    private boolean finished;
+    private volatile boolean finished;
 
     @SuppressWarnings("null")
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().factory());
 
+    /**
+     * The in-flight computation as a plain executor {@link Future}, so {@link
+     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
+     * created with {@code supplyAsync} cannot be used here: {@code
+     * cancel(true)} on it ignores {@code mayInterruptIfRunning}.
+     */
     @Nullable
-    private CompletableFuture<?> task;
+    private Future<?> task;
 
     /**
      * Returns the buffer that holds the uploaded header, data and centroid
@@ -264,22 +271,33 @@ public final class FunctionViewModel implements EventBus.EventBusListener {
                 + " centroid record(s)…");
 
         AtomicInteger scored = new AtomicInteger();
-        task = CompletableFuture.supplyAsync(() -> {
-            FunctionResult computed = InfoFunctions.calculateFunctionValues(
-                    records, vectors, distanceCode, weights,
-                    _ -> EventBus.get()
-                            .post(new FunctionProgress(DISPLAY,
-                                    scored.incrementAndGet(), total)));
-            return computed;
-        }, executor).whenComplete((computed, error) -> {
-            running.set(false);
-            progress.set(1.0);
-            if (error != null) {
-                EventBus.get().post(
-                        new FunctionError(DISPLAY, error.getMessage()));
-            } else {
-                EventBus.get().post(
-                        new FunctionCompleted(DISPLAY, computed));
+        // Submit as a plain Future so cancel() can interrupt the worker
+        // thread: the scoring loop checks
+        // Thread.currentThread().isInterrupted() and stops early, which a
+        // CompletableFuture.cancel(true) never achieves.
+        task = executor.submit(() -> {
+            try {
+                FunctionResult computed = InfoFunctions
+                        .calculateFunctionValues(records, vectors,
+                                distanceCode, weights,
+                                _ -> EventBus.get().post(
+                                        new FunctionProgress(DISPLAY,
+                                                scored.incrementAndGet(),
+                                                total)));
+                if (!finished) {
+                    EventBus.get().post(
+                            new FunctionCompleted(DISPLAY, computed));
+                }
+                return computed;
+            } catch (RuntimeException failure) {
+                if (!finished) {
+                    EventBus.get().post(new FunctionError(DISPLAY,
+                            failure.getMessage()));
+                }
+                return null;
+            } finally {
+                running.set(false);
+                progress.set(1.0);
             }
         });
     }

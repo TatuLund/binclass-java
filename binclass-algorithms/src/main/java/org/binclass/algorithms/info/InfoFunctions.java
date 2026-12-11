@@ -518,6 +518,11 @@ public final class InfoFunctions {
             if (r < 1 || r > maxK(records)) {
                 continue;
             }
+            // Stop scoring promptly when the caller cancels the run via an
+            // interrupt.
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
 
             RecordScore rs = scoreRecord(c, vectors, distanceType,
                     useClassWeights);

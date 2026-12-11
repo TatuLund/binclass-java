@@ -117,6 +117,10 @@ public final class BootstrapEngine {
         int vectorLength = vectorSet.getVectorLength();
 
         for (int trial = 1; trial <= numTrials; trial++) {
+            // Stop the trial loop promptly when the UI cancels the run.
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
             Partition partition = new Partition(k);
             InfiniteCentroids centroids = new InfiniteCentroids(k,
                     vectorLength);

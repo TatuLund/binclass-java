@@ -5,7 +5,7 @@
 package org.binclass.ui.tools.bootstrap;
 
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -99,8 +99,14 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
      */
     private volatile boolean finished;
 
+    /**
+     * The in-flight run as a plain executor {@link Future}, so {@link
+     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
+     * created with {@code supplyAsync} cannot be used here: {@code cancel(true)}
+     * on it ignores {@code mayInterruptIfRunning}.
+     */
     @Nullable
-    CompletableFuture<?> task;
+    Future<?> task;
 
     @SuppressWarnings("null")
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
@@ -336,15 +342,15 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
                 () -> parameters().get());
         BootstrapConfig config = boundForm.toConfig(vectorSet.size());
 
-        task = CompletableFuture.supplyAsync(
-                () -> BootstrapEngine.run(vectorSet, config), executor)
-                .whenComplete((result, error) -> {
-                    running.set(false);
-                    if (error != null) {
-                        statsText.set("Bootstrap failed: "
-                                + error.getMessage());
-                        return;
-                    }
+        // Submit as a plain Future so cancel() can interrupt the virtual
+        // thread running the trials: BootstrapEngine checks
+        // Thread.currentThread().isInterrupted() and stops early, which a
+        // CompletableFuture.cancel(true) never achieves.
+        task = executor.submit(() -> {
+            try {
+                BootstrapResult result = BootstrapEngine.run(vectorSet,
+                        config);
+                if (!finished) {
                     finished = true;
                     lastResult = result;
                     statsText.set("Bootstrap analysis finished.");
@@ -352,7 +358,18 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
                     graphModel.update(_ -> toHistogram(result));
                     partitionModel.update(_ -> toPartitionModel(result));
                     resultAvailable.update(_ -> true);
-                });
+                }
+                return result;
+            } catch (RuntimeException failure) {
+                if (!finished) {
+                    statsText.set(
+                            "Bootstrap failed: " + failure.getMessage());
+                }
+                return null;
+            } finally {
+                running.set(false);
+            }
+        });
     }
 
     /**
@@ -402,9 +419,13 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
     public void cancel() {
         finished = true;
         if (task != null) {
+            // FutureTask from ExecutorService.submit propagates the interrupt
+            // to the worker thread, stopping the trial loop.
             task.cancel(true);
             task = null;
         }
+        // Clear the flag unconditionally: running can be forced true (e.g. in
+        // tests) without a task, and no task may ever outlive cancel().
         running.set(false);
     }
 

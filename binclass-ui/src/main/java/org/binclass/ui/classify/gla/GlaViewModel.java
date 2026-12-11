@@ -9,7 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -152,12 +152,20 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     /**
      * Whether the current search has finished or been cancelled, so late events
      * arriving after {@link #cancel()} are ignored and do not resurrect a dead
-     * result on the Partition tab.
+     * result on the Partition tab. Volatile because the worker thread reads it
+     * while the UI thread writes it in {@link #cancel()}.
      */
-    private boolean finished;
+    private volatile boolean finished;
 
+    /**
+     * The in-flight search (or tree generation) as a plain executor {@link
+     * Future}, so {@link #cancel()} can interrupt the worker thread. A {@code
+     * CompletableFuture} created with {@code supplyAsync} cannot be used here:
+     * {@code cancel(true)} on it ignores {@code mayInterruptIfRunning} and the
+     * GLA loop keeps running to completion after cancellation.
+     */
     @Nullable
-    CompletableFuture<Object> task;
+    Future<?> task;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().factory());
@@ -535,32 +543,38 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         }
         progressIndeterminate.set(indeterminate);
 
-        if (type == SearchType.NAUTO) {
-            RangeSearch search = new RangeSearch(vectorSet, config);
-            task = CompletableFuture
-                    .supplyAsync(() -> search.run(kstart, kstop), executor);
-        } else {
-            AutomaticSearch search = new AutomaticSearch(vectorSet, config);
-            task = CompletableFuture.supplyAsync(search::run, executor);
-        }
-
-        task.whenComplete((result, error) -> {
-            // Capture the per-k centroid log before clearing the running
-            // flag so observers that wake up on running == false already see
-            // the log (and its availability signal) for the download anchor.
-            if (error == null) {
-                captureCentroidLog(result);
-            }
-            running.set(false);
-            // A finished search always reports a full bar, never a still-
-            // animating indeterminate one. The view's ProgressBar spans
-            // [0, 1] so 1.0 maps to 100%.
-            progressIndeterminate.set(false);
-            progress.set(1.0);
-            if (error != null) {
-                statusText.set("Search failed: " + error.getMessage());
-            } else {
-                statusText.set("Search complete.");
+        // Submit as a plain Future so cancel() can interrupt the virtual
+        // thread running the search: the GLA loops check
+        // Thread.currentThread().isInterrupted() and unwind promptly, which a
+        // CompletableFuture.cancel(true) never achieves.
+        task = executor.submit(() -> {
+            try {
+                Object result = type == SearchType.NAUTO
+                        ? new RangeSearch(vectorSet, config)
+                                .run(kstart, kstop)
+                        : new AutomaticSearch(vectorSet, config).run();
+                if (!finished) {
+                    // Capture the per-k centroid log before clearing the
+                    // running flag so observers that wake up on
+                    // running == false already see the log (and its
+                    // availability signal) for the download anchor.
+                    captureCentroidLog(result);
+                    statusText.set("Search complete.");
+                }
+                return result;
+            } catch (RuntimeException failure) {
+                if (!finished) {
+                    statusText.set(
+                            "Search failed: " + failure.getMessage());
+                }
+                return null;
+            } finally {
+                running.set(false);
+                // A finished search always reports a full bar, never a still-
+                // animating indeterminate one. The view's ProgressBar spans
+                // [0, 1] so 1.0 maps to 100%.
+                progressIndeterminate.set(false);
+                progress.set(1.0);
             }
         });
     }
@@ -596,9 +610,13 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         centroidLogAvailable.update(_ -> false);
         treeModel.update(_ -> null);
         if (task != null) {
+            // FutureTask from ExecutorService.submit propagates the interrupt
+            // to the worker thread, stopping the GLA loops.
             task.cancel(true);
             task = null;
         }
+        // Clear the flag unconditionally: running can be forced true (e.g. in
+        // tests) without a task, and no task may ever outlive cancel().
         running.set(false);
     }
 
@@ -781,16 +799,19 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         Map<String, String> labels = new HashMap<>();
         Map<String, Integer> sizes = new HashMap<>();
         GlaViewTranslator.buildLeafMaps(partition, labels, sizes);
-        task = CompletableFuture.supplyAsync(
-                () -> TreeBuilder.makeTreePnn(partition, bestCentroids, prior),
-                executor);
-        task.whenComplete((root, error) -> {
-            if (error != null) {
-                statusText.set("Dendrogram failed: " + error.getMessage());
-                return;
+        // Capture the centroids in a local so a cancel() that nulls the field
+        // before the task starts cannot break the generator.
+        InfiniteCentroids centroids = bestCentroids;
+        task = executor.submit(() -> {
+            try {
+                TreeNode root = TreeBuilder.makeTreePnn(partition, centroids,
+                        prior);
+                treeModel.update(_ -> GlaViewTranslator.toTreeModel(
+                        partition, root, labels, sizes));
+            } catch (RuntimeException failure) {
+                statusText.set(
+                        "Dendrogram failed: " + failure.getMessage());
             }
-            treeModel.update(_ -> GlaViewTranslator.toTreeModel(partition,
-                    (TreeNode) root, labels, sizes));
         });
     }
 

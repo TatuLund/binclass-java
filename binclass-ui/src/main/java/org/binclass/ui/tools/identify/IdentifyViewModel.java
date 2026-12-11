@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -138,8 +138,15 @@ public final class IdentifyViewModel {
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().factory());
 
+    /**
+     * The in-flight dendrogram generation as a plain executor {@link Future},
+     * so {@link #cancel()} and {@link #generateTree()} can interrupt the
+     * worker thread. A {@code CompletableFuture} created with {@code
+     * supplyAsync} cannot be used here: {@code cancel(true)} on it ignores
+     * {@code mayInterruptIfRunning}.
+     */
     @Nullable
-    private CompletableFuture<?> task;
+    private Future<?> task;
 
     private static PartitionModel emptyPartition() {
         return new PartitionModel(Double.NaN, 0, 0, Double.NaN, List.of());
@@ -413,17 +420,20 @@ public final class IdentifyViewModel {
         if (task != null) {
             task.cancel(true);
         }
-        task = CompletableFuture.supplyAsync(() -> {
-            TreeNode root = TreeBuilder.makeTreePnn(partition, centroids,
-                    false);
-            return GlaViewTranslator.toTreeModel(partition, root, labels,
-                    sizes);
-        }, executor).whenComplete((model, error) -> {
-            if (error != null) {
-                parseError.set("Dendrogram failed: " + error.getMessage());
-                return;
+        // Submit as a plain Future so cancel() can interrupt the worker
+        // thread: the merge loop checks
+        // Thread.currentThread().isInterrupted() and stops early, which a
+        // CompletableFuture.cancel(true) never achieves.
+        task = executor.submit(() -> {
+            try {
+                TreeNode root = TreeBuilder.makeTreePnn(partition, centroids,
+                        false);
+                treeModel.set(GlaViewTranslator.toTreeModel(partition, root,
+                        labels, sizes));
+            } catch (RuntimeException failure) {
+                parseError.set(
+                        "Dendrogram failed: " + failure.getMessage());
             }
-            treeModel.set(model);
         });
     }
 

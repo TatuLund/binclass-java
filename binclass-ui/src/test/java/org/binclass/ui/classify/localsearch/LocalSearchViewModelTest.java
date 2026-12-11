@@ -6,6 +6,7 @@ package org.binclass.ui.classify.localsearch;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.binclass.algorithms.core.BinaryVector;
@@ -322,6 +324,38 @@ class LocalSearchViewModelTest {
                 "cancel must drop the centroid log");
         assertFalse(viewModel.centroidLogAvailable().peek(),
                 "cancel must clear the availability flag");
+    }
+
+    /**
+     * Verifies that {@link LocalSearchViewModel#cancel()} with a real in-flight
+     * task actually issues {@code task.cancel(true)}: the saved future reports
+     * {@code isCancelled()}, the {@code task} field is nulled, and the running
+     * flag drops. This guards against the
+     * {@code CompletableFuture.cancel(true)} failure mode where the flag flips
+     * false but the worker keeps running.
+     */
+    @Test
+    void cancelInterruptsLiveTaskAndNullsField() throws Exception {
+        viewModel.setData(vectors(100, 20));
+        viewModel.setForm(LocalSearchParametersForm.defaults());
+        viewModel.uploadValid().update(
+                _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
+        viewModel.run();
+
+        Future<?> live = viewModel.task;
+        assertNotNull(live, "run() must assign a task before returning");
+        assertFalse(live.isDone(), "the search must still be running");
+
+        viewModel.cancel();
+
+        assertTrue(live.isCancelled(),
+                "cancel(true) must have been propagated to the future");
+        assertNull(viewModel.task,
+                "cancel() must null the task field so no dead future survives");
+        assertFalse(viewModel.running().peek(),
+                "cancel() must clear the running flag");
+        assertTrue(viewModel.finishedForTest(),
+                "cancel() must set finished so late events are ignored");
     }
 
     @Test

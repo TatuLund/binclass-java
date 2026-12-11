@@ -6,7 +6,7 @@ package org.binclass.ui.classify.fastclassify;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -111,15 +111,23 @@ public final class FastClassifyViewModel
     /**
      * Whether the current search has finished or been cancelled, so late events
      * arriving after {@link #cancel()} are ignored and do not resurrect a dead
-     * result on the Partition tab.
+     * result on the Partition tab. Volatile because the worker thread reads it
+     * while the UI thread writes it in {@link #cancel()}.
      */
-    private boolean finished;
+    private volatile boolean finished;
 
     /** Display name used for all events posted by this view model. */
     private static final String DISPLAY = "fclassify";
 
+    /**
+     * The in-flight search as a plain executor {@link Future}, so {@link
+     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
+     * created with {@code supplyAsync} cannot be used here: {@code cancel(true)}
+     * on it ignores {@code mayInterruptIfRunning} and the Split-GLA loop keeps
+     * running to completion after cancellation.
+     */
     @Nullable
-    CompletableFuture<?> task;
+    Future<?> task;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().factory());
@@ -337,39 +345,49 @@ public final class FastClassifyViewModel
         double[] scmin = new double[1];
         double[] scs = new double[n + 1];
 
-        task = CompletableFuture.supplyAsync(() -> {
-            // The live search posts SearchProgress and SearchBestPartition
-            // events itself as each k is evaluated, so the graph, log and
-            // partition tab update during the run.
-            Partition partition = SplitGLA.splitGLA(vectorSet, scmin, scs,
-                    config, boundForm.useAbsMatch(), DISPLAY);
+        // Submit as a plain Future so cancel() can interrupt the virtual
+        // thread running the search: the Split-GLA loop checks
+        // Thread.currentThread().isInterrupted() and unwinds promptly, which a
+        // CompletableFuture.cancel(true) never achieves.
+        task = executor.submit(() -> {
+            try {
+                // The live search posts SearchProgress and
+                // SearchBestPartition events itself as each k is evaluated, so
+                // the graph, log and partition tab update during the run.
+                Partition partition = SplitGLA.splitGLA(vectorSet, scmin, scs,
+                        config, boundForm.useAbsMatch(), DISPLAY);
 
-            int k = partition.size();
-            int l = vectorSet.getVectorLength();
-            InfiniteCentroids centroids = new InfiniteCentroids(k, l);
-            GLAEngine.recomputeCentroids(partition, centroids,
-                    config.rounded(), n);
+                int k = partition.size();
+                int l = vectorSet.getVectorLength();
+                InfiniteCentroids centroids = new InfiniteCentroids(k, l);
+                GLAEngine.recomputeCentroids(partition, centroids,
+                        config.rounded(), n);
 
-            int[] ks = new int[scs.length];
-            for (int i = 0; i < ks.length; i++) {
-                ks[i] = i;
-            }
-            PartitionResult result = new PartitionResult(
-                    k, scmin[0], k, scs, ks, partition, centroids);
+                int[] ks = new int[scs.length];
+                for (int i = 0; i < ks.length; i++) {
+                    ks[i] = i;
+                }
+                PartitionResult result = new PartitionResult(
+                        k, scmin[0], k, scs, ks, partition, centroids);
 
-            EventBus.get().post(
-                    new SearchBestPartition(DISPLAY, result));
-            EventBus.get().post(
-                    new SearchCompleted(DISPLAY, result));
-            return result;
-        }, executor).whenComplete((result, error) -> {
-            running.set(false);
-            progressIndeterminate.set(false);
-            progress.set(1.0);
-            if (error != null) {
-                statusText.set("Search failed: " + error.getMessage());
-            } else {
-                statusText.set("Search complete.");
+                EventBus.get().post(
+                        new SearchBestPartition(DISPLAY, result));
+                EventBus.get().post(
+                        new SearchCompleted(DISPLAY, result));
+                if (!finished) {
+                    statusText.set("Search complete.");
+                }
+                return result;
+            } catch (RuntimeException failure) {
+                if (!finished) {
+                    statusText.set(
+                            "Search failed: " + failure.getMessage());
+                }
+                return null;
+            } finally {
+                running.set(false);
+                progressIndeterminate.set(false);
+                progress.set(1.0);
             }
         });
     }
@@ -384,9 +402,13 @@ public final class FastClassifyViewModel
         bestPartition = null;
         treeModel.update(_ -> null);
         if (task != null) {
+            // FutureTask from ExecutorService.submit propagates the interrupt
+            // to the worker thread, stopping the Split-GLA loop.
             task.cancel(true);
             task = null;
         }
+        // Clear the flag unconditionally: running can be forced true (e.g. in
+        // tests) without a task, and no task may ever outlive cancel().
         running.set(false);
     }
 
@@ -516,17 +538,19 @@ public final class FastClassifyViewModel
             return;
         }
         boolean prior = jeffreysPriorUsed;
-        task = CompletableFuture.supplyAsync(
-                () -> org.binclass.algorithms.tree.TreeBuilder.makeTreePnn(
-                        partition, bestCentroids, prior),
-                executor);
-        task.whenComplete((root, error) -> {
-            if (error != null) {
-                statusText.set("Dendrogram failed: " + error.getMessage());
-                return;
+        // Capture the centroids in a local so a cancel() that nulls the field
+        // before the task starts cannot break the generator.
+        InfiniteCentroids centroids = bestCentroids;
+        task = executor.submit(() -> {
+            try {
+                TreeNode root = org.binclass.algorithms.tree.TreeBuilder
+                        .makeTreePnn(partition, centroids, prior);
+                treeModel.update(_ -> FastClassifyViewTranslator
+                        .toTreeModel(partition, root));
+            } catch (RuntimeException failure) {
+                statusText.set(
+                        "Dendrogram failed: " + failure.getMessage());
             }
-            treeModel.update(_ -> FastClassifyViewTranslator.toTreeModel(
-                    partition, (TreeNode) root));
         });
     }
 

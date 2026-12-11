@@ -7,7 +7,9 @@ package org.binclass.ui.tools.bootstrap;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.OptionalInt;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.vaadin.flow.component.accordion.Accordion;
@@ -66,9 +68,14 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
     void drainBackgroundSearch() throws Exception {
         if (searchView != null) {
             BootstrapViewModel vm = viewModel(searchView);
-            CompletableFuture<?> task = vm.task;
+            Future<?> task = vm.task;
             if (task != null) {
-                task.exceptionally(error -> null).get(60, TimeUnit.SECONDS);
+                try {
+                    task.get(60, TimeUnit.SECONDS);
+                } catch (ExecutionException
+                        | CancellationException _) {
+                    // Task failed or was cancelled; draining is complete.
+                }
             }
             vm.cancel();
             vm.unregister();

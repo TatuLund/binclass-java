@@ -5,9 +5,9 @@
 package org.binclass.ui.classify.cumulative;
 
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ListSignal;
@@ -114,12 +114,19 @@ public final class CumulativeViewModel implements EventBus.EventBusListener {
 
     /**
      * Whether classification has finished or been cancelled, so late events are
-     * ignored.
+     * ignored. Volatile because the worker thread reads it while the UI thread
+     * writes it in {@link #cancel()}.
      */
-    private boolean finished;
+    private volatile boolean finished;
 
+    /**
+     * The in-flight classification as a plain executor {@link Future}, so
+     * {@link #cancel()} can interrupt the worker thread. A {@code
+     * CompletableFuture} created with {@code supplyAsync} cannot be used here:
+     * {@code cancel(true)} on it ignores {@code mayInterruptIfRunning}.
+     */
     @Nullable
-    CompletableFuture<DynamicPartition> task;
+    Future<?> task;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().factory());
@@ -260,14 +267,17 @@ public final class CumulativeViewModel implements EventBus.EventBusListener {
         if (dynPart == null) {
             return;
         }
-        CompletableFuture<TreeModel> treeTask = CompletableFuture.supplyAsync(
-                () -> CumulativeViewTranslator.toTreeModel(dynPart), executor);
-        treeTask.whenComplete((model, error) -> {
-            if (error != null) {
-                statusText.set("Dendrogram failed: " + error.getMessage());
-                return;
+        // Submit as a plain Future so a cancel() can interrupt the worker
+        // thread; CompletableFuture.cancel(true) never propagates the
+        // interrupt to the running task.
+        task = executor.submit(() -> {
+            try {
+                treeModel.update(_ -> CumulativeViewTranslator
+                        .toTreeModel(dynPart));
+            } catch (RuntimeException failure) {
+                statusText.set(
+                        "Dendrogram failed: " + failure.getMessage());
             }
-            treeModel.update(_ -> model);
         });
     }
 
@@ -383,24 +393,37 @@ public final class CumulativeViewModel implements EventBus.EventBusListener {
                 .untracked(() -> buildForm());
         CumulativeConfig config = boundForm.toConfig(vectorSet.size());
 
-        task = CompletableFuture.supplyAsync(
-                () -> CumulativeViewTranslator.run(vectorSet, config),
-                executor);
-
-        task.whenComplete((result, error) -> {
-            running.set(false);
-            progress.set(1.0);
-            if (error != null) {
-                statusText.set("Classification failed: " + error.getMessage());
-                resultAvailable.update(_ -> false);
-            } else {
-                statusText.set("Cumulative classification complete.");
-                dynamicPartition.update(_ -> result);
-                bestDynamicPartition = result;
-                uniformPrior = form != null && !form.bayesianPredictive();
-                partitionModel.update(
-                        _ -> CumulativeViewTranslator.toPartitionModel(result));
-                resultAvailable.update(_ -> true);
+        // Submit as a plain Future so cancel() can interrupt the worker
+        // thread: the classification loops check
+        // Thread.currentThread().isInterrupted() and unwind promptly, which a
+        // CompletableFuture.cancel(true) never achieves.
+        task = executor.submit(() -> {
+            try {
+                DynamicPartition result = CumulativeViewTranslator
+                        .run(vectorSet, config);
+                if (!finished) {
+                    statusText.set("Cumulative classification complete.");
+                    dynamicPartition.update(_ -> result);
+                    bestDynamicPartition = result;
+                    uniformPrior = form != null
+                            && !form.bayesianPredictive();
+                    partitionModel.update(
+                            _ -> CumulativeViewTranslator
+                                    .toPartitionModel(result));
+                    resultAvailable.update(_ -> true);
+                }
+                return result;
+            } catch (RuntimeException failure) {
+                if (!finished) {
+                    statusText.set(
+                            "Classification failed: "
+                                    + failure.getMessage());
+                    resultAvailable.update(_ -> false);
+                }
+                return null;
+            } finally {
+                running.set(false);
+                progress.set(1.0);
             }
         });
     }
@@ -428,9 +451,13 @@ public final class CumulativeViewModel implements EventBus.EventBusListener {
     public void cancel() {
         finished = true;
         if (task != null) {
+            // FutureTask from ExecutorService.submit propagates the interrupt
+            // to the worker thread, stopping the classification loops.
             task.cancel(true);
             task = null;
         }
+        // Clear the flag unconditionally: running can be forced true (e.g. in
+        // tests) without a task, and no task may ever outlive cancel().
         running.set(false);
     }
 

@@ -106,6 +106,12 @@ public final class TreeBuilder {
 
         int currentK = k;
         while (currentK > 2) {
+            // Stop merging promptly when the caller cancels via an interrupt
+            // so the UI thread never waits out a long dendrogram build; the
+            // partially merged tree is still a valid (if higher) k.
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
             // Find the pair of closest clusters using Hellinger distance
             double dmin = l + 1.0;
             int imin = 0;
@@ -261,6 +267,10 @@ public final class TreeBuilder {
 
         int currentK = k;
         while (currentK > 2) {
+            // Stop merging promptly when the caller cancels via an interrupt.
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
             // Find the pair of closest clusters using class nearness distance
             double dmin = Double.MAX_VALUE;
             int imin = 0;
