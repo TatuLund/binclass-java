@@ -140,8 +140,8 @@ public final class IdentifyViewModel {
 
     /**
      * The in-flight dendrogram generation as a plain executor {@link Future},
-     * so {@link #cancel()} and {@link #generateTree()} can interrupt the
-     * worker thread. A {@code CompletableFuture} created with {@code
+     * so {@link #cancel()} and {@link #generateTree()} can interrupt the worker
+     * thread. A {@code CompletableFuture} created with {@code
      * supplyAsync} cannot be used here: {@code cancel(true)} on it ignores
      * {@code mayInterruptIfRunning}.
      */

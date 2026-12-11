@@ -86,10 +86,10 @@ public final class MixtureViewModel implements EventBus.EventBusListener {
     private static final String DISPLAY = "mixture";
 
     /**
-     * The in-flight fit as a plain executor {@link Future}, so {@link
-     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
-     * created with {@code supplyAsync} cannot be used here:
-     * {@code cancel(true)} on it ignores {@code mayInterruptIfRunning}.
+     * The in-flight fit as a plain executor {@link Future}, so
+     * {@link #cancel()} can interrupt the worker thread. A
+     * {@code CompletableFuture} created with {@code supplyAsync} cannot be used
+     * here: {@code cancel(true)} on it ignores {@code mayInterruptIfRunning}.
      */
     @Nullable
     Future<?> task;

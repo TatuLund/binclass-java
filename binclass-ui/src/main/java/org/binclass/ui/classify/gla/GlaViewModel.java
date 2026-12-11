@@ -158,8 +158,9 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     private volatile boolean finished;
 
     /**
-     * The in-flight search (or tree generation) as a plain executor {@link
-     * Future}, so {@link #cancel()} can interrupt the worker thread. A {@code
+     * The in-flight search (or tree generation) as a plain executor
+     * {@link Future}, so {@link #cancel()} can interrupt the worker thread. A
+     * {@code
      * CompletableFuture} created with {@code supplyAsync} cannot be used here:
      * {@code cancel(true)} on it ignores {@code mayInterruptIfRunning} and the
      * GLA loop keeps running to completion after cancellation.

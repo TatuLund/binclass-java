@@ -110,8 +110,8 @@ public final class FunctionViewModel implements EventBus.EventBusListener {
 
     /**
      * Whether the current computation has finished or been cancelled, so late
-     * events are ignored. Volatile because the worker thread and the event
-     * bus consumer read it while the UI thread writes it in {@link #cancel()}.
+     * events are ignored. Volatile because the worker thread and the event bus
+     * consumer read it while the UI thread writes it in {@link #cancel()}.
      */
     private volatile boolean finished;
 
@@ -120,9 +120,10 @@ public final class FunctionViewModel implements EventBus.EventBusListener {
             Thread.ofVirtual().factory());
 
     /**
-     * The in-flight computation as a plain executor {@link Future}, so {@link
-     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
-     * created with {@code supplyAsync} cannot be used here: {@code
+     * The in-flight computation as a plain executor {@link Future}, so
+     * {@link #cancel()} can interrupt the worker thread. A
+     * {@code CompletableFuture} created with {@code supplyAsync} cannot be used
+     * here: {@code
      * cancel(true)} on it ignores {@code mayInterruptIfRunning}.
      */
     @Nullable

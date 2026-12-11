@@ -100,10 +100,10 @@ public final class BootstrapViewModel implements EventBus.EventBusListener {
     private volatile boolean finished;
 
     /**
-     * The in-flight run as a plain executor {@link Future}, so {@link
-     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
-     * created with {@code supplyAsync} cannot be used here: {@code cancel(true)}
-     * on it ignores {@code mayInterruptIfRunning}.
+     * The in-flight run as a plain executor {@link Future}, so
+     * {@link #cancel()} can interrupt the worker thread. A
+     * {@code CompletableFuture} created with {@code supplyAsync} cannot be used
+     * here: {@code cancel(true)} on it ignores {@code mayInterruptIfRunning}.
      */
     @Nullable
     Future<?> task;

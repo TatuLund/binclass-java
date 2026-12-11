@@ -120,11 +120,11 @@ public final class FastClassifyViewModel
     private static final String DISPLAY = "fclassify";
 
     /**
-     * The in-flight search as a plain executor {@link Future}, so {@link
-     * #cancel()} can interrupt the worker thread. A {@code CompletableFuture}
-     * created with {@code supplyAsync} cannot be used here: {@code cancel(true)}
-     * on it ignores {@code mayInterruptIfRunning} and the Split-GLA loop keeps
-     * running to completion after cancellation.
+     * The in-flight search as a plain executor {@link Future}, so
+     * {@link #cancel()} can interrupt the worker thread. A
+     * {@code CompletableFuture} created with {@code supplyAsync} cannot be used
+     * here: {@code cancel(true)} on it ignores {@code mayInterruptIfRunning}
+     * and the Split-GLA loop keeps running to completion after cancellation.
      */
     @Nullable
     Future<?> task;
