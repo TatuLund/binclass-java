@@ -221,12 +221,12 @@ public final class VectorWriter {
      * {@code header}.
      * <p>
      * Each row mirrors what {@code pic_write_bv()} in {@code binstuff.c}
-     * produces and what the key-value header describes: the vector's class
-     * name left-justified up to the id offset, its identifier left-justified
-     * up to the binary offset, and the bit strip as one contiguous digit
-     * sequence starting at {@code vecOffs}. Fields longer than their column
-     * are truncated so every bit still lands at {@code vecOffs}, which keeps
-     * the file loadable by the shared readers even for unusual metadata.
+     * produces and what the key-value header describes: the vector's class name
+     * left-justified up to the id offset, its identifier left-justified up to
+     * the binary offset, and the bit strip as one contiguous digit sequence
+     * starting at {@code vecOffs}. Fields longer than their column are
+     * truncated so every bit still lands at {@code vecOffs}, which keeps the
+     * file loadable by the shared readers even for unusual metadata.
      * </p>
      *
      * @param vectors

@@ -72,9 +72,9 @@ public final class DataGenerator {
     /**
      * Stamps a generated vector with the generator's class-name label and a
      * zero-padded sequential id, mirroring the {@code bv_set_name()} /
-     * {@code bv_set_id()} calls the C generators make in {@code gendat.c}.
-     * The id stays numeric so it aligns with the id column of input data
-     * files when the generated set is written back out (§14.6).
+     * {@code bv_set_id()} calls the C generators make in {@code gendat.c}. The
+     * id stays numeric so it aligns with the id column of input data files when
+     * the generated set is written back out (§14.6).
      *
      * @param bv
      *            the freshly generated vector to label

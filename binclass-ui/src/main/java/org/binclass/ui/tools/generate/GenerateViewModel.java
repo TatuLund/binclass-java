@@ -267,12 +267,12 @@ public final class GenerateViewModel {
     }
 
     /**
-     * Produces the bytes for the generated-data download control: the full
-     * file text rendered in memory with {@link VectorWriter#writeAligned}
-     * against the uploaded reference header and encoded as UTF-8, so every
-     * row carries the name and id columns and the bit strip aligned exactly
-     * like the input data file (§14.6). Returns the empty array when no
-     * result exists yet, so the anchor stays safe to click.
+     * Produces the bytes for the generated-data download control: the full file
+     * text rendered in memory with {@link VectorWriter#writeAligned} against
+     * the uploaded reference header and encoded as UTF-8, so every row carries
+     * the name and id columns and the bit strip aligned exactly like the input
+     * data file (§14.6). Returns the empty array when no result exists yet, so
+     * the anchor stays safe to click.
      */
     public byte[] generatedBytes() {
         VectorSet current = result.peek();
