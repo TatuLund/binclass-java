@@ -206,6 +206,48 @@ final class DataGeneratorTest {
         assertNoDuplicateBits(result);
     }
 
+    // Generator naming metadata (gendat.c bv_set_name / bv_set_id mirror)
+
+    @Test
+    void allGeneratorsStampLabelAndSequentialIds() {
+        VectorSet reference = new VectorSet();
+        reference.addElement(new BinaryVector(new int[] { 1, 0 }, 2));
+
+        Partition partition = new Partition(1);
+        partition.getElements(1).add(reference.iterator().next());
+
+        assertLabelsAndIds(DataGenerator.vectorGen(reference, 3),
+                "RAND VECT");
+        assertLabelsAndIds(DataGenerator.markovGen(reference, 3),
+                "MARC PROC");
+        assertLabelsAndIds(DataGenerator.bernoulliGen(partition, 3),
+                "BERN DATA");
+    }
+
+    @Test
+    void randomGenStampsLabelAndId() {
+        BinaryVector bv = DataGenerator.randomGen(5);
+
+        assertEquals("RAND VECT", bv.getClassName());
+        assertEquals("00001", bv.getStrain());
+    }
+
+    /**
+     * Asserts every generated vector carries the generator's label and a
+     * unique, five-digit sequential id starting at {@code 00001}.
+     */
+    private static void assertLabelsAndIds(VectorSet vectors, String label) {
+        assertFalse(vectors.isEmpty());
+        Set<String> ids = new HashSet<>();
+        int index = 1;
+        for (BinaryVector bv : vectors) {
+            assertEquals(label, bv.getClassName());
+            assertEquals(String.format("%05d", index++), bv.getStrain());
+            assertTrue(ids.add(bv.getStrain()),
+                    "duplicate id: " + bv.getStrain());
+        }
+    }
+
     /**
      * Asserts the set holds no two vectors with identical bits — the
      * equality-by-bit-content semantics of the {@code uniqueVectors} flag.

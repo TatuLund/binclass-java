@@ -1685,7 +1685,7 @@ table text updates. (Graph rendering already covered in `binclass-components`.)
 > **Status:** built — `RouteGenerateView` (`@Route("generate")`) renders the upload-driven params form (`#generate-params` with a
 > two-file `Upload` (`#generate-uploader`, exactly like §11/§15), the `#vecs-to-gen` vector-count `IntegerField` [1, 10000], the
 > `#unique-vectors` checkbox and the `#data-gen-type` `RadioButtonGroup` (RAND/MARKOV/BERN)), the JSoup-sanitized summary
-> (`#generate-summary`), the `DownloadAnchor` (`#generate-download`, streaming `VectorWriter.writeWithHeader` as `generated.dat`)
+> (`#generate-summary`), the `DownloadAnchor` (`#generate-download`, streaming `VectorWriter.writeAligned` — rows aligned with the uploaded header, name | id | contiguous bit strip — as `generated.dat`)
 > and the lazy preview `Grid` (`#generate-preview`, lazy `BackEndDataProvider`, name | id | vector columns, one `Vector`
 > component per row). `GenerateViewModel` (synchronous, no EventBus — mirrors `CentroidViewModel`) dispatches to
 > `DataGenerator.vectorGen`/`markovGen`/`bernoulliGen` (BERN wrapping the reference in a single-cluster `new Partition(1)`),
@@ -1699,9 +1699,15 @@ exactly like §11/§15.
 ### 14.1 Algorithm entry point
 - `DataGenerator.vectorGen(vectorSet, n)` (RAND), `.markovGen(vectorSet, n)` (MARKOV), `.bernoulliGen(partition, n)` (BERN).
   The CLI wraps the reference `VectorSet` in a single-cluster `new Partition(1)` for BERN — the UI does the same (§14.3).
-- `VectorWriter.writeWithHeader(int[][])` renders the full file text in memory (header line `"<count> <length>"` followed by
-  one PIC-format vector per line) — no temp files. **Already unit-tested** in `VectorWriterTest` (`writeWithHeader` metadata
-  and empty-input cases); §14.6 does not repeat those assertions (DRY, Agents.md).
+  Mirroring `gendat.c`'s `bv_set_name`/`bv_set_id` calls, every generated vector is stamped with its generator's label
+  (`RAND VECT` / `MARC PROC` / `BERN DATA`) and a zero-padded sequential id (`00001`, `00002`, …) so the rows carry real
+  naming metadata for the grid columns and the download file.
+- `VectorWriter.writeAligned(BinaryVector[], FormatParser.Header)` renders the full file text in memory: one row per vector
+  with the class name left-justified up to the header's id offset, the id left-justified up to the binary offset and the
+  bit strip as one contiguous digit sequence — the same layout `pic_write_bv()` produces and the shared readers parse, so
+  the generated file works as input elsewhere with the same header. No temp files. **Already unit-tested** in
+  `VectorWriterTest` (padding, truncation and empty-input cases); §14.6 does not repeat those assertions (DRY, Agents.md).
+  (`VectorWriter.writeWithHeader` remains for the CLI `-o` path.)
 
 ### 14.2 Parameters → control
 
@@ -1737,10 +1743,11 @@ The CLI-only `-o` output flag is replaced by the download control (§14.3/§18.5
   vector — an empty reference set makes `vectorGen`/`markovGen` return an empty `VectorSet`, so *Run* stays disabled rather
   than producing nothing). A parse failure disables *Run* and shows an error **notification** (mirroring §12/§13) naming
   which file failed and why.
-- **Generated data for downloading.** On *Run* the view builds a `VectorSet` from the chosen generator and converts it to an
-  `int[][]` (`BinaryVector.getEl()` per row), then renders the full file text in memory with `VectorWriter.writeWithHeader(vectorData)`
-  — no temp files. A download control (see §18.5) streams that string as a `.dat` file; disable it while generating, enable
-  once data exists.
+- **Generated data for downloading.** On *Run* the view builds a `VectorSet` from the chosen generator (each vector already
+  stamped with the generator's name label and sequential id), then renders the full file text in memory with
+  `VectorWriter.writeAligned(vectors, header)` against the **uploaded reference header** — the same column offsets the input
+  data uses, so the `.dat` can be uploaded again as input elsewhere — no temp files. A download control (see §18.5) streams
+  that string as a `.dat` file; disable it while generating, enable once data exists.
 
 ### 14.4 UI skeleton
 
@@ -1755,7 +1762,7 @@ RouteGenerateView extends VerticalLayout   (@Route("generate"))
 │   ├─ Button           run            id="run-generate"           (bound to viewModel.canRun())
 │   └─ Button           newSearch      id="new-search"             (calls viewModel.reset())
 ├─ Div          summaryText          id="generate-summary"   (JSoup-sanitized; generator type, count, length)
-├─ DownloadAnchor downloadData       id="generate-download"   (.dat via VectorWriter.writeWithHeader, §18.5)
+├─ DownloadAnchor downloadData       id="generate-download"   (.dat via VectorWriter.writeAligned, §18.5)
 └─ Grid vectorsGrid                   id="generate-preview"   (ALL generated vectors; lazy loading;
                                                               columns: name | id | vector via Vector component)
 ```
@@ -1767,10 +1774,10 @@ form is otherwise unchanged from the skeleton.
 **Preview grid (confirmed decisions):**
 - **All generated vectors, no cap.** The stock `Grid` uses a lazy data adapter — Vaadin fetches rows on demand, so large
   generations (up to 10000 vectors × 47+ bits) stay efficient without rendering every row eagerly.
-- **Three columns: name | id | vector.** `name` and `id` carry the reference set's naming metadata where available (empty
-  for generated vectors that carry none); the `vector` column renders bits **graphically** with a component renderer that
-  creates one `org.binclass.components.partition.Vector` per row and pushes `VectorData` (`setBits(vector.getEl())`, empty
-  name/identifier, no rounded centroid / distance highlighting for synthetic data).
+- **Three columns: name | id | vector.** `name` and `id` carry the generator label and sequential id stamped onto every
+  generated vector by `DataGenerator` (§14.1); the `vector` column renders bits **graphically** with a component renderer
+  that creates one `org.binclass.components.partition.Vector` per row (`setBits(bv.getEl())`, name/identifier pushed for the
+  tooltip, no rounded centroid / distance highlighting for synthetic data).
 - The grid is enabled once a result exists and cleared on *New search*.
 
 ### 14.5 ViewModel + flow (synchronous, no EventBus)
@@ -1806,9 +1813,9 @@ form is otherwise unchanged from the skeleton.
 - **BrowserlessTests — `RouteGenerateViewBrowserlessTest` (`binclass-ui`).** Drive the upload of a header/data pair and assert *Run*
   enables only when both are present; a file that fails to parse with the shared header disables *Run* (and shows an error
   notification); set `vecsToGen`/generator type and assert the preview grid populates with the expected rows (name/id/vector
-  columns), the summary text carries the expected values, and `#generate-download` enables with the `writeWithHeader`
-  content producer. Assert *New search* clears the form. (Stock Vaadin `Grid`; no Playwright IT — confirmed.
-  `writeWithHeader` metadata itself already covered by `VectorWriterTest` — not repeated, DRY.)
+  columns carrying the stamped `RAND VECT`/`00001` metadata), the summary text carries the expected values, and
+  `#generate-download` enables. Assert *New search* clears the form. (Stock Vaadin `Grid`; no Playwright IT — confirmed.
+  The aligned-row format itself is covered by `VectorWriterTest.writeAligned*` — not repeated, DRY.)
 
 ---
 

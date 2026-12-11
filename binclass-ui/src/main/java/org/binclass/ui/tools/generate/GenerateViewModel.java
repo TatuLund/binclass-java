@@ -16,6 +16,7 @@ import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.generate.DataGenerator;
+import org.binclass.algorithms.io.FormatParser;
 import org.binclass.algorithms.io.VectorWriter;
 import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.UploadedDataLoader;
@@ -266,10 +267,12 @@ public final class GenerateViewModel {
     }
 
     /**
-     * Produces the bytes for the generated-data download control: the full file
-     * text rendered in memory with {@link VectorWriter#writeWithHeader} and
-     * encoded as UTF-8. Returns the empty array when no result exists yet, so
-     * the anchor stays safe to click.
+     * Produces the bytes for the generated-data download control: the full
+     * file text rendered in memory with {@link VectorWriter#writeAligned}
+     * against the uploaded reference header and encoded as UTF-8, so every
+     * row carries the name and id columns and the bit strip aligned exactly
+     * like the input data file (§14.6). Returns the empty array when no
+     * result exists yet, so the anchor stays safe to click.
      */
     public byte[] generatedBytes() {
         VectorSet current = result.peek();
@@ -277,12 +280,26 @@ public final class GenerateViewModel {
             return new byte[0];
         }
         BinaryVector[] vectors = current.toArray(new BinaryVector[0]);
-        int[][] vectorData = new int[vectors.length][];
-        for (int i = 0; i < vectors.length; i++) {
-            vectorData[i] = vectors[i].getEl();
-        }
-        return VectorWriter.writeWithHeader(vectorData)
+        return VectorWriter.writeAligned(vectors, headerForOutput())
                 .getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Returns the format header the generated rows must align with. The
+     * uploaded reference header declares the column offsets (id/name/vector),
+     * so generated data stays usable as input elsewhere with the same header.
+     * Falls back to the C default offsets (id at 15, vector at 23) when the
+     * buffer holds no parsable header — the same fallback
+     * {@link UploadedDataLoader} applies when reading.
+     *
+     * @return the parsed header, never {@code null}
+     */
+    private FormatParser.Header headerForOutput() {
+        try {
+            return FormatParser.parseHeader(memoryBuffer.getHeader());
+        } catch (RuntimeException e) {
+            return new FormatParser.Header(-1, -1, null, 23, 15, 0);
+        }
     }
 
     /**

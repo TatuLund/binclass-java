@@ -46,8 +46,9 @@ import org.binclass.ui.help.HelpSupport;
  * Data Generator display — produces synthetic binary vectors (RAND / MARKOV /
  * BERN) from an uploaded reference header/data pair (`-v` count, `-u` unique
  * vectors, `-G` generator type). The generated set feeds the other displays: it
- * is previewed in a lazily-loaded grid and streamed for download as a `.dat`
- * file via {@code VectorWriter.writeWithHeader}.
+ * is previewed in a lazily-loaded grid (name | id | vector columns) and
+ * streamed for download as a `.dat` file via {@code VectorWriter.writeAligned},
+ * aligned with the uploaded header so the file works as input elsewhere.
  * <p>
  * The display is organised as an accordion with a Parameters panel and a
  * Results panel: clicking Run collapses the form and opens the Results panel
@@ -82,16 +83,17 @@ public class RouteGenerateView extends VerticalLayout {
     private final Div summaryText = new Div();
     private final DownloadAnchor download = new DownloadAnchor(
             "Download generated data", viewModel::generatedBytes);
-    private final Grid<int[]> vectorsGrid = new Grid<>();
+    private final Grid<BinaryVector> vectorsGrid = new Grid<>();
 
     /**
      * Row backing store for the grid's lazy data adapter — Vaadin fetches rows
      * on demand (offset/limit queries), so large generations of up to 10000
-     * vectors stay efficient without rendering every row eagerly. The rows are
-     * generated vectors without naming metadata, so a row is just the bit
-     * array.
+     * vectors stay efficient without rendering every row eagerly. Each row is a
+     * generated {@link BinaryVector} carrying the generator's name label and
+     * sequential id set by {@code DataGenerator}, so the grid can show the name
+     * and id columns next to the bits.
      */
-    private final List<int[]> rows = new ArrayList<>();
+    private final List<BinaryVector> rows = new ArrayList<>();
 
     public RouteGenerateView() {
         setId("generate-view");
@@ -192,35 +194,38 @@ public class RouteGenerateView extends VerticalLayout {
         download.setEnabled(false);
 
         vectorsGrid.setWidthFull();
-        // The generated vectors carry no naming metadata, so the grid shows
-        // one "vector" column only and the bit strip fills the full width.
-        vectorsGrid.addComponentColumn(bits -> {
+        // Three columns per §14.4: the generator label (name), the sequential
+        // id and the bit strip. The generators stamp both onto every produced
+        // vector (mirroring gendat.c's bv_set_name/bv_set_id), so the columns
+        // carry real metadata and the downloaded file aligns with the header.
+        vectorsGrid.addColumn(bv -> bv.getClassName()).setHeader("name");
+        vectorsGrid.addColumn(bv -> bv.getStrain()).setHeader("id");
+        vectorsGrid.addComponentColumn(bv -> {
             Vector vector = new Vector();
-            vector.setBits(bits);
-            // Synthetic vectors carry no naming metadata and no centroid is
-            // fitted to them, so no hover highlighting applies.
-            vector.setName("");
-            vector.setIdentifier("");
+            vector.setBits(bv.getEl());
+            // No centroid is fitted to synthetic data, so no hover
+            // highlighting applies; the name/id feed the vector tooltip.
+            vector.setName(bv.getClassName());
+            vector.setIdentifier(bv.getStrain());
             return vector;
         }).setHeader("vector");
 
         // Lazy data adapter: the grid queries this provider for the current
         // viewport (offset/limit), so up to 10000 generated vectors never
-        // render eagerly (§14.4). The cast is unchecked only for the array
-        // component type, which JSpecify cannot verify.
+        // render eagerly (§14.4).
         @SuppressWarnings("null")
-        BackEndDataProvider<int[], Void> provider = new BackEndDataProvider<>() {
+        BackEndDataProvider<BinaryVector, Void> provider = new BackEndDataProvider<>() {
 
             private static final long serialVersionUID = 1L;
 
             @Override
-            public Stream<int[]> fetch(Query<int[], Void> query) {
+            public Stream<BinaryVector> fetch(Query<BinaryVector, Void> query) {
                 return rows.stream().skip(query.getOffset())
                         .limit(query.getLimit());
             }
 
             @Override
-            public int size(Query<int[], Void> query) {
+            public int size(Query<BinaryVector, Void> query) {
                 return rows.size();
             }
 
@@ -232,7 +237,7 @@ public class RouteGenerateView extends VerticalLayout {
 
             @Override
             public Registration addDataProviderListener(
-                    DataProviderListener<int[]> listener) {
+                    DataProviderListener<BinaryVector> listener) {
                 // Rows are re-pushed through getDataCommunicator().reset()
                 // after every generation, so individual change events are
                 // never required.
@@ -247,7 +252,7 @@ public class RouteGenerateView extends VerticalLayout {
             }
 
             @Override
-            public void refreshItem(int[] item) {
+            public void refreshItem(BinaryVector item) {
                 // No-op for the same reason as refreshAll().
             }
         };
@@ -324,15 +329,15 @@ public class RouteGenerateView extends VerticalLayout {
 
     /**
      * Replaces the grid's row backing store with the generated vectors and
-     * resets the lazy data communicator so the grid refetches. Generated
-     * vectors carry no naming metadata, so each row is only the bit array
-     * (§14.4).
+     * resets the lazy data communicator so the grid refetches. Each row keeps
+     * its generated name label and sequential id so the name and id columns
+     * render alongside the bits (§14.4).
      */
     private void renderRows(@Nullable VectorSet generated) {
         rows.clear();
         if (generated != null) {
             for (BinaryVector bv : generated) {
-                rows.add(bv.getEl());
+                rows.add(bv);
             }
         }
         vectorsGrid.getDataCommunicator().reset();

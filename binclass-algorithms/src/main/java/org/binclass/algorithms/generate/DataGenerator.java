@@ -49,8 +49,43 @@ public final class DataGenerator {
     private static final Random DEFAULT_RANDOM = new Random(42); // Seed 42 for
                                                                  // reproducibility
 
+    /**
+     * Class-name label stamped on Bernoulli-generated vectors, mirroring the C
+     * {@code bv_set_name(x,"BERN DATA")} call in {@code gendat.c}.
+     */
+    private static final String BERN_LABEL = "BERN DATA";
+    /**
+     * Class-name label stamped on Markov-generated vectors, mirroring the C
+     * {@code bv_set_name(x,"MARC PROC")} call in {@code gendat.c}.
+     */
+    private static final String MARKOV_LABEL = "MARC PROC";
+    /**
+     * Class-name label stamped on random-generated vectors, mirroring the C
+     * {@code bv_set_name(x,"RAND VECT")} call in {@code gendat.c}.
+     */
+    private static final String RAND_LABEL = "RAND VECT";
+
     private DataGenerator() {
         // Utility class — prevent instantiation
+    }
+
+    /**
+     * Stamps a generated vector with the generator's class-name label and a
+     * zero-padded sequential id, mirroring the {@code bv_set_name()} /
+     * {@code bv_set_id()} calls the C generators make in {@code gendat.c}.
+     * The id stays numeric so it aligns with the id column of input data
+     * files when the generated set is written back out (§14.6).
+     *
+     * @param bv
+     *            the freshly generated vector to label
+     * @param label
+     *            the generator-specific class-name label
+     * @param index
+     *            zero-based position of this vector within the generated set
+     */
+    private static void label(BinaryVector bv, String label, int index) {
+        bv.setClassName(label);
+        bv.setStrain(String.format("%05d", index + 1));
     }
 
     /**
@@ -118,6 +153,7 @@ public final class DataGenerator {
         Centroid firstCentroid = getClusterCentroid(partition, 1);
         int l = firstCentroid.getLength();
 
+        int generated = 0;
         for (int i = 0; i < amount; i++) {
             for (int c = 1; c <= k; c++) {
                 Centroid centroid = getClusterCentroid(partition, c);
@@ -134,6 +170,7 @@ public final class DataGenerator {
                 }
 
                 BinaryVector bv = new BinaryVector(el, l);
+                label(bv, BERN_LABEL, generated++);
                 result.addElement(bv);
             }
         }
@@ -226,6 +263,7 @@ public final class DataGenerator {
             }
 
             BinaryVector bv = new BinaryVector(el, l);
+            label(bv, MARKOV_LABEL, i);
             result.addElement(bv);
         }
 
@@ -305,6 +343,7 @@ public final class DataGenerator {
             }
 
             BinaryVector bv = new BinaryVector(el, l);
+            label(bv, RAND_LABEL, i);
             result.addElement(bv);
         }
 
@@ -344,7 +383,9 @@ public final class DataGenerator {
             el[i] = DEFAULT_RANDOM.nextDouble() < 0.5 ? 1 : 0;
         }
 
-        return new BinaryVector(el, amount);
+        BinaryVector bv = new BinaryVector(el, amount);
+        label(bv, RAND_LABEL, 0);
+        return bv;
     }
 
     /**

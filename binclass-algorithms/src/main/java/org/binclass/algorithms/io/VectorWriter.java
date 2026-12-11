@@ -6,6 +6,8 @@ package org.binclass.algorithms.io;
 
 import java.util.Objects;
 
+import org.binclass.algorithms.core.BinaryVector;
+
 /**
  * Writes binary vectors to various output formats for data export.
  * <p>
@@ -29,6 +31,7 @@ import java.util.Objects;
 public final class VectorWriter {
 
     private static final String VECTOR_MUST_NOT_BE_NULL = "Vector must not be null";
+    private static final String VECTORS_ARRAY_MUST_NOT_BE_NULL = "Vectors array must not be null";
 
     /** Default output buffer size for string operations */
     private static final int DEFAULT_BUFFER_SIZE = 1024;
@@ -178,7 +181,7 @@ public final class VectorWriter {
      * @return a multi-line string containing all formatted vectors
      */
     public static String writeBatch(int[][] vectors) {
-        Objects.requireNonNull(vectors, "Vectors array must not be null");
+        Objects.requireNonNull(vectors, VECTORS_ARRAY_MUST_NOT_BE_NULL);
 
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < vectors.length; i++) {
@@ -202,7 +205,7 @@ public final class VectorWriter {
      * @return a string containing header followed by all formatted vectors
      */
     public static String writeWithHeader(int[][] vectors) {
-        Objects.requireNonNull(vectors, "Vectors array must not be null");
+        Objects.requireNonNull(vectors, VECTORS_ARRAY_MUST_NOT_BE_NULL);
 
         StringBuilder sb = new StringBuilder();
         if (vectors.length > 0) {
@@ -211,5 +214,64 @@ public final class VectorWriter {
         }
         sb.append(writeBatch(vectors));
         return sb.toString();
+    }
+
+    /**
+     * Writes vectors in the aligned data-file format declared by
+     * {@code header}.
+     * <p>
+     * Each row mirrors what {@code pic_write_bv()} in {@code binstuff.c}
+     * produces and what the key-value header describes: the vector's class
+     * name left-justified up to the id offset, its identifier left-justified
+     * up to the binary offset, and the bit strip as one contiguous digit
+     * sequence starting at {@code vecOffs}. Fields longer than their column
+     * are truncated so every bit still lands at {@code vecOffs}, which keeps
+     * the file loadable by the shared readers even for unusual metadata.
+     * </p>
+     *
+     * @param vectors
+     *            the vectors to write, each carrying name/identifier metadata
+     * @param header
+     *            the parsed format header declaring the column offsets
+     * @return the full file text, one aligned row per vector
+     */
+    public static String writeAligned(BinaryVector[] vectors,
+            FormatParser.Header header) {
+        Objects.requireNonNull(vectors, VECTORS_ARRAY_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(header, "Header must not be null");
+
+        int idOffs = Math.max(0, header.getIdOffs());
+        int vecOffs = Math.max(idOffs, header.getVecOffs());
+        int idWidth = vecOffs - idOffs;
+
+        StringBuilder sb = new StringBuilder();
+        for (BinaryVector bv : vectors) {
+            sb.append(fitColumn(bv.getClassName(), idOffs));
+            sb.append(fitColumn(bv.getStrain(), idWidth));
+            int[] el = bv.getEl();
+            for (int bit = 0; bit < el.length; bit++) {
+                sb.append(el[bit] == 1 ? '1' : '0');
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Left-justifies {@code value} in a space-padded field of {@code width}
+     * characters, truncating it when it does not fit.
+     *
+     * @param value
+     *            the field content, or null to emit an empty field
+     * @param width
+     *            the field width in characters
+     * @return the padded or truncated field content
+     */
+    private static String fitColumn(String value, int width) {
+        String text = value != null ? value : "";
+        if (text.length() >= width) {
+            return text.substring(0, width);
+        }
+        return text + " ".repeat(width - text.length());
     }
 }

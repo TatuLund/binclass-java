@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -231,16 +233,32 @@ class GenerateViewModelTest {
     }
 
     @Test
-    void generatedBytesCarryHeaderLineAndVectors() {
+    void generatedBytesAlignWithNameIdAndVectorColumns() {
         uploadValidPair();
         viewModel.run();
 
         byte[] bytes = viewModel.generatedBytes();
         String content = new String(bytes, StandardCharsets.UTF_8);
-        // VectorWriter.writeWithHeader prefixes "<count> <length>" (§14.1);
-        // the metadata itself is already covered by VectorWriterTest (DRY).
-        assertTrue(content.startsWith("10 " + IdentifyData.VECLEN));
-        assertTrue(content.lines().count() > 1);
+        List<String> lines = content.lines().toList();
+        // One row per generated vector — no "<count> <length>" metadata line,
+        // exactly like the input data file (§14.6).
+        assertEquals(10, lines.size());
+
+        HashSet<String> ids = new HashSet<>();
+        for (String line : lines) {
+            // Each row mirrors the aligned input format declared by the
+            // header (idoffs=15, vecoffs=23): the generator's name label
+            // left-justified up to the id offset, the sequential id up to
+            // the vector offset, then one contiguous bit strip.
+            assertEquals("RAND VECT", line.substring(0, 15).trim());
+            assertTrue(line.substring(15, 23).trim().matches("\\d{5}"));
+            assertTrue(line.substring(23).matches("[01]+"));
+            assertEquals(23 + IdentifyData.VECLEN, line.length());
+            ids.add(line.substring(15, 23).trim());
+        }
+        // Ids are unique and sequential across the rows.
+        assertEquals(10, ids.size());
+        assertTrue(ids.contains("00001"));
     }
 
     @Test

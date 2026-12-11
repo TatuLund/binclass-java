@@ -6,6 +6,7 @@ package org.binclass.algorithms.io;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import org.binclass.algorithms.core.BinaryVector;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -110,5 +111,49 @@ final class VectorWriterTest {
         assertNotNull(result);
         assertFalse(result.startsWith("\t")); // No prefix when strain is null
         assertEquals("1 0 1", result);
+    }
+
+    // writeAligned — input-format aligned rows (§14.6)
+
+    @Test
+    void writeAlignedPadsNameAndIdToHeaderOffsets() {
+        // Header mirrors the project's test.header: id at 15, bits at 23.
+        FormatParser.Header header = new FormatParser.Header(-1, 4, null, 23,
+                15, 9);
+        BinaryVector bv = new BinaryVector(new int[] { 1, 0, 1, 0 }, 4);
+        bv.setClassName("RAND VECT");
+        bv.setStrain("00001");
+
+        String result = VectorWriter.writeAligned(new BinaryVector[] { bv },
+                header);
+
+        assertEquals("RAND VECT      00001   1010\n", result);
+    }
+
+    @Test
+    void writeAlignedTruncatesOverlongFields() {
+        FormatParser.Header header = new FormatParser.Header(-1, 2, null, 23,
+                15, 9);
+        BinaryVector bv = new BinaryVector(new int[] { 1, 1 }, 2);
+        bv.setClassName("VERY LONG NAME");
+        bv.setStrain("0123456789");
+
+        String result = VectorWriter.writeAligned(new BinaryVector[] { bv },
+                header);
+
+        // The 14-char name is padded to the 15-char id-offset field, the
+        // 10-char id is truncated to the 8-char id field, and the bits still
+        // start at column 23.
+        assertEquals("VERY LONG NAME 0123456711\n", result);
+        assertEquals("11", result.substring(23, 25));
+    }
+
+    @Test
+    void writeAlignedEmptyVectorSetProducesEmptyString() {
+        FormatParser.Header header = new FormatParser.Header(-1, 4, null, 23,
+                15, 9);
+
+        assertEquals("",
+                VectorWriter.writeAligned(new BinaryVector[0], header));
     }
 }
