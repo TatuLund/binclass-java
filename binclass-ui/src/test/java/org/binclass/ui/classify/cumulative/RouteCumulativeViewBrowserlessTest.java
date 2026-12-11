@@ -57,16 +57,15 @@ class RouteCumulativeViewBrowserlessTest extends BrowserlessTest {
     private RouteCumulativeView searchView;
 
     /**
-     * Drains any search started by a test before tearing it down: waits for
-     * the background task to complete, then cancels and unregisters the view
-     * model so stale events stop being posted. Waiting on the task itself
-     * (rather than polling {@code running()} against a time bound) makes the
-     * handoff deterministic at any machine speed: the task's completion
-     * guarantees every event the search posted has already been captured by
-     * the old view model, so none can leak into the next test's view model on
-     * the JVM-wide bus. {@code CompletableFuture.cancel} does not interrupt
-     * the worker, so a bounded poll alone could time out with the search still
-     * posting.
+     * Drains any search started by a test before tearing it down: waits for the
+     * background task to complete, then cancels and unregisters the view model
+     * so stale events stop being posted. Waiting on the task itself (rather
+     * than polling {@code running()} against a time bound) makes the handoff
+     * deterministic at any machine speed: the task's completion guarantees
+     * every event the search posted has already been captured by the old view
+     * model, so none can leak into the next test's view model on the JVM-wide
+     * bus. {@code CompletableFuture.cancel} does not interrupt the worker, so a
+     * bounded poll alone could time out with the search still posting.
      */
     @AfterEach
     void drainBackgroundSearch() throws Exception {

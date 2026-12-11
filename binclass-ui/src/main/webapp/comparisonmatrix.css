@@ -75,3 +75,11 @@
 .comparison-matrix .matrix-cell:not(:empty) {
     text-align: right;
 }
+
+/* Each row's strongest partner cell gets a thicker border so the cluster
+   pair with the largest overlap per row stands out at a glance. */
+.comparison-matrix .matrix-cell.matrix-best {
+    border-color: var(--vaadin-border-color, currentColor);
+    border-width: 3px;
+    border-style: solid;
+}

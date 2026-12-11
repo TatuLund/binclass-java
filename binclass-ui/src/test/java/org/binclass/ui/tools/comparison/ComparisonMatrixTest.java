@@ -4,6 +4,8 @@
  */
 package org.binclass.ui.tools.comparison;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -112,6 +114,94 @@ class ComparisonMatrixTest {
     }
 
     @Test
+    void nonZeroDiagonalCellsCarryBackgroundColour() {
+        ComparisonMatrix matrix = new ComparisonMatrix();
+        int[][] grid = {
+                { 2, 1 },
+                { 3, 4 },
+        };
+        matrix.render(result(grid, 0.0), null, null);
+
+        Table table = (Table) matrix;
+        // Diagonal cells keep the identity marking and are colour-coded too.
+        TableCell diagonal = table.getBodyRows().get(0).getCells().get(1);
+        assertTrue(diagonal.hasClassName("matrix-diagonal"));
+        assertTrue(diagonal.hasClassName("matrix-cell"));
+        assertFalse(diagonal.getStyle().get("background-color") == null);
+    }
+
+    @Test
+    void largerCountsMapToGreenAndSmallerCountsToRed() {
+        // Bigger counts mean more common vectors, i.e. closer clusters, so
+        // they map to the green end of the scale and smaller counts to red.
+        assertEquals("#f0a0a0", ComparisonMatrix.colorFor(2, 2, 8));
+        assertEquals("#a0f0a0", ComparisonMatrix.colorFor(8, 2, 8));
+        assertEquals("#f0f0a0", ComparisonMatrix.colorFor(5, 2, 8));
+    }
+
+    @Test
+    void colorScaleIsLocalToTheCellRowAndColumnPair() {
+        // With a global range the whole second row (counts 2..3) would be
+        // mostly red, but its axes scale locally: the row/column best
+        // matches bound a tight range, so the row's 3 is the local max
+        // (green) and its 2 is the local min (red), even though both counts
+        // are small compared to the matrix maximum of 20.
+        ComparisonMatrix matrix = new ComparisonMatrix();
+        int[][] grid = {
+                { 4, 5, 20 },
+                { 3, 1, 2 },
+                { 7, 6, 8 },
+        };
+        matrix.render(result(grid, 0.0), null, null);
+
+        Table table = (Table) matrix;
+        // Locate the rendered cell holding count 3 (row class 2, column 1).
+        TableCell target = null;
+        for (TableRow bodyRow : table.getBodyRows()) {
+            for (int j = 1; j < bodyRow.getCells().size(); j++) {
+                TableCell cell = bodyRow.getCells().get(j);
+                if ("3".equals(cell.getText())
+                        && !cell.hasClassName("matrix-diagonal")) {
+                    target = cell;
+                }
+            }
+        }
+        assertFalse(target == null, "fixture must render a cell with count 3");
+        // Locally, count 3 is its row's best match, so the cell is green —
+        // the same background a globally scaled small count would not get.
+        assertEquals("#a0f0a0",
+                target.getStyle().get("background-color"));
+    }
+
+    @Test
+    void eachRowStrongestPartnerCellGetsThickerBorderClass() {
+        ComparisonMatrix matrix = new ComparisonMatrix();
+        int[][] grid = {
+                { 4, 1 },
+                { 2, 15 },
+        };
+        matrix.render(result(grid, 0.0), null, null);
+
+        Table table = (Table) matrix;
+        // Row 1's strongest partner is column 1 (count 4), row 2's is
+        // column 2 (count 15): every row must mark exactly its own maximum.
+        for (TableRow bodyRow : table.getBodyRows()) {
+            List<Integer> markedCounts = new ArrayList<>();
+            int rowMax = -1;
+            for (int j = 1; j < bodyRow.getCells().size(); j++) {
+                TableCell cell = bodyRow.getCells().get(j);
+                int count = Integer.parseInt(cell.getText());
+                if (cell.hasClassName("matrix-best")) {
+                    markedCounts.add(count);
+                }
+                rowMax = Math.max(rowMax, count);
+            }
+            assertEquals(List.of(rowMax), markedCounts,
+                    "each row marks exactly its strongest partner");
+        }
+    }
+
+    @Test
     void labelCellsCarryDominantNameTooltips() {
         ComparisonMatrix matrix = new ComparisonMatrix();
         Partition partition1 = namedPartition("alpha", "beta");
@@ -137,6 +227,44 @@ class ComparisonMatrixTest {
                 .getTitle().orElse(""));
         assertEquals("beta", header.getCells().get(2)
                 .getTitle().orElse(""));
+    }
+
+    @Test
+    void nonZeroCellsCarryNameVsNameTooltips() {
+        ComparisonMatrix matrix = new ComparisonMatrix();
+        Partition partition1 = namedPartition("alpha", "beta");
+        Partition partition2 = namedPartition("gamma", "delta");
+        int[][] grid = {
+                { 2, 0 },
+                { 3, 4 },
+        };
+        matrix.render(result(grid, 0.0), partition1, partition2);
+
+        Table table = (Table) matrix;
+        // Every non-zero data cell carries a "<rowName> vs. <colName>"
+        // tooltip pairing the dominant names of the two compared classes.
+        int nonZero = 0;
+        for (TableRow bodyRow : table.getBodyRows()) {
+            String rowName = bodyRow.getCells().get(0).getTitle().orElse("");
+            for (int j = 1; j < bodyRow.getCells().size(); j++) {
+                TableCell cell = bodyRow.getCells().get(j);
+                boolean zero = cell.getText().isEmpty();
+                if (zero) {
+                    assertTrue(cell.getTitle().isEmpty(),
+                            "zero-count cell should stay without tooltip");
+                } else {
+                    nonZero++;
+                    String title = cell.getTitle().orElse("");
+                    assertTrue(title.startsWith(rowName + " vs. "),
+                            "tooltip should start with the row name, got "
+                                    + title);
+                    assertTrue(
+                            title.endsWith("alpha") || title.endsWith("beta"),
+                            "tooltip should end with a P1 name, got " + title);
+                }
+            }
+        }
+        assertTrue(nonZero >= 3, "fixture has three non-zero cells");
     }
 
     @Test
