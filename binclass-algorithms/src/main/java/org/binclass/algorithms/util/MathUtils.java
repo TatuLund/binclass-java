@@ -17,6 +17,13 @@ package org.binclass.algorithms.util;
  * This is a static utility class — all methods are pure functions with no side
  * effects.
  * </p>
+ *
+ * <p>
+ * The mutable log₂-factorial lookup table is thread-safe: it is published
+ * through a {@code volatile} reference, fully initialized before publication,
+ * and lazily rebuilt under a lock so Jetty UI threads and background worker
+ * threads can share it safely.
+ * </p>
  */
 public final class MathUtils {
 
@@ -25,6 +32,17 @@ public final class MathUtils {
 
     /** Small epsilon for numerical stability in logarithm computations */
     public static final double EPSILON = 0.001;
+
+    /**
+     * Log₂(n!) lookup table, shared across threads.
+     * <p>
+     * Declared {@code volatile} so that all threads (Jetty request threads,
+     * background workers) observe a fully constructed table published by
+     * {@link #prepareLog2Factorials(int)} or by the lazy rebuild in
+     * {@link #log2Factorial(int)}.
+     * </p>
+     */
+    private static volatile double[] LOG2_FACTORIALS;
 
     private MathUtils() {
         // Utility class — prevent instantiation
@@ -124,16 +142,23 @@ public final class MathUtils {
         if (n < 0) {
             n = 0; // clamp negative index like the C macro does
         }
-        // Precomputed values for small n (0! through 20!)
-        if (LOG2_FACTORIALS != null && n < LOG2_FACTORIALS.length) {
-            return LOG2_FACTORIALS[n];
-        } else {
-            // Ensure the array is large enough, or compute directly for larger
-            // values
-            int size = Math.max(n + 1, 3);
-            prepareLog2Factorials(size);
-            return LOG2_FACTORIALS[n];
+        // Snapshot the volatile reference once so the length check and the
+        // indexed read below operate on a consistent table even if another
+        // thread prepares a new table concurrently.
+        double[] table = LOG2_FACTORIALS;
+        if (table == null || n >= table.length) {
+            // Ensure the array is large enough, or compute directly for
+            // larger values. Double-checked under a lock so concurrent
+            // background threads rebuild at most once.
+            synchronized (MathUtils.class) {
+                table = LOG2_FACTORIALS;
+                if (table == null || n >= table.length) {
+                    table = buildLog2Factorials(Math.max(n + 1, 3));
+                    LOG2_FACTORIALS = table;
+                }
+            }
         }
+        return table[n];
     }
 
     /**
@@ -240,13 +265,34 @@ public final class MathUtils {
             throw new IllegalArgumentException(
                     "prepareLog2Factorials requires positive size, got: " + s);
         }
-        LOG2_FACTORIALS = new double[s];
-        LOG2_FACTORIALS[0] = 0.0; // log₂(0!) = log₂(1) = 0
-        for (int i = 1; i < s; i++) {
-            LOG2_FACTORIALS[i] = LOG2_FACTORIALS[i - 1] + log2(i);
-        }
-        return LOG2_FACTORIALS;
+        // Build the table in a local array first, then publish it with a
+        // single volatile write. This guarantees that any thread reading the
+        // volatile reference sees a fully initialized table (never a
+        // partially filled one).
+        double[] table = buildLog2Factorials(s);
+        LOG2_FACTORIALS = table;
+        return table;
     }
 
-    private static double[] LOG2_FACTORIALS;
+    /**
+     * Builds a log₂(n!) table of size {@code s} in a local array.
+     * <p>
+     * The table is not yet published to {@link #LOG2_FACTORIALS}; callers are
+     * responsible for publishing it via the volatile field once fully
+     * initialized. This keeps construction safe to race with readers on other
+     * threads.
+     * </p>
+     * 
+     * @param s
+     *            the size of the array to build; must be positive
+     * @return a fully initialized but not-yet-published table
+     */
+    private static double[] buildLog2Factorials(int s) {
+        double[] table = new double[s];
+        table[0] = 0.0; // log₂(0!) = log₂(1) = 0
+        for (int i = 1; i < s; i++) {
+            table[i] = table[i - 1] + log2(i);
+        }
+        return table;
+    }
 }
