@@ -77,7 +77,10 @@
     /* Accent-colored headers so section titles read as emphasis on the
        surface, per the Aura theme (see aura-theme skill). */
     color: var(--aura-accent-text-color);
-    rotate: 90deg;
+    position: sticky;
+    top: 0;
+    background: var(--vaadin-grid-background);
+    border-bottom: 1px solid var(--vaadin-border-color, currentColor);
 }
 
 /* Sticky first column keeps the corner cell and row labels visible while
@@ -87,6 +90,8 @@
     position: sticky;
     left: 0;
     z-index: 1;
+    background: var(--vaadin-grid-background);
+    border-right: 1px solid var(--vaadin-border-color, currentColor);
 }
 
 /* Crosshair hover: darkening the hovered row's cells darkens the heat-map

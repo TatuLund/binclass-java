@@ -8,9 +8,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import com.vaadin.flow.component.DetachEvent;
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.html.Div;
@@ -20,7 +21,6 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.shared.Tooltip;
 import com.vaadin.flow.component.tabs.TabSheet;
-import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.upload.Upload;
 import com.vaadin.flow.server.streams.UploadHandler;
@@ -43,8 +43,12 @@ import org.binclass.ui.help.HelpSupport;
  * an existing centroid model (no search). Input is provided through an
  * {@code Upload} of three files (header, data, centroids) rather than filebase
  * {@code TextField}s; when the centroid log carries more than one centroid set,
- * a {@code k} selector becomes enabled and the chosen {@code k} is validated
- * against the sets present in the file.
+ * a {@code k} select becomes enabled listing the available cluster counts and
+ * the chosen {@code k} is validated against the sets present in the file.
+ * <p>
+ * The display is organised as an accordion with a Parameters panel and a
+ * Results panel: clicking Run collapses the form and opens the Results panel;
+ * New search flips back to the Parameters panel.
  * <p>
  * Follows the MVVM pattern from {@code docs/WebUI.PRD.md} §8: owns an
  * {@link IdentifyViewModel}, binds its components to the VM's signals once,
@@ -63,12 +67,13 @@ public class RouteIdentifyView extends VerticalLayout {
 
     private final FormLayout paramsForm = new FormLayout();
     private final Upload uploader = new Upload(createUploadHandler());
-    private final IntegerField kField = new IntegerField();
+    private final Select<Integer> kSelect = new Select<>();
     private final NumberField epsilonField = new NumberField();
     private final Select<IdentifyDistanceType> distanceTypeSelect = new Select<>();
     private final Button runButton = new Button("Run");
     private final Button newSearchButton = new Button("New search");
 
+    private final Accordion viewAccordion = new Accordion();
     private final TabSheet identifyTabs = new TabSheet();
     private final Partition partitionView = new Partition();
     private final ReportComponent reportComponent = new ReportComponent();
@@ -93,9 +98,30 @@ public class RouteIdentifyView extends VerticalLayout {
         buildParamsForm();
         buildTabs();
         bindSignals();
+        buildPanels();
 
-        add(HelpSupport.headerRow("identify", "Identify"), paramsForm,
-                identifyTabs, logText);
+        add(HelpSupport.headerRow("identify", "Identify"), viewAccordion);
+    }
+
+    /**
+     * Organises the display as an accordion: panel 0 holds the parameters form
+     * (open initially), panel 1 the result tabsheet and run log. Run opens the
+     * Results panel, New search returns to the form.
+     */
+    private void buildPanels() {
+        viewAccordion.setId("identify-accordion");
+        viewAccordion.setWidthFull();
+        viewAccordion.add("Parameters", paramsForm);
+
+        VerticalLayout results = new VerticalLayout(identifyTabs, logText);
+        results.setId("identify-results");
+        results.addClassName("binclass-results-panel");
+
+        AccordionPanel resultsPanel = viewAccordion.add("Results", results);
+        resultsPanel.setId("identify-results-panel");
+        resultsPanel.addClassName("binclass-results-panel");
+
+        viewAccordion.open(0);
     }
 
     private void buildParamsForm() {
@@ -109,18 +135,15 @@ public class RouteIdentifyView extends VerticalLayout {
                         + ".data/.dat file and one .centroids centroid log. "
                         + "Selecting all three at once is recommended.");
 
-        kField.setId("identify-k");
-        kField.setLabel("k (cluster count)");
-        kField.setMin(1);
-        kField.setEnabled(false);
-        kField.setTooltipText(
+        kSelect.setId("identify-k");
+        kSelect.setLabel("k (cluster count)");
+        kSelect.setItemLabelGenerator(k -> "k = " + k);
+        kSelect.setEnabled(false);
+        kSelect.setTooltipText(
                 "Enabled only when the centroid log holds more than one "
                         + "centroid set; pick the cluster count of the set "
                         + "to classify against.");
-        kField.addValueChangeListener(event -> {
-            Integer value = event.getValue();
-            viewModel.selectedK().set(value);
-        });
+        kSelect.bindValue(viewModel.selectedK(), viewModel.selectedK()::set);
 
         epsilonField.setId("epsilon");
         epsilonField.setLabel("epsilon (-E)");
@@ -149,7 +172,7 @@ public class RouteIdentifyView extends VerticalLayout {
         runButton.setId("run-identify");
         newSearchButton.setId("new-search");
 
-        paramsForm.add(uploader, kField, epsilonField, distanceTypeSelect,
+        paramsForm.add(uploader, kSelect, epsilonField, distanceTypeSelect,
                 runButton, newSearchButton);
         // The uploader spans the full form width so all files sit on one row.
         paramsForm.setColspan(uploader, 2);
@@ -188,19 +211,13 @@ public class RouteIdentifyView extends VerticalLayout {
         // selector and the Run gate reflect the current upload.
         uploader.addAllFinishedListener(_ -> viewModel.refreshUpload());
 
-        // The k selector is enabled only when the centroid log holds more
-        // than one set; its helper text lists the available cluster counts
-        // and Run gates on the selected k matching one of them.
+        // The k select lists the cluster counts of the buffered centroid
+        // log and is enabled only when the log holds more than one set; a
+        // single-set log uses its sole record without user choice.
         Signal.effect(this, () -> {
             List<Integer> ks = viewModel.availableKs().get();
-            boolean multiSet = ks.size() > 1;
-            kField.setEnabled(multiSet);
-            kField.setHelperText(multiSet
-                    ? "The centroid file has sets for k = "
-                            + ks.stream().map(String::valueOf)
-                                    .collect(Collectors.joining(", "))
-                            + " — select one."
-                    : "");
+            kSelect.setItems(ks.toArray(Integer[]::new));
+            kSelect.setEnabled(ks.size() > 1);
         });
 
         // Surface the run-block reason as the Run button's tooltip so the
@@ -212,12 +229,17 @@ public class RouteIdentifyView extends VerticalLayout {
         runButton.addClickListener(_ -> {
             viewModel.run();
             showParseErrorIfNeeded();
+            // Collapse the form and reveal the results panel; the classify
+            // compute is synchronous, so the tabs are already rendered when
+            // the panel opens.
+            viewAccordion.open(1);
         });
         newSearchButton.addClickListener(_ -> {
             // Back to a fully initial state: drop the uploaded file chips and
             // their buffered bytes along with the results.
             uploader.clearFileList();
             viewModel.reset();
+            viewAccordion.open(0);
         });
 
         generateTreeButton.bindEnabled(viewModel.canGenerateTree());

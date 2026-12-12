@@ -31,12 +31,14 @@ import org.binclass.algorithms.core.VectorSet;
  * {@code NAME} is the most common vector name in that cluster. Cells do not
  * wrap so wide matrices stay compact.
  * <p>
- * Each row's best match — the cell holding its shortest non-zero distance — is
- * drawn with a thicker border and carries a {@code NAME vs. NAME} tooltip
- * pairing the two clusters' dominant names, mirroring {@code ComparisonMatrix}.
- * Hovering a cell darkens its row, and a client-side crosshair helper
- * additionally darkens its column, so the hovered pair stands out without
- * losing the heat-map colours (see matrix-crosshair.js).
+ * Each row's and column's best match — the cell holding the shortest non-zero
+ * distance along that row or column — is drawn with a thicker border and
+ * carries a {@code NAME vs. NAME} tooltip pairing the two clusters' dominant
+ * names, mirroring {@code ComparisonMatrix}. Every column therefore always
+ * shows its closest pair, even when the matrix is not symmetric. Hovering a
+ * cell darkens its row, and a client-side crosshair helper additionally darkens
+ * its column, so the hovered pair stands out without losing the heat-map
+ * colours (see matrix-crosshair.js).
  */
 @NullMarked
 @JsModule("./src/matrix-crosshair.js")
@@ -115,9 +117,12 @@ public class AffinityMatrix extends Table {
         double min = range.min();
         double max = range.max();
 
-        // Each row's strongest partner (shortest non-zero distance), used to
-        // mark the best match of every row with a thicker border and tooltip.
+        // Each row's and column's strongest partner (shortest non-zero
+        // distance), used to mark the best match of every row and column with
+        // a thicker border and tooltip. Together they guarantee every column
+        // shows its closest pair, even for non-symmetric matrices.
         int[] bestPerRow = bestColumnPerRow(matrix, k);
+        int[] bestPerColumn = bestRowPerColumn(matrix, k);
 
         String[] header = new String[k + 1];
         for (int j = 0; j <= k; j++) {
@@ -148,9 +153,10 @@ public class AffinityMatrix extends Table {
                     cell.addClassName("matrix-cell");
                     cell.getStyle().set("background-color",
                             colorFor(matrix[i][j], min, max));
-                    if (bestPerRow[i] == j) {
-                        // The row's best match: thicker border plus a
-                        // NAME vs. NAME tooltip pairing the dominant names.
+                    if (bestPerRow[i] == j || bestPerColumn[j] == i) {
+                        // The row's or column's best match: thicker border
+                        // plus a NAME vs. NAME tooltip pairing the dominant
+                        // names.
                         cell.addClassName("matrix-best");
                         cell.setTitle(names[i] + " vs. " + names[j]);
                     }
@@ -188,6 +194,41 @@ public class AffinityMatrix extends Table {
                 }
             }
             best[i] = bestCol;
+        }
+        return best;
+    }
+
+    /**
+     * Finds each column's best match: the row whose off-diagonal cell holds the
+     * smallest non-zero distance. Ties keep the first row found so the marking
+     * stays deterministic. Columns whose off-diagonal cells are all zero (and
+     * the single-cluster case) get {@code 0}, meaning no best match. Unlike
+     * {@link #bestColumnPerRow} this scans columns, so every column of an
+     * asymmetric matrix still shows its closest pair.
+     *
+     * @param matrix
+     *            the nearness/affinity matrix (1-based)
+     * @param k
+     *            number of clusters (1-based)
+     * @return a 1-based array where entry {@code j} is the 1-based row of
+     *         column {@code j}'s best match, or {@code 0} when there is none
+     */
+    static int[] bestRowPerColumn(double[][] matrix, int k) {
+        int[] best = new int[k + 1];
+        for (int j = 1; j <= k; j++) {
+            int bestRow = 0;
+            double bestVal = Double.MAX_VALUE;
+            for (int i = 1; i <= k; i++) {
+                if (i == j) {
+                    continue;
+                }
+                double v = matrix[i][j];
+                if (v != 0.0 && v < bestVal) {
+                    bestVal = v;
+                    bestRow = i;
+                }
+            }
+            best[j] = bestRow;
         }
         return best;
     }

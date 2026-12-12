@@ -103,6 +103,19 @@ class IdentifyViewModelTest {
     }
 
     @Test
+    void runPopulatesStochasticComplexityHeaderMetric() {
+        uploadValidSet();
+
+        viewModel.run();
+
+        // The Partition component's header metric (Stochastic Complexity) is
+        // computed for the classified partition, not left as NaN/n.a.
+        double sc = viewModel.partitionModel().peek().stochasticComplexity();
+        assertTrue(Double.isFinite(sc), "SC must be finite, was " + sc);
+        assertTrue(sc > 0, "SC of the alternating fixture must be positive");
+    }
+
+    @Test
     void distanceTypeSelectsExpectedBranch() {
         for (IdentifyDistanceType type : IdentifyDistanceType.values()) {
             uploadValidSet();

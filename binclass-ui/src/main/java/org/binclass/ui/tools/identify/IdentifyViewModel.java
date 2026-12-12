@@ -21,6 +21,7 @@ import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.TreeNode;
 import org.binclass.algorithms.core.VectorSet;
+import org.binclass.algorithms.dist.DistanceCalculator;
 import org.binclass.algorithms.dist.NearestNeighbor;
 import org.binclass.algorithms.io.CentroidReader;
 import org.binclass.algorithms.io.FormatParser;
@@ -381,14 +382,40 @@ public final class IdentifyViewModel {
         }
 
         result.set(partition);
-        partitionModel.update(
-                _ -> GlaViewTranslator.toPartitionModel(partition, centroids,
-                        Double.NaN));
+        partitionModel.update(_ -> GlaViewTranslator.toPartitionModel(
+                partition, centroids, partitionComplexity(partition, vectors)));
         treeModel.set(null);
         log.set(String.format(
                 "Classified %d vector(s) into %d cluster(s) using %s distance.",
                 partition.getNumberOfVectors(), partition.size(),
                 distanceType.peek().toString()));
+    }
+
+    /**
+     * Computes the whole-partition stochastic complexity of a classified
+     * partition, shown as the header metric of the Partition component. Java's
+     * {@link Partition} has no spare index like C, so an {@code R}-cluster
+     * solution is scored with {@code k = R + 1} — the sanctioned convention
+     * that makes {@link DistanceCalculator} inspect every real cluster. The
+     * uniform-prior path rejects shapes it cannot score (an empty cluster,
+     * a single vector); following {@code CumulativeViewTranslator}, any such
+     * failure collapses to {@link Double#NaN} and the header renders as n/a.
+     *
+     * @param partition
+     *            the classified partition; one cluster per centroid
+     * @param vectors
+     *            the classified vectors; supplies the vector length
+     * @return the whole-partition SC, or {@link Double#NaN} when it cannot be
+     *         computed
+     */
+    private static double partitionComplexity(Partition partition,
+            VectorSet vectors) {
+        try {
+            return DistanceCalculator.stochasticComplexity(partition,
+                    partition.size() + 1, vectors.getVectorLength());
+        } catch (RuntimeException _) {
+            return Double.NaN;
+        }
     }
 
     /**

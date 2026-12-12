@@ -5,15 +5,16 @@
 package org.binclass.ui.tools.identify;
 
 import java.lang.reflect.Field;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.OptionalInt;
 
+import com.vaadin.flow.component.accordion.Accordion;
+import com.vaadin.flow.component.accordion.AccordionPanel;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.tabs.TabSheet;
-import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.upload.Upload;
 import org.junit.jupiter.api.Test;
@@ -34,10 +35,11 @@ import org.binclass.algorithms.core.Partition;
  * selector and the Run button — through their tester wrappers, so the view's
  * signal bindings and the {@link IdentifyViewModel}'s synchronous classify run
  * unmocked. The goal is to prove that uploading a header/data/centroids triple
- * enables Run, that the k selector only activates for multi-set centroid logs
- * and disables Run on an unmatched k, that a real run populates the partition
- * tab and the log, and that Generate dendrogram builds a
- * {@link org.binclass.components.tree.TreeModel} after a result exists.
+ * enables Run, that the k select only activates for multi-set centroid logs and
+ * disables Run on an unmatched k, that a real run populates the partition tab
+ * and the log and opens the Results accordion panel, and that Generate
+ * dendrogram builds a {@link org.binclass.components.tree.TreeModel} after a
+ * result exists.
  */
 @ViewPackages(classes = { RouteIdentifyView.class })
 class RouteIdentifyViewBrowserlessTest extends BrowserlessTest {
@@ -92,14 +94,25 @@ class RouteIdentifyViewBrowserlessTest extends BrowserlessTest {
     void allControlsRender() {
         navigate(RouteIdentifyView.class);
 
-        find(FormLayout.class).withId("identify-params").single();
         find(Upload.class).withId("identify-uploader").single();
-        find(IntegerField.class).withId("identify-k").single();
+        find(Select.class).withId("identify-k").single();
         find(NumberField.class).withId("epsilon").single();
         find(Select.class).withId("distance-type").single();
         find(Button.class).withId("run-identify").single();
         find(Button.class).withId("new-search").single();
+        find(Accordion.class).withId("identify-accordion").single();
+        find(AccordionPanel.class).withId("identify-results-panel").single();
+        find(FormLayout.class).withId("identify-params").single();
         find(TabSheet.class).withId("identify-tabs").single();
+    }
+
+    @Test
+    void accordionStartsWithParametersPanelOpen() {
+        navigate(RouteIdentifyView.class);
+
+        Accordion accordion = find(Accordion.class)
+                .withId("identify-accordion").single();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex());
     }
 
     @Test
@@ -120,28 +133,27 @@ class RouteIdentifyViewBrowserlessTest extends BrowserlessTest {
         assertTrue(test(run).isUsable());
         assertTrue(Boolean.TRUE.equals(viewModel(view).canRun().peek()));
 
-        // A single-set centroid log leaves the k selector disabled: the sole
+        // A single-set centroid log leaves the k select disabled: the sole
         // record is used without user choice.
-        IntegerField kField = find(IntegerField.class).withId("identify-k")
+        Select<Integer> kSelect = find(Select.class).withId("identify-k")
                 .single();
-        assertFalse(kField.isEnabled());
+        assertFalse(kSelect.isEnabled());
         assertEquals(List.of(2), viewModel(view).availableKs().peek());
     }
 
     @Test
-    void multiSetEnablesKSelectorListingCounts() throws Exception {
+    void multiSetEnablesKSelectorWithAvailableCounts() throws Exception {
         RouteIdentifyView view = navigate(RouteIdentifyView.class);
         uploadHeaderAndData();
         uploadCentroids(IdentifyData.multiCentroids());
 
         assertEquals(List.of(2, 3), viewModel(view).availableKs().peek());
 
-        IntegerField kField = find(IntegerField.class).withId("identify-k")
+        Select<Integer> kSelect = find(Select.class).withId("identify-k")
                 .single();
-        assertTrue(kField.isEnabled());
-        assertTrue(kField.getHelperText().contains("k = 2, 3"),
-                kField.getHelperText());
-        // The multi-set log defaults to the first record's cluster count.
+        assertTrue(kSelect.isEnabled());
+        // The multi-set log defaults to the first record's cluster count;
+        // the select options themselves are covered by the Playwright IT.
         assertEquals(2, viewModel(view).selectedK().peek());
     }
 
@@ -150,10 +162,11 @@ class RouteIdentifyViewBrowserlessTest extends BrowserlessTest {
         RouteIdentifyView view = navigate(RouteIdentifyView.class);
         uploadHeaderAndData();
         uploadCentroids(IdentifyData.multiCentroids());
+        runPendingSignalsTasks();
 
-        IntegerField kField = find(IntegerField.class).withId("identify-k")
-                .single();
-        test(kField).setValue(5);
+        // An unmatched k (5) is not an offered option, so it is set through
+        // the view model's signal, which the k select is bound to.
+        viewModel(view).selectedK().set(5);
         runPendingSignalsTasks();
 
         Button run = find(Button.class).withId("run-identify").single();
@@ -176,6 +189,11 @@ class RouteIdentifyViewBrowserlessTest extends BrowserlessTest {
                 .size());
         assertTrue(viewModel(view).log().peek().contains("Classified"),
                 viewModel(view).log().peek());
+
+        // Run collapses the form and opens the Results panel.
+        Accordion accordion = find(Accordion.class)
+                .withId("identify-accordion").single();
+        assertEquals(OptionalInt.of(1), accordion.getOpenedIndex());
 
         Div logText = find(Div.class).withId("identify-log").single();
         assertTrue(logText.getText().contains("Classified"),
@@ -220,5 +238,10 @@ class RouteIdentifyViewBrowserlessTest extends BrowserlessTest {
                 .isUsable());
         assertFalse(viewModel(view).uploadValid().peek().valid(),
                 "New search invalidates the buffered upload");
+
+        // New search flips the accordion back to the Parameters panel.
+        Accordion accordion = find(Accordion.class)
+                .withId("identify-accordion").single();
+        assertEquals(OptionalInt.of(0), accordion.getOpenedIndex());
     }
 }

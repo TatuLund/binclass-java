@@ -23,10 +23,12 @@ import org.junit.jupiter.api.Test;
 /**
  * Playwright end-to-end test for the {@link RouteIdentifyView} Identify nearest
  * centroid display. Verifies that every control renders once served under its
- * {@code identify} route, that the distance-type select offers all three
- * metrics, that a real three-file run populates the partition tab and the run
- * log, that the download anchor produces an {@code identify.partition} file,
- * and that the dendrogram tab can generate a tree after a result exists.
+ * {@code identify} route, that the Parameters/Results accordion opens the
+ * results on Run, that the distance-type select offers all three metrics and
+ * the {@code k} select lists the cluster counts of a multi-set centroid log,
+ * that a real three-file run populates the partition tab and the run log, that
+ * the download anchor produces an {@code identify.partition} file, and that the
+ * dendrogram tab can generate a tree after a result exists.
  */
 class IdentifyViewIT extends ComponentIT {
 
@@ -72,6 +74,7 @@ class IdentifyViewIT extends ComponentIT {
         openPage(TEST_ROUTE);
 
         assertThat(page.locator("#identify-view")).isVisible();
+        assertThat(page.locator("#identify-accordion")).isVisible();
         assertThat(page.locator("#identify-params")).isVisible();
         assertThat(page.locator("#identify-uploader")).isVisible();
         assertThat(page.locator("#identify-k")).isVisible();
@@ -79,7 +82,76 @@ class IdentifyViewIT extends ComponentIT {
         assertThat(page.locator("#distance-type")).isVisible();
         assertThat(page.locator("#run-identify")).isVisible();
         assertThat(page.locator("#new-search")).isVisible();
+
+        // The Results panel starts closed (display:none content); opening it
+        // through its summary heading reveals the result tabsheet. The
+        // heading host is the click target (rather than the inner button)
+        // because the slotted summary text sits on top of the button and the
+        // heading itself owns the toggle click listener.
+        Locator resultsPanel = page.locator("#identify-results-panel");
+        Locator resultsSummary = resultsPanel
+                .locator("vaadin-accordion-heading");
+        assertThat(resultsPanel).not().hasAttribute("opened", "");
+        assertThat(page.locator("#identify-tabs")).isHidden();
+        resultsSummary.click();
         assertThat(page.locator("#identify-tabs")).isVisible();
+
+        // Clicking the heading again collapses the panel.
+        resultsSummary.click();
+        assertThat(resultsPanel).not().hasAttribute("opened", "");
+    }
+
+    @Test
+    void identifyViewRunOpensResultsPanel() throws Exception {
+        openPage(TEST_ROUTE);
+
+        Locator resultsPanel = page.locator("#identify-results-panel");
+        assertThat(resultsPanel).not().hasAttribute("opened", "");
+
+        runIdentify();
+
+        assertThat(resultsPanel).hasAttribute("opened", "");
+        assertThat(page.locator("#identify-tabs")).isVisible();
+    }
+
+    @Test
+    void kSelectListsAvailableCentroidCountsForMultiSetLog() throws Exception {
+        openPage(TEST_ROUTE);
+
+        Locator fileInput = page
+                .locator("#identify-uploader input[type=file]");
+        Path dir = Paths.get(getClass().getResource("/").toURI());
+        fileInput.setInputFiles(new Path[] { dir.resolve("identify.header"),
+                dir.resolve("identify.data"),
+                dir.resolve("identify-multi.centroids") });
+
+        // Upload validation is asynchronous, so poll until the k select
+        // enables with a generous deadline instead of asserting immediately.
+        Locator kSelect = page.locator("#identify-k");
+        long deadline = System.currentTimeMillis() + 60000;
+        while (System.currentTimeMillis() < deadline
+                && !kSelect.isEnabled()) {
+            page.waitForTimeout(250);
+        }
+        assertThat(kSelect).isEnabled();
+
+        // The select offers the cluster counts present in the multi-set log.
+        kSelect.click();
+        assertThat(page
+                .locator("vaadin-select-item[role=option] >> text=k = 2"))
+                .isVisible();
+        assertThat(page
+                .locator("vaadin-select-item[role=option] >> text=k = 3"))
+                .isVisible();
+
+        // Choosing the other set updates the displayed selection and keeps
+        // the classification runnable. The value-button (not the select as a
+        // whole) is the only element whose text is the selected label — the
+        // select's textContent would also match the item overlay.
+        page.locator("vaadin-select-item[role=option] >> text=k = 3").click();
+        assertThat(page.locator("#identify-k vaadin-select-value-button"))
+                .containsText("k = 3");
+        assertThat(page.locator("#run-identify")).isEnabled();
     }
 
     @Test
@@ -173,8 +245,11 @@ class IdentifyViewIT extends ComponentIT {
 
         page.locator("#generate-tree-identify").click();
         // The tree renders its node circles into the dendrogram container
-        // once the background generation completes.
-        page.locator("#dendrogram-identify svg circle")
+        // once the background generation completes. The knob-dot circle is
+        // the stable per-node marker (the knob-hit circle is a larger
+        // invisible hit area), so the locator stays strict-mode safe.
+        page.locator("#dendrogram-identify svg circle.knob-dot")
+                .first()
                 .waitFor(new Locator.WaitForOptions().setTimeout(10000));
     }
 }

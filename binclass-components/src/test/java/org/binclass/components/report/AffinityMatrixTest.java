@@ -22,10 +22,11 @@ import org.binclass.algorithms.core.Partition;
  * Unit tests for the {@link AffinityMatrix} helpers that are extracted so they
  * can be exercised directly: {@code matrixRange} (the observed distance span)
  * and {@code colorFor} (the interpolated background color), plus the per-row
- * best-match marking ({@code bestColumnPerRow}) and the rendering of the
- * thick-bordered {@code NAME vs. NAME} best-match cells. All live on
- * {@link AffinityMatrix} behind package-private / protected access so this test
- * in the same package can call them.
+ * ({@code bestColumnPerRow}) and per-column ({@code bestRowPerColumn})
+ * best-match marking and the rendering of the thick-bordered
+ * {@code NAME vs. NAME} best-match cells. All live on {@link AffinityMatrix}
+ * behind package-private / protected access so this test in the same package
+ * can call them.
  */
 @NullMarked
 class AffinityMatrixTest {
@@ -231,6 +232,46 @@ class AffinityMatrixTest {
         assertEquals(0, single[1], "single cluster has no best match");
     }
 
+    @Test
+    void bestRowPerColumnReturnsShortestNonZeroDistancePerColumn() {
+        double[][] matrix = new double[5][5];
+        matrix[1][2] = 3;
+        matrix[2][1] = 3;
+        matrix[1][3] = 5;
+        matrix[3][1] = 5;
+        matrix[2][3] = 7;
+        matrix[3][2] = 7;
+        // Row/column 4 stays all zero: no best match for column 4.
+
+        int[] best = AffinityMatrix.bestRowPerColumn(matrix, 4);
+
+        assertEquals(1, best[2]);
+        assertEquals(2, best[1]);
+        assertEquals(1, best[3]);
+        assertEquals(0, best[4], "all-zero column has no best match");
+    }
+
+    @Test
+    void bestRowPerColumnHandlesAsymmetricMatrixAndSingleCluster() {
+        double[][] matrix = new double[4][4];
+        // Asymmetric: column 3's closest pair sits in row 1 even though
+        // row 1's overall best match is column 2.
+        matrix[1][2] = 1;
+        matrix[2][1] = 9;
+        matrix[1][3] = 4;
+        matrix[3][1] = 2;
+        matrix[2][3] = 6;
+        matrix[3][2] = 5;
+
+        int[] best = AffinityMatrix.bestRowPerColumn(matrix, 3);
+        assertEquals(3, best[1]); // column 1: row 3 is closest (2 < 9)
+        assertEquals(1, best[2]); // column 2: row 1 is closest (1 < 5)
+        assertEquals(1, best[3]); // column 3: row 1 is closest (4 < 6)
+
+        int[] single = AffinityMatrix.bestRowPerColumn(new double[2][2], 1);
+        assertEquals(0, single[1], "single cluster has no best match");
+    }
+
     /** Builds the fixture distances of a three-cluster report. */
     private static double[][] threeClusterDistances() {
         double[][] matrix = new double[4][4];
@@ -257,10 +298,12 @@ class AffinityMatrixTest {
                 "row 1's shortest cell should be marked best");
         assertEquals("1 vs. 2", bestOfRowOne.getTitle().orElse(""));
 
-        // Row 1's non-best cell (distance 5) stays unmarked and tooltip-free.
-        TableCell otherOfRowOne = table.getBodyRows().get(0).getCells().get(3);
-        assertFalse(otherOfRowOne.hasClassName("matrix-best"));
-        assertTrue(otherOfRowOne.getTitle().isEmpty());
+        // Cell (2, 3) is neither row 2's best (column 1 is closer) nor
+        // column 3's best (row 1 is closer), so it stays unmarked and
+        // tooltip-free.
+        TableCell unmarked = table.getBodyRows().get(1).getCells().get(3);
+        assertFalse(unmarked.hasClassName("matrix-best"));
+        assertTrue(unmarked.getTitle().isEmpty());
 
         // Row 3's best match is column 1 (distance 5 < 7).
         TableCell bestOfRowThree = table.getBodyRows().get(2).getCells().get(1);
@@ -274,6 +317,33 @@ class AffinityMatrixTest {
             assertTrue(diagonal.hasClassName("matrix-diagonal"));
             assertFalse(diagonal.hasClassName("matrix-best"));
         }
+    }
+
+    @Test
+    void renderMarksColumnBestCellOfAsymmetricMatrix() {
+        // Asymmetric distances: cell (1, 3) is not row 1's best match
+        // (column 2 at distance 1 is closer) but is column 3's closest pair,
+        // so it must still be marked.
+        double[][] matrix = new double[4][4];
+        matrix[1][2] = 1;
+        matrix[2][1] = 9;
+        matrix[1][3] = 4;
+        matrix[3][1] = 2;
+        matrix[2][3] = 6;
+        matrix[3][2] = 5;
+
+        AffinityMatrix rendered = new AffinityMatrix();
+        rendered.render(matrix, 3, null);
+
+        Table table = (Table) rendered;
+        TableCell columnBest = table.getBodyRows().get(0).getCells().get(3);
+        assertTrue(columnBest.hasClassName("matrix-best"),
+                "column 3's closest cell should be marked best");
+        assertEquals("1 vs. 3", columnBest.getTitle().orElse(""));
+
+        // Row 1's best match (column 2) is marked as well.
+        TableCell rowBest = table.getBodyRows().get(0).getCells().get(2);
+        assertTrue(rowBest.hasClassName("matrix-best"));
     }
 
     @Test

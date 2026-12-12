@@ -16,6 +16,7 @@ binclass-tree {
 #report-body vaadin-vertical-layout {
     box-shadow: var(--aura-shadow-s);
     border-radius: var(--vaadin-radius-m);
+    overflow: auto;
 }
 
 /* Shared per-view header row (HelpSupport.headerRow): the title never wraps,

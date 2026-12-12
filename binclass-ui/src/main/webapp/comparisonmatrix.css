@@ -55,6 +55,11 @@
 .comparison-matrix th.matrix-header-cell {
     font-weight: 600;
     color: var(--aura-accent-text-color);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--vaadin-grid-background);
+    border-bottom: 1px solid var(--vaadin-border-color, currentColor);
 }
 
 /* Sticky first column keeps the corner cell and row labels visible while
@@ -64,6 +69,8 @@
     position: sticky;
     left: 0;
     z-index: 1;
+    background: var(--vaadin-grid-background);
+    border-right: 1px solid var(--vaadin-border-color, currentColor);
 }
 
 .comparison-matrix .matrix-label {
