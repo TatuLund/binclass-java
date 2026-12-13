@@ -397,8 +397,8 @@ public final class IdentifyViewModel {
      * {@link Partition} has no spare index like C, so an {@code R}-cluster
      * solution is scored with {@code k = R + 1} — the sanctioned convention
      * that makes {@link DistanceCalculator} inspect every real cluster. The
-     * uniform-prior path rejects shapes it cannot score (an empty cluster,
-     * a single vector); following {@code CumulativeViewTranslator}, any such
+     * uniform-prior path rejects shapes it cannot score (an empty cluster, a
+     * single vector); following {@code CumulativeViewTranslator}, any such
      * failure collapses to {@link Double#NaN} and the header renders as n/a.
      *
      * @param partition

@@ -674,6 +674,13 @@ public final class GLAEngine {
             }
         }
 
+        // Final cleanup: the last reassignment above can leave an empty
+        // cluster between non-empty ones when a centroid loses all its
+        // vectors. Mirrors C hybrid_gla_l1() which runs remove_empty()
+        // after the convergence loop, so the returned partition is always
+        // gap-free and scoreable by stochastic_complexity*().
+        removeEmpty(partition, centroids);
+
         dmin[0] = d;
         logger.debug("Hybrid GLA-L1 converged after {} iterations with d={}",
                 iter, d);
@@ -772,6 +779,11 @@ public final class GLAEngine {
             }
         }
 
+        // Final cleanup: mirrors C hybrid_gla_l2() which runs remove_empty()
+        // after the convergence loop, so the returned partition is always
+        // gap-free and scoreable by stochastic_complexity*().
+        removeEmpty(partition, centroids);
+
         dmin[0] = d;
         logger.debug("Hybrid GLA-L2 converged after {} iterations with d={}",
                 iter, d);
@@ -856,6 +868,13 @@ public final class GLAEngine {
                 improvement = false;
             }
         }
+
+        // Final cleanup: the last reassignment above can leave an empty
+        // cluster between non-empty ones when a centroid loses all its
+        // vectors. Mirrors C MAE_gla() which runs remove_empty() after the
+        // convergence loop, so the returned partition is always gap-free
+        // and scoreable by stochastic_complexity*().
+        removeEmpty(partition, centroids);
 
         dmin[0] = d;
         logger.debug("MAE GLA converged after {} iterations with d={}", iter,
@@ -942,6 +961,13 @@ public final class GLAEngine {
                 improvement = false;
             }
         }
+
+        // Final cleanup: the last reassignment above can leave an empty
+        // cluster between non-empty ones when a centroid loses all its
+        // vectors. Mirrors C MSE_gla() which runs remove_empty() after the
+        // convergence loop, so the returned partition is always gap-free
+        // and scoreable by stochastic_complexity*().
+        removeEmpty(partition, centroids);
 
         // Log centroid information if enabled
         logCentroids(partition, centroids, config);
@@ -1031,6 +1057,13 @@ public final class GLAEngine {
                 improvement = false;
             }
         }
+
+        // Final cleanup: the last reassignment above can leave an empty
+        // cluster between non-empty ones when a centroid loses all its
+        // vectors. Mirrors C fast_gla() which runs remove_empty() after the
+        // convergence loop, so the returned partition is always gap-free
+        // and scoreable by stochastic_complexity*().
+        removeEmpty(partition, centroids);
 
         // Log centroid information if enabled
         logCentroids(partition, centroids, config);
