@@ -135,8 +135,10 @@ public class RouteTreeView extends VerticalLayout {
         jeffreysPriorField.setId("jeffreys-prior");
         jeffreysPriorField.setLabel("Jefferys prior (-J)");
         jeffreysPriorField.setTooltipText(
-                "When checked, uses a Jefferys (Laplace-smoothed) prior for the "
-                        + "Hellinger distance tree.");
+                "When checked, computes the stochastic complexity with a "
+                        + "Jefferys (Laplace-smoothed) prior. Only available "
+                        + "when Stochastic complexity is selected as the tree "
+                        + "forming distance.");
 
         runButton.setEnabled(true);
         newSearchButton.setEnabled(true);
@@ -152,6 +154,22 @@ public class RouteTreeView extends VerticalLayout {
                 viewModel.useHellinger()::set);
         jeffreysPriorField.bindValue(viewModel.jeffreysPrior(),
                 viewModel.jeffreysPrior()::set);
+
+        // The Jeffreys prior is only meaningful for the stochastic-complexity
+        // criterion; disable (and clear) the checkbox with the other distances
+        // so an irrelevant flag never reaches the tree build. The flag read
+        // stays untracked (peek) because the effect writes it — tracking it
+        // would make the signals runtime see a self-retriggering loop.
+        jeffreysPriorField.bindEnabled(viewModel.jeffreysPriorEnabled());
+        Signal.effect(this, () -> {
+            boolean jeffreysRelevant = Boolean.TRUE.equals(
+                    viewModel.jeffreysPriorEnabled().get());
+            boolean jeffreysChecked = Boolean.TRUE.equals(
+                    viewModel.jeffreysPrior().peek());
+            if (!jeffreysRelevant && jeffreysChecked) {
+                viewModel.jeffreysPrior().set(false);
+            }
+        });
 
         uploader.addAllFinishedListener(_ -> viewModel.uploadValid().update(
                 _ -> memoryBuffer().validatePartition()));

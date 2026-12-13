@@ -67,7 +67,14 @@ public final class RouteTreeViewViewModel {
     private final ValueSignal<Integer> useHellinger = new ValueSignal<>(0);
 
     /** Jefferys prior flag bound two-way to the {@code -J} checkbox. */
-    private final ValueSignal<Boolean> jeffreysPrior = new ValueSignal<>(false);
+    private final ValueSignal<Boolean> jeffreysPrior = new ValueSignal<>(
+            false);
+
+    /**
+     * {@code -H} mode value selecting the stochastic-complexity tree forming
+     * criterion; the only mode for which the Jeffreys prior flag is relevant.
+     */
+    private static final int MODE_STOCHASTIC_COMPLEXITY = 4;
 
     /**
      * Result of the most recent dendrogram build, set synchronously by
@@ -103,6 +110,18 @@ public final class RouteTreeViewViewModel {
     /** Returns the signal bound to the Jefferys-prior checkbox. */
     public ValueSignal<Boolean> jeffreysPrior() {
         return jeffreysPrior;
+    }
+
+    /**
+     * Returns whether the Jeffreys prior flag is meaningful, i.e. {@code true}
+     * only when stochastic complexity is selected as the tree forming distance.
+     * The other criteria build their trees without stochastic complexity, so
+     * the {@code -J} switch has no effect with them; bound to the
+     * Jefferys-prior checkbox's enabled state by the view.
+     */
+    public Signal<Boolean> jeffreysPriorEnabled() {
+        return Signal.computed(
+                () -> useHellinger.get() == MODE_STOCHASTIC_COMPLEXITY);
     }
 
     /**

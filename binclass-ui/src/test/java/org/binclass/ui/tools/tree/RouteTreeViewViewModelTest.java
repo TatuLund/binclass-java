@@ -142,6 +142,25 @@ class RouteTreeViewViewModelTest {
     }
 
     @Test
+    void jeffreysPriorEnabledOnlyForStochasticComplexityMode() {
+        assertFalse(Boolean.TRUE
+                .equals(viewModel.jeffreysPriorEnabled().peek()),
+                "The default class-nearness mode does not use stochastic complexity");
+
+        viewModel.useHellinger().set(1);
+        assertFalse(Boolean.TRUE
+                .equals(viewModel.jeffreysPriorEnabled().peek()));
+        viewModel.useHellinger().set(2);
+        assertFalse(Boolean.TRUE
+                .equals(viewModel.jeffreysPriorEnabled().peek()));
+
+        viewModel.useHellinger().set(4);
+        assertTrue(Boolean.TRUE
+                .equals(viewModel.jeffreysPriorEnabled().peek()),
+                "Stochastic complexity is the only mode with a relevant Jeffreys prior");
+    }
+
+    @Test
     void resetClearsState() {
         uploadValidSet();
         viewModel.useHellinger().set(2);

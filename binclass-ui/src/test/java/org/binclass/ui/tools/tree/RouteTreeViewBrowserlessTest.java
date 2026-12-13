@@ -177,13 +177,34 @@ class RouteTreeViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
-    void jeffreysPriorCheckboxBindsToViewModel() throws Exception {
+    void jeffreysPriorCheckboxEnabledAndBoundOnlyForStochasticComplexity()
+            throws Exception {
         RouteTreeView view = loadedView();
-
-        test(find(Checkbox.class).withId("jeffreys-prior").single()).click();
+        Checkbox checkbox = find(Checkbox.class)
+                .withId("jeffreys-prior").single();
         runPendingSignalsTasks();
 
-        assertTrue(viewModel(view).jeffreysPrior().peek());
+        assertFalse(test(checkbox).isUsable(),
+                "Class nearness builds its tree without stochastic complexity, "
+                        + "so the Jeffreys prior is irrelevant with it");
+
+        Select<Integer> select = find(Select.class)
+                .withId("use-hellinger").single();
+        test(select).selectItem("Stochastic complexity");
+        runPendingSignalsTasks();
+        assertTrue(test(checkbox).isUsable(),
+                "The Jeffreys prior applies once Stochastic complexity is selected");
+
+        test(checkbox).click();
+        runPendingSignalsTasks();
+        assertTrue(viewModel(view).jeffreysPrior().peek(),
+                "The enabled checkbox binds to the view model");
+
+        test(select).selectItem("Hellinger distance");
+        runPendingSignalsTasks();
+        assertFalse(test(checkbox).isUsable());
+        assertFalse(viewModel(view).jeffreysPrior().peek(),
+                "A stale Jeffreys prior is dropped once it becomes irrelevant");
     }
 
     @Test
