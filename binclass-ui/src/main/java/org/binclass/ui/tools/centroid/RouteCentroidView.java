@@ -124,7 +124,7 @@ public class RouteCentroidView extends VerticalLayout {
         // bindSignals() only enables it once centroids are computed (§18.5).
         download.setEnabled(false);
 
-        centroidsGrid.setSizeFull();
+        centroidsGrid.setWidthFull();
     }
 
     private void bindSignals() {
