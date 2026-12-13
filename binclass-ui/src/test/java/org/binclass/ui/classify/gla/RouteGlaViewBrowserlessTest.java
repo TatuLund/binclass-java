@@ -419,8 +419,8 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
 
     /**
      * Cancelling the New search confirmation dialog keeps the running search
-     * alive: nothing is reset while the run is still in flight, and the
-     * confirm button offers to start the new search instead.
+     * alive: nothing is reset while the run is still in flight, and the confirm
+     * button offers to start the new search instead.
      */
     @Test
     void cancelNewSearchConfirmationKeepsTheRunningSearchAlive()

@@ -22,7 +22,6 @@ import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.upload.Upload;
-import com.vaadin.flow.component.upload.UploadTester;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,7 +34,6 @@ import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 
 import org.binclass.ui.NewSearchSupport;
-import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.DynamicPartition;
 import org.binclass.algorithms.events.CumulativeProgress;
 import org.binclass.algorithms.events.NewCluster;
