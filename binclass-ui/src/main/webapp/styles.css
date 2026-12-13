@@ -92,7 +92,6 @@ binclass-tree {
     box-shadow: var(--aura-shadow-s);
     border-radius: var(--vaadin-radius-m);
     padding: var(--vaadin-padding-l);
-    overflow: auto;
 }
 
 /* Data Generator preview grid: keep a fixed bounded height so the grid
