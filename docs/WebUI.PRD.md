@@ -1954,31 +1954,28 @@ Mixture; Cut still pending).
 
 | Flag | Type | Control | Default |
 |------|------|---------|---------|
-| `-d` printDigits | bool | `Checkbox` | false |
-| `-a` affinityMatrix | bool | `Checkbox` | false |
-| `-h` useHellinger | bool | `Checkbox` | false |
-| `-p` reportParams | int bitmask | `IntegerField` / checkboxes | 0 (all) |
+| `-d` printDigits | bool | not exposed — the digit rows are always rendered; their visibility follows opening/closing the Details sections | true (fixed) |
+| `-a` affinityMatrix | bool | not exposed — the matrix keeps its raw distances; visibility follows opening/closing the Details sections | false (fixed) |
+| `-h` useHellinger | bool | custom `Switch` (`id="use-hellinger"`) inside the CLASS NEARNESS MATRIX details section; toggling it regenerates the report without closing the open Details panel | false |
+| `-p` reportParams | int bitmask | not exposed — no params field; every section renders and is collapsed/expanded via its Details header | 0 (all) |
 
 ### 17.4 Report component (reused across classifier displays)
 
 Per your request, report is implemented as a **component** that each classifier display embeds in its own
-Report tab — not inline markup copied per view. The component owns the four flags and renders sanitized output;
-a display just adds one instance to its `TabSheet`.
+Report tab — not inline markup copied per view. The component owns the one exposed flag (`-h`) and renders
+structured output; a display just adds one instance to its `TabSheet`.
 
 ```
 ReportComponent (extends VerticalLayout)
 id="report-component"
-├─ Checkbox     printDigits    id="print-digits"
-├─ Checkbox     affinityMatrix id="affinity-matrix"
-├─ Checkbox     useHellinger   id="use-hellinger"
-├─ IntegerField reportParams  id="report-params"
 └─ VerticalLayout reportBody   id="report-body"
     ├─ H3         header        id="report-header"
-    ├─ Details    TOTAL FREQUENCIES (id="report-section")
+    ├─ Details    TOTAL FREQUENCIES (persistent component; open state survives regeneration)
     │   └─ FrequencyTable (one column per bit, metric rows)
-    ├─ Details    LIST OF CLASSES (id="report-section")
+    ├─ Details    LIST OF CLASSES
     │   └─ VerticalLayout of ClassInfoComponent per cluster
-    └─ Details    CLASS NEARNESS MATRIX (id="report-section")
+    └─ Details    CLASS NEARNESS MATRIX
+        ├─ Switch       useHellinger  id="use-hellinger" (custom pill toggle)
         └─ AffinityMatrix  id="report-affinity"
 ```
 

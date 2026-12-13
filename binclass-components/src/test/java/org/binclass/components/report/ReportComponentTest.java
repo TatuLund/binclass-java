@@ -7,6 +7,7 @@ package org.binclass.components.report;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -18,10 +19,10 @@ import com.vaadin.flow.component.html.Table;
 import com.vaadin.flow.component.html.TableCell;
 import com.vaadin.flow.component.html.TableRow;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
-import com.vaadin.flow.component.textfield.IntegerField;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.report.ReportModel;
+import org.binclass.components.common.Switch;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -142,16 +143,14 @@ class ReportComponentTest {
         assertEquals("report-component", report.getId().orElse(null));
         assertTrue(report instanceof VerticalLayout);
 
-        // Flag controls carry the ids from PRD §17.4.
-        Component printDigits = findById(report, "print-digits");
-        Component affinityMatrix = findById(report, "affinity-matrix");
+        // The Hellinger switch is the only exposed flag; the -d digits and -a
+        // affinity controls were dropped (PRD §17.4).
         Component useHellinger = findById(report, "use-hellinger");
-        Component reportParams = findById(report, "report-params");
-
-        assertNotNull(printDigits);
-        assertNotNull(affinityMatrix);
         assertNotNull(useHellinger);
-        assertNotNull(reportParams);
+        assertTrue(useHellinger instanceof Switch);
+        assertNull(findById(report, "print-digits"));
+        assertNull(findById(report, "affinity-matrix"));
+        assertNull(findById(report, "report-params"));
 
         // Matrix table and report body carry their ids.
         Table matrixTable = (Table) findById(report, "report-affinity");
@@ -303,36 +302,47 @@ class ReportComponentTest {
     }
 
     @Test
-    void nearnessDisabledHidesMatrix() {
+    void nearnessMatrixAlwaysRendersWhenBound() {
         ReportComponent report = new ReportComponent();
         report.bindPartition(mockPartition());
 
-        // A non-zero mask without RP_NEARNESS disables the matrix. Use a value
-        // that selects only total frequencies (RP_TOTALFREQ = 1).
-        Component params = findById(report, "report-params");
-        if (params != null && params instanceof IntegerField) {
-            ((IntegerField) params).setValue(1);
-        }
-
-        Table matrixTable = (Table) findById(report, "report-affinity");
-        // Nearness disabled, so the table has no rows.
-        assertEquals(0, matrixTable.getAllRows().size());
-    }
-
-    @Test
-    void enablingNearnessPopulatesMatrix() {
-        ReportComponent report = new ReportComponent();
-        report.bindPartition(mockPartition());
-
-        // Enable nearness via the -p bitmask (RP_NEARNESS = 2).
-        Component params = findById(report, "report-params");
-        if (params != null && params instanceof IntegerField) {
-            ((IntegerField) params).setValue(2);
-        }
-
+        // Nearness sections always render for a bound partition — the -p mask
+        // control was removed along with the digits/affinity checkboxes.
         Table matrixTable = (Table) findById(report, "report-affinity");
         // Header row plus one data row per cluster.
         assertEquals(3, matrixTable.getAllRows().size());
+    }
+
+    @Test
+    void togglingHellingerSwitchRegeneratesMatrix() {
+        ReportComponent report = new ReportComponent();
+        report.bindPartition(mockPartition());
+
+        Switch useHellinger = (Switch) findById(report, "use-hellinger");
+        Table matrixTable = (Table) findById(report, "report-affinity");
+        assertEquals(3, matrixTable.getAllRows().size());
+
+        // Flipping the switch regenerates the report with smoothed centroids;
+        // the matrix must stay populated with the same shape.
+        useHellinger.setValue(!useHellinger.getValue());
+
+        assertTrue(useHellinger.getValue(), "switch state must toggle");
+        assertEquals(3, matrixTable.getAllRows().size(),
+                "regeneration after Hellinger toggle keeps the matrix shape");
+    }
+
+    @Test
+    void clearingPartitionEmptiesMatrix() {
+        ReportComponent report = new ReportComponent();
+        report.bindPartition(mockPartition());
+        assertEquals(3, ((Table) findById(report,
+                "report-affinity")).getAllRows().size());
+
+        report.bindPartition(null);
+
+        Table matrixTable = (Table) findById(report, "report-affinity");
+        assertEquals(0, matrixTable.getAllRows().size(),
+                "unbinding must clear stale matrix rows");
     }
 
     @Test

@@ -39,10 +39,21 @@ class ReportIT extends ComponentIT {
         openPage(TEST_ROUTE);
 
         assertThat(page.locator("#report-component")).isVisible();
-        assertThat(page.locator("#print-digits")).isVisible();
-        assertThat(page.locator("#affinity-matrix")).isVisible();
-        assertThat(page.locator("#use-hellinger")).isVisible();
-        assertThat(page.locator("#report-params")).isVisible();
+
+        // The Hellinger switch is the only exposed control now; it lives
+        // inside the collapsed nearness Details, so open that section first.
+        assertEquals(0, page.locator("#print-digits").count(),
+                "the -d digits checkbox was removed");
+        assertEquals(0, page.locator("#affinity-matrix").count(),
+                "the -a affinity checkbox was removed");
+        assertEquals(0, page.locator("#report-params").count(),
+                "the params field was removed");
+
+        openSection("CLASS NEARNESS MATRIX:");
+        // The switch renders as a <vaadin-button role="switch"> pill carrying
+        // the toggle-switch class inside its #use-hellinger container.
+        assertThat(page.locator("#use-hellinger .toggle-switch"))
+                .isVisible();
     }
 
     @Test
@@ -79,18 +90,11 @@ class ReportIT extends ComponentIT {
     }
 
     @Test
-    void enablingNearnessPopulatesMatrixTable() {
+    void nearnessSectionRendersMatrixTable() {
         openPage(TEST_ROUTE);
 
-        // Enable nearness via the -p bitmask (RP_NEARNESS = 2). Fill the
-        // native number input inside the IntegerField and commit with Enter so
-        // Vaadin's value-change listener triggers regeneration. With only
-        // RP_NEARNESS set, the matrix is the sole rendered section.
-        page.locator("#report-params input[type=number]").fill("2");
-        page.locator("#report-params input[type=number]").press("Enter");
-
-        // The matrix now lives inside a collapsed Details, so open it before
-        // asserting on its rows.
+        // Nearness always renders for a bound report — the -p params field was
+        // removed — so only the collapsed Details needs opening.
         openSection("CLASS NEARNESS MATRIX:");
 
         // Vaadin's Table renders as a <table> element directly (no wrapper), so
@@ -99,6 +103,28 @@ class ReportIT extends ComponentIT {
         Locator matrix = page.locator("#report-affinity");
         assertThat(matrix).isVisible();
         assertTrue(matrix.locator("tr").count() >= 3);
+    }
+
+    @Test
+    void togglingHellingerSwitchKeepsDetailsOpen() {
+        openPage(TEST_ROUTE);
+
+        Locator section = page.locator("vaadin-details")
+                .filter(new Locator.FilterOptions()
+                        .setHasText("CLASS NEARNESS MATRIX:"));
+        openSection("CLASS NEARNESS MATRIX:");
+        assertThat(section).hasAttribute("opened", "");
+
+        // Flipping the switch regenerates the report; the Details panel must
+        // stay open because its component instance is persistent.
+        page.locator("#use-hellinger .toggle-switch").click();
+
+        assertThat(section).hasAttribute("opened", "");
+        assertThat(page.locator("#use-hellinger .toggle-switch"))
+                .hasAttribute("aria-checked", "true");
+        // The regenerated matrix is still populated.
+        assertTrue(
+                page.locator("#report-affinity tr").count() >= 3);
     }
 
     @Test

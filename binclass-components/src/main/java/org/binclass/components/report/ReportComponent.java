@@ -4,14 +4,12 @@
  */
 package org.binclass.components.report;
 
-import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
-import com.vaadin.flow.component.textfield.IntegerField;
 import org.jspecify.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 
@@ -22,17 +20,22 @@ import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.gla.GLAEngine;
 import org.binclass.algorithms.report.ReportModel;
 import org.binclass.algorithms.report.ReportOptions;
+import org.binclass.components.common.Switch;
 
 /**
  * Reusable report component that each classifier display embeds in its own
- * Report tab. It owns the four reporting flags described in PRD §17.2 and
- * renders a structured HTML view of the statistical report built directly from
- * the partition it is bound to — an {@code 
+ * Report tab. It renders a structured HTML view of the statistical report built
+ * directly from the partition it is bound to — an {@code 
  * 
 <h3>} title, per-section {@code 
  * 
 <h4>} sub-headers, frequency tables and one {@link ClassInfoComponent} per
  * cluster — instead of flattening the generator's monospace string.
+ * <p>
+ * The sections live in persistent collapsible {@link Details} panels whose open
+ * state survives regeneration. The only exposed control is the Hellinger
+ * distance {@link Switch} inside the CLASS NEARNESS MATRIX section; the -d
+ * digits and -a affinity transforms are fixed (see PRD §17.4).
  * <p>
  * The component recomputes centroids from the partition it is bound to and
  * regenerates on every flag change, so a display only needs to add one instance
@@ -46,11 +49,15 @@ public class ReportComponent extends VerticalLayout {
     @Nullable
     private Partition partition;
 
-    private Checkbox printDigits = new Checkbox("Print digits (-d)");
-    private Checkbox affinityMatrix = new Checkbox("Affinity matrix (-a)");
-    private Checkbox useHellinger = new Checkbox("Use Hellinger distance (-h)");
-    private IntegerField reportParams = new IntegerField(
-            "Report params (-p, 0=all)");
+    /**
+     * The only user-adjustable reporting flag: switches the nearness matrix
+     * between Hamming-based class nearness and Hellinger distance ({@code -h}
+     * in C). It lives inside the CLASS NEARNESS MATRIX details section so
+     * toggling it never disturbs an open section — the sections are persistent
+     * components whose contents, not the {@link Details} wrappers, are rebuilt
+     * on every regeneration.
+     */
+    private final Switch useHellinger = new Switch("Hellinger distance (-h)");
 
     /** The nearness/affinity matrix, rendered inside a {@link Details}. */
     private final AffinityMatrix affinityMatrixTable = new AffinityMatrix();
@@ -66,18 +73,33 @@ public class ReportComponent extends VerticalLayout {
      */
     private final Div affinityMatrixScroll = new Div();
 
-    private VerticalLayout controls;
-    private VerticalLayout reportBody;
+    /** Contents of the persistent TOTAL FREQUENCIES section. */
+    private final VerticalLayout totalFreqContent = new VerticalLayout();
+
+    /** Contents of the persistent LIST OF CLASSES section. */
+    private final VerticalLayout classContent = new VerticalLayout();
+
+    /** Contents of the persistent CLASS NEARNESS MATRIX section. */
+    private final VerticalLayout nearnessContent = new VerticalLayout();
+
+    /**
+     * Persistent collapsible sections; their open state survives regeneration.
+     */
+    private final Details totalFreqSection;
+    private final Details classSection;
+    private final Details nearnessSection;
+
+    /** The report title, hidden while no partition is bound. */
+    private final H3 header;
+
+    private final VerticalLayout reportBody;
 
     public ReportComponent() {
         setId("report-component");
         setSpacing(true);
         setPadding(false);
 
-        printDigits.setId("print-digits");
-        affinityMatrix.setId("affinity-matrix");
         useHellinger.setId("use-hellinger");
-        reportParams.setId("report-params");
 
         // Keep the matrix table in the tree from construction so callers can
         // locate it by id even before a partition is bound. It starts empty and
@@ -86,29 +108,30 @@ public class ReportComponent extends VerticalLayout {
         affinityMatrixScroll.add(affinityMatrixTable);
         affinityMatrixScroll.addClassName("affinity-matrix-scroll");
 
-        this.controls = createControls();
-        this.reportBody = new VerticalLayout();
+        // The Hellinger switch heads the nearness section so switching the
+        // distance mode happens right where the matrix it affects is shown.
+        nearnessContent.add(useHellinger);
+        nearnessContent.add(affinityMatrixScroll);
+
+        totalFreqSection = details("TOTAL FREQUENCIES:", totalFreqContent);
+        classSection = details("LIST OF CLASSES:", classContent);
+        nearnessSection = details("CLASS NEARNESS MATRIX:", nearnessContent);
+
+        header = new H3("STATISTICAL REPORT");
+        header.setId("report-header");
+
+        reportBody = new VerticalLayout();
         reportBody.setId("report-body");
+        reportBody.add(header, totalFreqSection, classSection,
+                nearnessSection);
 
-        reportBody.add(affinityMatrixScroll);
-
-        add(controls);
         add(reportBody);
         regenerate();
 
-        // Regenerate whenever a flag changes.
-        printDigits.addValueChangeListener(e -> regenerate());
-        affinityMatrix.addValueChangeListener(e -> regenerate());
-        useHellinger.addValueChangeListener(e -> regenerate());
-        reportParams.addValueChangeListener(e -> regenerate());
-    }
-
-    private VerticalLayout createControls() {
-        VerticalLayout controls = new VerticalLayout(printDigits,
-                affinityMatrix,
-                useHellinger, reportParams);
-        controls.setId("report-controls");
-        return controls;
+        // Regenerate whenever the distance mode changes. The Sections and the
+        // switch itself are persistent, so flipping it keeps every Details
+        // open exactly as it was.
+        useHellinger.addValueChangeListener(_ -> regenerate());
     }
 
     /**
@@ -124,23 +147,29 @@ public class ReportComponent extends VerticalLayout {
     }
 
     private void regenerate() {
-        reportBody.removeAll();
-        // Keep the matrix table attached so it stays locatable by id even when
-        // no partition is bound or nearness output is disabled. It starts empty
-        // and is populated whenever a nearness section renders.
-        reportBody.add(affinityMatrixScroll);
+        totalFreqContent.removeAll();
+        classContent.removeAll();
 
         if (partition == null || partition.size() <= 0) {
+            header.setVisible(false);
+            totalFreqSection.setVisible(false);
+            classSection.setVisible(false);
+            nearnessSection.setVisible(false);
+            // Clear any rows left from a previous render so an unbound report
+            // never shows stale values.
+            affinityMatrixTable.removeAllRows();
             return;
         }
         Partition bound = partition;
-        if (bound == null) {
-            return;
-        }
 
         int k = bound.size();
         int l = getVectorLength(bound);
         if (l <= 0) {
+            header.setVisible(false);
+            totalFreqSection.setVisible(false);
+            classSection.setVisible(false);
+            nearnessSection.setVisible(false);
+            affinityMatrixTable.removeAllRows();
             return; // No vectors to compute centroids from
         }
 
@@ -148,10 +177,12 @@ public class ReportComponent extends VerticalLayout {
         GLAEngine.recomputeCentroids(bound, centroids, false,
                 bound.getNumberOfVectors());
 
-        ReportOptions options = new ReportOptions(
-                printDigits.getValue(), affinityMatrix.getValue(),
-                useHellinger.getValue(), reportParams.getValue() == null ? 0
-                        : reportParams.getValue());
+        // The -d digits and -a affinity transforms are not exposed as separate
+        // controls: the sections always render and their visibility is managed
+        // by opening/closing the Details panels. Every section is enabled
+        // (reportParams 0), matching C's -p0 default.
+        ReportOptions options = new ReportOptions(false, false,
+                useHellinger.getValue(), 0);
 
         ReportModel model = ReportModel.of(bound, centroids, options);
         render(model, k);
@@ -159,33 +190,31 @@ public class ReportComponent extends VerticalLayout {
 
     @SuppressWarnings("null")
     private void render(ReportModel model, int k) {
-        H3 header = new H3("STATISTICAL REPORT");
-        header.setId("report-header");
-        reportBody.add(header);
+        header.setVisible(true);
 
-        if (model.showTotalFrequencies()) {
-            VerticalLayout frequenciesContent = new VerticalLayout();
-            frequenciesContent.add(new FrequencyTable(model.totalFrequencies(),
+        if (model.showTotalFrequencies() && !model.totalFrequencies()
+                .isEmpty()) {
+            totalFreqContent.add(new FrequencyTable(model.totalFrequencies(),
                     model.printDigitsEnabled()));
-            reportBody.add(details("TOTAL FREQUENCIES:", frequenciesContent));
+            totalFreqSection.setVisible(true);
+        } else {
+            totalFreqSection.setVisible(false);
         }
 
-        VerticalLayout classesContent = new VerticalLayout();
         for (ReportModel.ClassReport classReport : model.classReports()) {
-            classesContent.add(new ClassInfoComponent(classReport));
+            classContent.add(new ClassInfoComponent(classReport));
         }
-        reportBody.add(details("LIST OF CLASSES:", classesContent));
+        classSection.setVisible(true);
 
         if (model.showNearness() && model.matrixValues() != null) {
             affinityMatrixTable.render(model.matrixValues(), k,
                     model.partition());
-            VerticalLayout matrixContent = new VerticalLayout();
-            matrixContent.add(affinityMatrixScroll);
-            reportBody.add(details("CLASS NEARNESS MATRIX:", matrixContent));
+            nearnessSection.setVisible(true);
         } else {
             // Clear any rows left from a previous render so disabling nearness
             // empties the table instead of showing stale values.
             affinityMatrixTable.removeAllRows();
+            nearnessSection.setVisible(false);
         }
     }
 
