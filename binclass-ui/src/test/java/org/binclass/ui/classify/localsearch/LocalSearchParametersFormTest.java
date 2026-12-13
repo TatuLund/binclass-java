@@ -32,6 +32,7 @@ class LocalSearchParametersFormTest {
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(),
+                false,
                 false);
     }
 
@@ -51,12 +52,12 @@ class LocalSearchParametersFormTest {
                 "test", 7, GLAConfig.DEFAULT.heuristicCount(), 0.1, false,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
-                GLAConfig.DEFAULT.distanceType(), false);
+                GLAConfig.DEFAULT.distanceType(), false, false);
         LocalSearchParametersForm adaptive = new LocalSearchParametersForm(
                 "test", 8, GLAConfig.DEFAULT.heuristicCount(), 0.1, false,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
-                GLAConfig.DEFAULT.distanceType(), false);
+                GLAConfig.DEFAULT.distanceType(), false, false);
 
         assertTrue(cycler.toConfig().lsCycler());
         assertTrue(!cycler.toConfig().lsAdaptive());
@@ -67,7 +68,7 @@ class LocalSearchParametersFormTest {
     @Test
     void toConfigCarriesScalarValuesThrough() {
         LocalSearchParametersForm form = new LocalSearchParametersForm(
-                "test", 3, 8, 0.15, true, 2, 4, 6, true);
+                "test", 3, 8, 0.15, true, 2, 4, 6, true, true);
 
         GLAConfig config = form.toConfig(42);
 
@@ -77,6 +78,8 @@ class LocalSearchParametersFormTest {
         assertEquals(4, config.centroidType());
         assertEquals(6, config.distanceType());
         assertTrue(config.decreasingEpsilon());
+        // The -w flag must land in the weights slot, not jeffreysPrior.
+        assertTrue(config.weights());
     }
 
     @Test
@@ -93,7 +96,7 @@ class LocalSearchParametersFormTest {
                 "test", 1, GLAConfig.DEFAULT.heuristicCount(), 0.6, false,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
-                GLAConfig.DEFAULT.distanceType(), false);
+                GLAConfig.DEFAULT.distanceType(), false, false);
 
         assertThrows(IllegalArgumentException.class, () -> form.toConfig(10));
     }
@@ -104,7 +107,7 @@ class LocalSearchParametersFormTest {
                 "test", 1, GLAConfig.DEFAULT.heuristicCount(), 0.6, true,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
-                GLAConfig.DEFAULT.distanceType(), false);
+                GLAConfig.DEFAULT.distanceType(), false, false);
 
         // A bare decreasing-epsilon value passes validation unchanged.
         assertEquals(0.6, form.toConfig().epsilon());
@@ -119,14 +122,14 @@ class LocalSearchParametersFormTest {
                 "test", 1, GLAConfig.DEFAULT.heuristicCount(), 0.6, false,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
-                GLAConfig.DEFAULT.distanceType(), false);
+                GLAConfig.DEFAULT.distanceType(), false, false);
         assertFalse(bad.isValid());
         // Out-of-range epsilon with decreasing mode is valid (bare value).
         LocalSearchParametersForm bare = new LocalSearchParametersForm(
                 "test", 1, GLAConfig.DEFAULT.heuristicCount(), 0.6, true,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
-                GLAConfig.DEFAULT.distanceType(), false);
+                GLAConfig.DEFAULT.distanceType(), false, false);
         assertTrue(bare.isValid());
     }
 }

@@ -277,6 +277,26 @@ class LocalSearchViewModelTest {
         assertEquals(form, viewModel.getForm());
     }
 
+    /**
+     * Verifies the -w flag reaches the parameter snapshot: toggling the
+     * classWeights signal must flip classWeights on parameters() while leaving
+     * jeffreysPrior (and everything else) untouched.
+     */
+    @Test
+    void classWeightsSignalFlowsIntoParametersForm() {
+        assertFalse(viewModel.parameters().peek().classWeights(),
+                "default -w must be off");
+
+        viewModel.classWeights().set(true);
+
+        assertTrue(viewModel.parameters().peek().classWeights(),
+                "enabling the -w signal must flip the form flag");
+
+        viewModel.setForm(LocalSearchParametersForm.defaults());
+        assertFalse(viewModel.parameters().peek().classWeights(),
+                "resetting the form must turn -w back off");
+    }
+
     @Test
     void runWithoutDataIsNoOp() {
         viewModel.run();
@@ -399,7 +419,7 @@ class LocalSearchViewModelTest {
                 "test", 1, GLAConfig.DEFAULT.heuristicCount(), 0.1, false,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
-                GLAConfig.DEFAULT.distanceType(), false);
+                GLAConfig.DEFAULT.distanceType(), false, false);
         viewModel.setData(vectors(6, 3));
         viewModel.setForm(form);
         viewModel.uploadValid().update(

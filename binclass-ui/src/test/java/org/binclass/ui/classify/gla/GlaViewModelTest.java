@@ -230,6 +230,26 @@ class GlaViewModelTest {
         assertEquals(form, viewModel.getForm());
     }
 
+    /**
+     * Verifies the -w flag reaches the parameter snapshot: toggling the
+     * classWeights signal must flip classWeights on parameters() and resetting
+     * the form must turn it back off.
+     */
+    @Test
+    void classWeightsSignalFlowsIntoParametersForm() {
+        assertFalse(viewModel.parameters().peek().classWeights(),
+                "default -w must be off");
+
+        viewModel.classWeights().set(true);
+
+        assertTrue(viewModel.parameters().peek().classWeights(),
+                "enabling the -w signal must flip the form flag");
+
+        viewModel.setForm(GlaParametersForm.defaults());
+        assertFalse(viewModel.parameters().peek().classWeights(),
+                "resetting the form must turn -w back off");
+    }
+
     @Test
     void runWithoutDataIsNoOp() {
         viewModel.run();

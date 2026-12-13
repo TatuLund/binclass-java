@@ -46,7 +46,9 @@ public record LocalSearchParametersForm(
         /** Distance type ({@code -f}). */
         int distanceType,
         /** Use Jeffreys prior for stochastic complexity ({@code -J}). */
-        boolean jeffreysPrior) {
+        boolean jeffreysPrior,
+        /** Use class weights instead of uniform weights ({@code -w}). */
+        boolean classWeights) {
 
     /**
      * Returns the default form values matching {@link GLAConfig#DEFAULT}.
@@ -64,6 +66,7 @@ public record LocalSearchParametersForm(
                 d.alternateMode(),
                 d.centroidType(),
                 d.distanceType(),
+                false,
                 false);
     }
 
@@ -93,7 +96,7 @@ public record LocalSearchParametersForm(
                 vectorCount,
                 GLAConfig.DEFAULT.kstopwhen(),
                 GLAConfig.DEFAULT.kcStopWhen(),
-                jeffreysPrior,
+                classWeights,
                 false,
                 jeffreysPrior,
                 false,

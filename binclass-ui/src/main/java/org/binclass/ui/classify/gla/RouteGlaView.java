@@ -94,6 +94,8 @@ public class RouteGlaView extends VerticalLayout
     private final Select<EmptyCellFix> emptyCellFixSelect = new Select<>();
     private final IntegerField maxIterField = new IntegerField(
             "maxIter (-n)");
+    private final Checkbox classWeightsField = new Checkbox(
+            "class-weights");
     private final Button runButton = new Button("Run");
     private final Button newSearchButton = new Button("New search");
 
@@ -260,6 +262,7 @@ public class RouteGlaView extends VerticalLayout
         centroidTypeSelect.setId("centroid-type");
         emptyCellFixSelect.setId("empty-cell-fix");
         maxIterField.setId("maxiter");
+        classWeightsField.setId("class-weights");
         runButton.setId("run-gla");
         newSearchButton.setId("new-search");
 
@@ -298,7 +301,11 @@ public class RouteGlaView extends VerticalLayout
         maxIterField.setLabel("maxIter (-n)");
         maxIterField.setTooltipText(
                 "Maximum iterations. Non-zero forces range search.");
-
+        classWeightsField.setLabel("class weights (-w)");
+        classWeightsField.setTooltipText(
+                "When checked, weighted codelength is used for assignment: "
+                        + "clusters are weighted by their class frequency "
+                        + "instead of uniformly.");
         // Enum selects with friendly labels instead of bare numeric
         // codes.
         distanceTypeSelect.setItems(DistanceType.values());
@@ -325,6 +332,7 @@ public class RouteGlaView extends VerticalLayout
                 distanceTypeSelect,
                 centroidTypeSelect, emptyCellFixSelect,
                 maxIterField,
+                classWeightsField,
                 runButton);
 
         paramsForm.setColspan(uploader, 3);
@@ -485,6 +493,8 @@ public class RouteGlaView extends VerticalLayout
                         viewModel.emptyCellFix()::set);
         maxIterField.bindValue(viewModel.maxIter(),
                 viewModel.maxIter()::set);
+        classWeightsField.bindValue(viewModel.classWeights(),
+                viewModel.classWeights()::set);
     }
 
     /**
@@ -531,6 +541,8 @@ public class RouteGlaView extends VerticalLayout
                         .label());
         addSummaryRow("maxIter (-n)",
                 Integer.toString(config.maxIter()));
+        addSummaryRow("class weights (-w)",
+                Boolean.toString(form.classWeights()));
     }
 
     private int currentVectorCount() {

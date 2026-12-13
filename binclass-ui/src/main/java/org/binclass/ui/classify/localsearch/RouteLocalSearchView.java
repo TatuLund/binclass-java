@@ -26,7 +26,7 @@ import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.shared.Tooltip;
 import com.vaadin.flow.component.upload.Upload;
-import com.vaadin.flow.dom.Style.Overflow;
+
 import com.vaadin.flow.server.streams.UploadHandler;
 import com.vaadin.flow.component.tabs.TabSheet;
 import com.vaadin.flow.component.textfield.IntegerField;
@@ -89,6 +89,8 @@ public class RouteLocalSearchView extends VerticalLayout
     private final Select<EmptyCellFix> emptyCellFixSelect = new Select<>();
     private final Checkbox jeffreysPriorCheckbox = new Checkbox(
             "jeffreysPrior (-J)");
+    private final Checkbox classWeightsField = new Checkbox(
+            "class-weights");
     private final Button runButton = new Button("Run");
     private final Button newSearchButton = new Button("New search");
 
@@ -249,6 +251,7 @@ public class RouteLocalSearchView extends VerticalLayout
         centroidTypeSelect.setId("centroid-type");
         emptyCellFixSelect.setId("empty-cell-fix");
         jeffreysPriorCheckbox.setId("jeffreys-prior");
+        classWeightsField.setId("class-weights");
         runButton.setId("run-local");
         newSearchButton.setId("new-search");
 
@@ -283,6 +286,11 @@ public class RouteLocalSearchView extends VerticalLayout
         jeffreysPriorCheckbox.setTooltipText(
                 "Use the Jeffreys prior for stochastic complexity instead of a "
                         + "uniform prior.");
+        classWeightsField.setLabel("class weights (-w)");
+        classWeightsField.setTooltipText(
+                "When checked, weighted codelength is used for assignment: "
+                        + "clusters are weighted by their class frequency "
+                        + "instead of uniformly.");
 
         // Enum selects with friendly labels instead of bare numeric codes.
         heuristicSelect.setItems(Heuristic.values());
@@ -303,7 +311,7 @@ public class RouteLocalSearchView extends VerticalLayout
         paramsForm.add(uploader, heuristicSelect, heuristicCountField,
                 epsilonField, decreasingEpsCheckbox, distanceTypeSelect,
                 centroidTypeSelect, emptyCellFixSelect, jeffreysPriorCheckbox,
-                runButton);
+                classWeightsField, runButton);
 
         paramsForm.setColspan(uploader, 3);
     }
@@ -375,6 +383,8 @@ public class RouteLocalSearchView extends VerticalLayout
         emptyCellFixSelect
                 .bindValue(viewModel.emptyCellFix(),
                         viewModel.emptyCellFix()::set);
+        classWeightsField.bindValue(viewModel.classWeights(),
+                viewModel.classWeights()::set);
     }
 
     /**
@@ -410,6 +420,8 @@ public class RouteLocalSearchView extends VerticalLayout
                 EmptyCellFix.fromCode(form.alternateMode()).label());
         addSummaryRow("maxIter (-n)",
                 Integer.toString(config.maxIter()));
+        addSummaryRow("class weights (-w)",
+                Boolean.toString(form.classWeights()));
     }
 
     private int currentVectorCount() {

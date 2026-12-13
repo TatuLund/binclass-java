@@ -126,6 +126,9 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
             CentroidType.fromCode(GLAConfig.DEFAULT.centroidType()));
     private final ValueSignal<DistanceType> distanceType = new ValueSignal<>(
             DistanceType.fromCode(GLAConfig.DEFAULT.distanceType()));
+    /** Use class weights instead of uniform weights ({@code -w}). */
+    private final ValueSignal<Boolean> classWeights = new ValueSignal<>(
+            false);
 
     /** Reactive form validity derived from the parameter signals above. */
     private final Signal<Boolean> formValid = Signal.computed(() -> {
@@ -414,7 +417,16 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
                 emptyCellFix.get().code(),
                 centroidType.get().code(),
                 distanceType.get().code(),
-                false));
+                false,
+                classWeights.get()));
+    }
+
+    /**
+     * Returns the signal for the {@code -w} class-weights option: when true,
+     * codelength assignments weight clusters by their class frequency.
+     */
+    public ValueSignal<Boolean> classWeights() {
+        return classWeights;
     }
 
     /**
@@ -457,6 +469,7 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
             emptyCellFix.set(EmptyCellFix.fromCode(newForm.alternateMode()));
             centroidType.set(CentroidType.fromCode(newForm.centroidType()));
             distanceType.set(DistanceType.fromCode(newForm.distanceType()));
+            classWeights.set(newForm.classWeights());
         }
     }
 
@@ -627,6 +640,7 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
                 .set(CentroidType.fromCode(GLAConfig.DEFAULT.centroidType()));
         distanceType
                 .set(DistanceType.fromCode(GLAConfig.DEFAULT.distanceType()));
+        classWeights.set(false);
         uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
     }
 

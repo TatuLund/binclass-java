@@ -94,6 +94,9 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     private final ValueSignal<EmptyCellFix> emptyCellFix = new ValueSignal<>(
             EmptyCellFix.WORST_MATCH);
     private final ValueSignal<Integer> maxIter = new ValueSignal<>(0);
+    /** Use class weights instead of uniform weights ({@code -w}). */
+    private final ValueSignal<Boolean> classWeights = new ValueSignal<>(
+            false);
 
     /** Reactive form validity derived from the parameter signals above. */
     private final Signal<Boolean> formValid = Signal.computed(() -> {
@@ -379,6 +382,14 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Returns the signal for the {@code -w} class-weights option: when true,
+     * codelength assignments weight clusters by their class frequency.
+     */
+    public ValueSignal<Boolean> classWeights() {
+        return classWeights;
+    }
+
+    /**
      * Builds the current {@link GlaParametersForm} snapshot from the bound
      * parameter signals, falling back to {@link GLAConfig#DEFAULT} for values
      * not exposed on the form. Reactive: reads every signal so effects that
@@ -399,7 +410,7 @@ public final class GlaViewModel implements EventBus.EventBusListener {
                 centroidType.get().code(),
                 false,
                 false,
-                false,
+                classWeights.get(),
                 false,
                 false,
                 0.0,
@@ -456,6 +467,7 @@ public final class GlaViewModel implements EventBus.EventBusListener {
             centroidType.set(CentroidType.fromCode(newForm.centroidType()));
             emptyCellFix.set(EmptyCellFix.fromCode(newForm.alternateMode()));
             maxIter.set(newForm.maxIter());
+            classWeights.set(newForm.classWeights());
         }
     }
 
@@ -640,6 +652,7 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         centroidType.set(CentroidType.CLASSIC);
         emptyCellFix.set(EmptyCellFix.WORST_MATCH);
         maxIter.set(0);
+        classWeights.set(false);
         uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
     }
 
