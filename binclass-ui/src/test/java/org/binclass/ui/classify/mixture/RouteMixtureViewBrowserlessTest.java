@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 
+import org.binclass.ui.NewSearchSupport;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchBestPartition;
@@ -434,7 +435,16 @@ class RouteMixtureViewBrowserlessTest extends BrowserlessTest {
         ((com.vaadin.flow.component.tabs.TabSheet) tabsField.get(view))
                 .setSelectedIndex(4);
         runPendingSignalsTasks();
+        // Force the in-flight state deterministically (the real fit may
+        // finish at any time): while a run is in flight, clicking New search
+        // must confirm the cancellation via the dialog before resetting.
+        vm.running().set(true);
         test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+        ConfirmDialog confirm = find(ConfirmDialog.class)
+                .withId(NewSearchSupport.DIALOG_ID).single();
+        assertNotNull(confirm);
+        test(confirm).confirm();
         runPendingSignalsTasks();
 
         assertNull(vm.data().peek(),

@@ -41,6 +41,8 @@ import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.graph.Graph;
 import org.binclass.components.partition.Partition;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.NewSearchSupport;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.CentroidType;
 import org.binclass.ui.classify.DistanceType;
@@ -85,8 +87,9 @@ public class RouteBootstrapView extends VerticalLayout
     private final Select<CentroidType> centroidTypeSelect = new Select<>();
     private final Checkbox jeffreysPriorField = new Checkbox("jeffreys-prior");
     private final Checkbox classWeightsField = new Checkbox("class-weights");
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final Accordion viewAccordion = new Accordion();
     // Range [0, 1] so the view model's fractional progress maps directly to a
@@ -116,7 +119,7 @@ public class RouteBootstrapView extends VerticalLayout
         buildParamsForm();
 
         add(HelpSupport.headerRow("bootstrap", "Bootstrap Analysis"),
-                buildResults());
+                buttonBar, buildResults());
 
         // Bind signals to components.
         runButton.bindEnabled(viewModel.canRun());
@@ -172,19 +175,25 @@ public class RouteBootstrapView extends VerticalLayout
             viewModel.run();
             viewAccordion.open(1);
         });
-        // New search cancels a running analysis (a no-op before a run
-        // started) and flips back to the parameters panel.
-        newSearchButton.addClickListener(_ -> {
-            // Back to a fully initial state: drop the uploaded file chips and
-            // their buffered bytes, then restore the form defaults.
-            uploader.clearFileList();
-            memoryBuffer.clear();
-            viewModel.reset();
-            viewAccordion.open(0);
-        });
+        // New search cancels a running analysis (through the shared
+        // confirmation guard) and flips back to the parameters panel; an idle
+        // reset skips the dialog.
+        newSearchButton.addClickListener(_ -> NewSearchSupport.confirmNewSearch(
+                viewModel.running(), "The bootstrap analysis",
+                this::resetToForm));
 
         viewModel.register();
         unregisterRegistration = viewModel::unregister;
+    }
+
+    /** Restores the fully initial state used by the New search action. */
+    private void resetToForm() {
+        // Back to a fully initial state: drop the uploaded file chips and
+        // their buffered bytes, then restore the form defaults.
+        uploader.clearFileList();
+        memoryBuffer.clear();
+        viewModel.reset();
+        viewAccordion.open(0);
     }
 
     @Override
@@ -286,6 +295,7 @@ public class RouteBootstrapView extends VerticalLayout
         classWeightsField.setLabel("class-weights (-w)");
         classWeightsField.setTooltipText(
                 "Weight clusters by class frequency instead of uniformly.");
+        buttonBar.setId("bootstrap-actions");
         runButton.setId("run-bootstrap");
 
         // Codes 1–6 only (PRD §10.0 decision 3); codes 7/8 are not shown.
@@ -325,8 +335,7 @@ public class RouteBootstrapView extends VerticalLayout
 
         paramsForm.add(uploader, bootstrapKField, bootstrapSizeField,
                 epsilonField, bootstrapIField, distanceTypeSelect,
-                centroidTypeSelect, jeffreysPriorField, classWeightsField,
-                runButton, newSearchButton);
+                centroidTypeSelect, jeffreysPriorField, classWeightsField);
 
         paramsForm.setColspan(uploader, 3);
     }

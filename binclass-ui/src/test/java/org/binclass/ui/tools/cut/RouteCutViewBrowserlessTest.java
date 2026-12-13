@@ -209,6 +209,11 @@ class RouteCutViewBrowserlessTest extends BrowserlessTest {
         viewModel(view).strategy().set(CutStrategy.MAXIMAL);
         viewModel(view).delta().set(1.5);
 
+        // New search is disabled until Run has been clicked, so start a run
+        // first; the Run click is what enables the New search button.
+        test(find(Button.class).withId("run-cut").single()).click();
+        runPendingSignalsTasks();
+
         test(find(Button.class).withId("new-search").single()).click();
         runPendingSignalsTasks();
 

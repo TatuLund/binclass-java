@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.components.download.DownloadAnchor;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.help.HelpSupport;
 import org.binclass.ui.tools.centroid.CentroidViewModel.RowLabel;
 
@@ -66,7 +67,8 @@ public class RouteCentroidView extends VerticalLayout {
     private final FormLayout paramsForm = new FormLayout();
     private final Upload uploader = new Upload(createUploadHandler());
     private final Checkbox roundedField = new Checkbox();
-    private final Button runButton = new Button("Run");
+    private final RunSearchBar buttonBar = RunSearchBar.runOnly();
+    private final Button runButton = buttonBar.getRunButton();
 
     private final Div summaryText = new Div();
     private final DownloadAnchor download = new DownloadAnchor(
@@ -81,7 +83,8 @@ public class RouteCentroidView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(HelpSupport.headerRow("centroids", "Centroid Manager"));
+        add(HelpSupport.headerRow("centroids", "Centroid Manager"),
+                buttonBar);
         buildParamsForm();
         buildResults();
         bindSignals();
@@ -106,13 +109,14 @@ public class RouteCentroidView extends VerticalLayout {
         roundedField.bindValue(viewModel.rounded(),
                 viewModel.rounded()::set);
 
+        buttonBar.setId("centroids-actions");
         runButton.setId("run-centroids");
         runButton.addClickListener(_ -> {
             viewModel.run();
             showParseErrorIfNeeded();
         });
 
-        paramsForm.add(uploader, roundedField, runButton);
+        paramsForm.add(uploader, roundedField);
         // The uploader spans the full form width so both files sit on one row.
         paramsForm.setColspan(uploader, 2);
     }

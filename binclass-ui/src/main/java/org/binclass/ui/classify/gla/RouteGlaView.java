@@ -50,6 +50,8 @@ import org.binclass.components.partition.PartitionModel;
 import org.binclass.components.report.ReportComponent;
 import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.NewSearchSupport;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.CentroidType;
 import org.binclass.ui.help.HelpSupport;
@@ -96,8 +98,9 @@ public class RouteGlaView extends VerticalLayout
             "maxIter (-n)");
     private final Checkbox classWeightsField = new Checkbox(
             "class-weights");
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final TabSheet glaTabs = new TabSheet();
     private final Card searchCard = new Card();
@@ -146,8 +149,8 @@ public class RouteGlaView extends VerticalLayout
         buildParamsForm();
         buildTabs();
 
-        add(HelpSupport.headerRow("gla", "GLA Search"), paramsForm,
-                glaTabs);
+        add(HelpSupport.headerRow("gla", "GLA Search"), buttonBar,
+                paramsForm, glaTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);
@@ -200,15 +203,11 @@ public class RouteGlaView extends VerticalLayout
             paramsForm.setVisible(false);
             glaTabs.setVisible(true);
         });
-        newSearchButton.addClickListener(_ -> {
-            // Back to a fully initial state: drop the uploaded file chips and
-            // their buffered bytes, then restore the form defaults.
-            uploader.clearFileList();
-            memoryBuffer.clear();
-            viewModel.reset();
-            paramsForm.setVisible(true);
-            glaTabs.setVisible(false);
-        });
+        // Cancelling an in-flight long search is destructive, so New search
+        // routes through the shared confirmation guard; an idle reset skips
+        // the dialog.
+        newSearchButton.addClickListener(_ -> NewSearchSupport.confirmNewSearch(
+                viewModel.running(), "The GLA search", this::resetToForm));
 
         viewModel.register();
         unregisterRegistration = () -> viewModel.unregister();
@@ -263,6 +262,7 @@ public class RouteGlaView extends VerticalLayout
         emptyCellFixSelect.setId("empty-cell-fix");
         maxIterField.setId("maxiter");
         classWeightsField.setId("class-weights");
+        buttonBar.setId("gla-actions");
         runButton.setId("run-gla");
         newSearchButton.setId("new-search");
 
@@ -332,8 +332,7 @@ public class RouteGlaView extends VerticalLayout
                 distanceTypeSelect,
                 centroidTypeSelect, emptyCellFixSelect,
                 maxIterField,
-                classWeightsField,
-                runButton);
+                classWeightsField);
 
         paramsForm.setColspan(uploader, 3);
 
@@ -497,24 +496,26 @@ public class RouteGlaView extends VerticalLayout
                 viewModel.classWeights()::set);
     }
 
+    /** Restores the fully initial state used by the New search action. */
+    private void resetToForm() {
+        // Back to a fully initial state: drop the uploaded file chips and
+        // their buffered bytes, then restore the form defaults.
+        uploader.clearFileList();
+        memoryBuffer.clear();
+        viewModel.reset();
+        paramsForm.setVisible(true);
+        glaTabs.setVisible(false);
+    }
+
     /**
      * Populates the run-summary tab with the configuration resolved from the
-     * form, plus a button that returns to the parameter form.
+     * form. The New search action lives in the shared action bar below the
+     * header instead of inside the summary.
      */
     @SuppressWarnings("null")
     private void renderSummary() {
         summaryContent.removeAll();
         summaryContent.add(new H3("Run summary"));
-
-        // The constructor already attaches the single "New search"
-        // handler,
-        // which cancels the in-flight future and returns to the
-        // parameter form.
-        // Adding another listener here would accumulate across runs and
-        // leave
-        // a copy that does not cancel the future, so reuse the existing
-        // button.
-        summaryContent.add(newSearchButton);
 
         GlaParametersForm form = buildForm();
         GLAConfig config = form.toConfig(currentVectorCount());

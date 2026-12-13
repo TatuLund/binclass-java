@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 
+import org.binclass.ui.NewSearchSupport;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
@@ -393,7 +394,16 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         ((com.vaadin.flow.component.tabs.TabSheet) tabsField.get(view))
                 .setSelectedIndex(5);
         runPendingSignalsTasks();
+        // Force the in-flight state deterministically (the real search may
+        // finish at any time): while a run is in flight, clicking New search
+        // must confirm the cancellation via the dialog before resetting.
+        vm.running().set(true);
         test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+        ConfirmDialog confirm = find(ConfirmDialog.class)
+                .withId(NewSearchSupport.DIALOG_ID).single();
+        assertNotNull(confirm);
+        test(confirm).confirm();
         runPendingSignalsTasks();
 
         assertNull(vm.data().peek(),
@@ -405,5 +415,39 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         assertFalse(test(find(Button.class).withId("run-gla").single())
                 .isUsable(),
                 "New search disables Run until files are uploaded again");
+    }
+
+    /**
+     * Cancelling the New search confirmation dialog keeps the running search
+     * alive: nothing is reset while the run is still in flight, and the
+     * confirm button offers to start the new search instead.
+     */
+    @Test
+    void cancelNewSearchConfirmationKeepsTheRunningSearchAlive()
+            throws Exception {
+        RouteGlaView view = loadedView();
+        GlaViewModel vm = viewModel(view);
+
+        // Start a run first: the Run click is what enables the New search
+        // button. Then force the in-flight state (no waiting for the real
+        // task) so the click opens the confirmation dialog deterministically.
+        test(find(Button.class).withId("run-gla").single()).click();
+        runPendingSignalsTasks();
+        vm.running().set(true);
+        test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+
+        ConfirmDialog confirm = find(ConfirmDialog.class)
+                .withId(NewSearchSupport.DIALOG_ID).single();
+        assertNotNull(confirm);
+
+        // Cancelling the dialog keeps the search running and nothing resets.
+        test(confirm).cancel();
+        runPendingSignalsTasks();
+
+        assertTrue(Boolean.TRUE.equals(vm.running().peek()),
+                "Cancelling the dialog keeps the search running");
+        assertNotNull(vm.data().peek(),
+                "Cancelling the dialog discards neither data nor uploads");
     }
 }

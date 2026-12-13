@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.compare.ComparisonResult;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.help.HelpSupport;
 import org.binclass.ui.tools.comparison.ComparisonMatrix;
 
@@ -60,8 +61,9 @@ public class RouteCompareView extends VerticalLayout {
     private final Upload uploader = new Upload(createUploadHandler());
     private final Checkbox exactMatchesField = new Checkbox("exact-matches");
     private final Select<Integer> printModeSelect = new Select<>();
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final Accordion viewAccordion = new Accordion();
     private final Div distanceText = new Div();
@@ -86,7 +88,8 @@ public class RouteCompareView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(HelpSupport.headerRow("compare", "Compare Partitions"));
+        add(HelpSupport.headerRow("compare", "Compare Partitions"),
+                buttonBar);
         buildParamsForm();
         bindSignals();
         buildPanels();
@@ -130,6 +133,7 @@ public class RouteCompareView extends VerticalLayout {
 
         exactMatchesField.setId("exact-matches");
         printModeSelect.setId("print-mode");
+        buttonBar.setId("compare-actions");
         runButton.setId("run-compare");
         newSearchButton.setId("new-search");
 
@@ -150,11 +154,7 @@ public class RouteCompareView extends VerticalLayout {
                 "Output mode: 1=nearness matrix, 2=total frequencies, "
                         + "3=partition comparison.");
 
-        runButton.setEnabled(true);
-        newSearchButton.setEnabled(true);
-
-        paramsForm.add(uploader, exactMatchesField, printModeSelect,
-                runButton, newSearchButton);
+        paramsForm.add(uploader, exactMatchesField, printModeSelect);
         // The uploader spans the full form width so all files sit on one row.
         paramsForm.setColspan(uploader, 2);
     }

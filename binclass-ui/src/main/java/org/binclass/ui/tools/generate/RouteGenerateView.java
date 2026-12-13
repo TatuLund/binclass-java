@@ -40,6 +40,7 @@ import org.binclass.algorithms.core.VectorSet;
 import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.partition.Vector;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.help.HelpSupport;
 
 /**
@@ -77,8 +78,9 @@ public class RouteGenerateView extends VerticalLayout {
     private final IntegerField vecsToGenField = new IntegerField();
     private final Checkbox uniqueVectorsField = new Checkbox();
     private final RadioButtonGroup<Integer> dataGenTypeField = new RadioButtonGroup<>();
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final Accordion viewAccordion = new Accordion();
     private final Div summaryText = new Div();
@@ -105,7 +107,7 @@ public class RouteGenerateView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(HelpSupport.headerRow("generate", "Data Generator"));
+        add(HelpSupport.headerRow("generate", "Data Generator"), buttonBar);
         buildParamsForm();
         buildResults();
         bindSignals();
@@ -150,6 +152,7 @@ public class RouteGenerateView extends VerticalLayout {
         dataGenTypeField
                 .setItemLabelGenerator(RouteGenerateView::generatorLabel);
 
+        buttonBar.setId("generate-actions");
         runButton.setId("run-generate");
         runButton.addClickListener(_ -> {
             viewModel.run();
@@ -182,7 +185,7 @@ public class RouteGenerateView extends VerticalLayout {
                 viewModel.dataGenType()::set);
 
         paramsForm.add(uploader, vecsToGenField, uniqueVectorsField,
-                dataGenTypeField, runButton, newSearchButton);
+                dataGenTypeField);
         // The uploader spans the full form width so both files sit on one row.
         paramsForm.setColspan(uploader, 2);
     }

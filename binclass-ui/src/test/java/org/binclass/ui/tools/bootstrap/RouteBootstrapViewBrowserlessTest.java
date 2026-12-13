@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.vaadin.flow.component.accordion.Accordion;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
 import com.vaadin.flow.component.textfield.IntegerField;
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 
+import org.binclass.ui.NewSearchSupport;
 import org.binclass.algorithms.events.BootstrapProgress;
 import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.graph.Graph;
@@ -146,8 +148,17 @@ class RouteBootstrapViewBrowserlessTest extends BrowserlessTest {
         assertEquals(OptionalInt.of(1), accordion.getOpenedIndex(),
                 "Run should collapse the form and open the results panel");
 
-        // New search cancels the in-flight analysis and flips back.
+        // Force the in-flight state deterministically (the trials may finish
+        // at any time): while the analysis is running, clicking New search
+        // must confirm the cancellation via the dialog; confirming cancels
+        // it and flips back to the parameters panel.
+        vm.running().set(true);
         test(find(Button.class).withId("new-search").single()).click();
+        runPendingSignalsTasks();
+        ConfirmDialog confirm = find(ConfirmDialog.class)
+                .withId(NewSearchSupport.DIALOG_ID).single();
+        assertNotNull(confirm);
+        test(confirm).confirm();
         runPendingSignalsTasks();
         assertEquals(OptionalInt.of(0), accordion.getOpenedIndex(),
                 "New search should re-open the parameters panel");

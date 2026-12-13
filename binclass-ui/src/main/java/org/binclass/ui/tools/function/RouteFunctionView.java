@@ -36,6 +36,8 @@ import org.binclass.algorithms.info.InfoFunctions.FunctionRow;
 import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.graph.Graph;
 import org.binclass.components.graph.GraphModel;
+import org.binclass.ui.NewSearchSupport;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.help.HelpSupport;
 
 /**
@@ -70,8 +72,9 @@ public class RouteFunctionView extends VerticalLayout {
     private final Upload uploader = new Upload(createUploadHandler());
     private final Checkbox classWeightsField = new Checkbox();
     private final Select<FunctionDistanceType> distanceTypeSelect = new Select<>();
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final ProgressBar progressBar = new ProgressBar();
     private final Div statusText = new Div();
@@ -96,7 +99,7 @@ public class RouteFunctionView extends VerticalLayout {
         bindSignals();
         buildPanels();
 
-        add(HelpSupport.headerRow("function", "Function Plot"),
+        add(HelpSupport.headerRow("function", "Function Plot"), buttonBar,
                 viewAccordion);
     }
 
@@ -131,6 +134,7 @@ public class RouteFunctionView extends VerticalLayout {
         distanceTypeSelect.bindValue(viewModel.distanceType(),
                 viewModel.distanceType()::set);
 
+        buttonBar.setId("function-actions");
         runButton.setId("run-function");
         runButton.bindEnabled(viewModel.canRun());
         runButton.addClickListener(_ -> {
@@ -143,18 +147,25 @@ public class RouteFunctionView extends VerticalLayout {
         });
 
         newSearchButton.setId("new-search-function");
-        newSearchButton.addClickListener(_ -> {
-            // Back to a fully initial state: drop the uploaded file chips and
-            // their buffered bytes along with the results.
-            uploader.clearFileList();
-            viewModel.reset();
-            viewAccordion.open(0);
-        });
+        // Cancelling an in-flight long computation is destructive, so New
+        // search routes through the shared confirmation guard; an idle reset
+        // skips the dialog.
+        newSearchButton.addClickListener(_ -> NewSearchSupport.confirmNewSearch(
+                viewModel.running(), "The function computation",
+                this::resetToForm));
 
-        paramsForm.add(uploader, classWeightsField, distanceTypeSelect,
-                runButton, newSearchButton);
+        paramsForm.add(uploader, classWeightsField, distanceTypeSelect);
         // The uploader spans the full form width so all files sit on one row.
         paramsForm.setColspan(uploader, 2);
+    }
+
+    /** Restores the fully initial state used by the New search action. */
+    private void resetToForm() {
+        // Back to a fully initial state: drop the uploaded file chips and
+        // their buffered bytes along with the results.
+        uploader.clearFileList();
+        viewModel.reset();
+        viewAccordion.open(0);
     }
 
     private void buildResults() {

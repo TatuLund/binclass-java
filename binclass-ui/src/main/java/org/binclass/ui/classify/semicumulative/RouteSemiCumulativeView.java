@@ -48,6 +48,8 @@ import org.binclass.components.partition.PartitionModel;
 import org.binclass.components.report.ReportComponent;
 import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.NewSearchSupport;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.ReportTab;
 import org.binclass.ui.help.HelpSupport;
@@ -85,8 +87,9 @@ public class RouteSemiCumulativeView extends VerticalLayout
             "join-target (-j)");
     private final NumberField glaThresholdField = new NumberField(
             "gla-threshold (-T)");
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final TabSheet semiTabs = new TabSheet();
     private final Card searchCard = new Card();
@@ -125,7 +128,8 @@ public class RouteSemiCumulativeView extends VerticalLayout
         buildTabs();
 
         add(HelpSupport.headerRow("sclassify",
-                "Semi-Cumulative Classification"), paramsForm, semiTabs);
+                "Semi-Cumulative Classification"),
+                buttonBar, paramsForm, semiTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);
@@ -168,15 +172,12 @@ public class RouteSemiCumulativeView extends VerticalLayout
             paramsForm.setVisible(false);
             semiTabs.setVisible(true);
         });
-        newSearchButton.addClickListener(_ -> {
-            // Back to a fully initial state: drop the uploaded file chips and
-            // their buffered bytes, then restore the form defaults.
-            uploader.clearFileList();
-            memoryBuffer.clear();
-            viewModel.reset();
-            paramsForm.setVisible(true);
-            semiTabs.setVisible(false);
-        });
+        // Cancelling an in-flight long search is destructive, so New search
+        // routes through the shared confirmation guard; an idle reset skips
+        // the dialog.
+        newSearchButton.addClickListener(_ -> NewSearchSupport.confirmNewSearch(
+                viewModel.running(), "The semi-cumulative search",
+                this::resetToForm));
 
         viewModel.register();
         unregisterRegistration = viewModel::unregister;
@@ -219,6 +220,7 @@ public class RouteSemiCumulativeView extends VerticalLayout
         jeffreysPriorField.setId("jeffreys-prior");
         joinTargetField.setId("join-target");
         glaThresholdField.setId("gla-threshold");
+        buttonBar.setId("sclassify-actions");
         runButton.setId("run-sclassify");
         newSearchButton.setId("new-search");
 
@@ -261,7 +263,7 @@ public class RouteSemiCumulativeView extends VerticalLayout
 
         paramsForm.add(uploader, useAbsMatchField, epsilonField,
                 decreasingEpsCheckbox, jeffreysPriorField, joinTargetField,
-                glaThresholdField, runButton);
+                glaThresholdField);
 
         paramsForm.setColspan(uploader, 3);
     }
@@ -313,20 +315,26 @@ public class RouteSemiCumulativeView extends VerticalLayout
         return Signal.untracked(() -> viewModel.parameters().get());
     }
 
+    /** Restores the fully initial state used by the New search action. */
+    private void resetToForm() {
+        // Back to a fully initial state: drop the uploaded file chips and
+        // their buffered bytes, then restore the form defaults.
+        uploader.clearFileList();
+        memoryBuffer.clear();
+        viewModel.reset();
+        paramsForm.setVisible(true);
+        semiTabs.setVisible(false);
+    }
+
     /**
      * Populates the run-summary tab with the configuration resolved from the
-     * form, plus a button that returns to the parameter form.
+     * form. The New search action lives in the shared action bar below the
+     * header instead of inside the summary.
      */
     @SuppressWarnings("null")
     private void renderSummary() {
         summaryContent.removeAll();
         summaryContent.add(new H3("Run summary"));
-
-        // The constructor already attaches the single "New search" handler,
-        // which cancels the in-flight future and returns to the parameter form.
-        // Adding another listener here would accumulate across runs and leave a
-        // copy that does not cancel the future, so reuse the existing button.
-        summaryContent.add(newSearchButton);
 
         SemiCumulativeParametersForm form = buildForm();
         GLAConfig config = form.toConfig(currentVectorCount());

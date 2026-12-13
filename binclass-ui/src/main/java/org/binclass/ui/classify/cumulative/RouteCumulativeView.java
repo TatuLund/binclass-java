@@ -48,6 +48,8 @@ import org.binclass.components.partition.Partition;
 import org.binclass.components.report.ReportComponent;
 import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.NewSearchSupport;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.UploadedDataLoader;
 import org.binclass.ui.classify.ReportTab;
 import org.binclass.ui.help.HelpSupport;
@@ -94,8 +96,9 @@ public class RouteCumulativeView extends VerticalLayout
             "no-new-classes");
     private final Checkbox inOrderCheckbox = new Checkbox("in-order");
     private final NumberField epsilonField = new NumberField("epsilon (-E)");
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final TabSheet cumTabs = new TabSheet();
     private final Card searchCard = new Card();
@@ -133,7 +136,8 @@ public class RouteCumulativeView extends VerticalLayout
         buildTabs();
 
         add(HelpSupport.headerRow("cumulative",
-                "Cumulative Classification"), paramsForm, cumTabs);
+                "Cumulative Classification"),
+                buttonBar, paramsForm, cumTabs);
 
         // Bind signals to components.
         runButton.setEnabled(true);
@@ -178,15 +182,13 @@ public class RouteCumulativeView extends VerticalLayout
             paramsForm.setVisible(false);
             cumTabs.setVisible(true);
         });
-        newSearchButton.addClickListener(_ -> {
-            // Back to a fully initial state: drop the uploaded file chips and
-            // their buffered bytes, then restore the form defaults.
-            uploader.clearFileList();
-            memoryBuffer.clear();
-            viewModel.reset();
-            paramsForm.setVisible(true);
-            cumTabs.setVisible(false);
-        });
+        // Cancelling an in-flight long classification is destructive, so
+        // New search routes through the shared confirmation guard; an idle
+        // reset skips the dialog.
+        newSearchButton
+                .addClickListener(_ -> NewSearchSupport.confirmNewSearch(
+                        viewModel.running(), "Cumulative classification",
+                        this::resetToForm));
 
         viewModel.register();
         unregisterRegistration = () -> viewModel.unregister();
@@ -236,6 +238,7 @@ public class RouteCumulativeView extends VerticalLayout
         noNewClassesCheckbox.setId("no-new-classes");
         inOrderCheckbox.setId("in-order");
         epsilonField.setId("epsilon");
+        buttonBar.setId("cumulative-actions");
         runButton.setId("run-cumulative");
         newSearchButton.setId("new-search");
 
@@ -282,7 +285,7 @@ public class RouteCumulativeView extends VerticalLayout
         paramsForm.add(uploader, deltaField, fixedDeltaCheckbox,
                 cumulativeAnalysisCheckbox, cumSamplesField, bayesianCheckbox,
                 featureSigCheckbox, saveByPfCheckbox, noNewClassesCheckbox,
-                inOrderCheckbox, epsilonField, runButton);
+                inOrderCheckbox, epsilonField);
 
         paramsForm.setColspan(uploader, 3);
     }
@@ -350,18 +353,25 @@ public class RouteCumulativeView extends VerticalLayout
         renderSummary();
     }
 
+    /** Restores the fully initial state used by the New search action. */
+    private void resetToForm() {
+        // Back to a fully initial state: drop the uploaded file chips and
+        // their buffered bytes, then restore the form defaults.
+        uploader.clearFileList();
+        memoryBuffer.clear();
+        viewModel.reset();
+        paramsForm.setVisible(true);
+        cumTabs.setVisible(false);
+    }
+
     /**
      * Populates the run-summary tab with the configuration resolved from the
-     * form, plus a button that returns to the parameter form.
+     * form. The New search action lives in the shared action bar below the
+     * header instead of inside the summary.
      */
     private void renderSummary() {
         summaryContent.removeAll();
         summaryContent.add(new H3("Run summary"));
-
-        // The constructor already attaches the single "New search" handler,
-        // which cancels the in-flight future and returns to the parameter
-        // form. Reuse the existing button so only one listener accumulates.
-        summaryContent.add(newSearchButton);
 
         CumulativeParametersForm form = buildForm();
         CumulativeConfig config = form.toConfig(currentVectorCount());

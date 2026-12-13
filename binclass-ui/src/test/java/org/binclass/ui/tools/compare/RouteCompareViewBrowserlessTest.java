@@ -154,6 +154,13 @@ class RouteCompareViewBrowserlessTest extends BrowserlessTest {
         viewModel(view).printMode().set(2);
         viewModel(view).exactMatches().set(true);
 
+        // New search is disabled until Run has been clicked, so start a run
+        // first; the Run click is what enables the New search button.
+        assertTrue(test(find(Button.class).withId("run-compare").single())
+                .isUsable());
+        test(find(Button.class).withId("run-compare").single()).click();
+        runPendingSignalsTasks();
+
         test(find(Button.class).withId("new-search").single()).click();
         runPendingSignalsTasks();
 

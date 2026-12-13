@@ -30,6 +30,7 @@ import org.binclass.algorithms.io.PartitionWriter;
 import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.partition.Partition;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.help.HelpSupport;
 
 /**
@@ -68,8 +69,9 @@ public class RouteCutView extends VerticalLayout {
     private final Checkbox analyseIntField = new Checkbox();
     private final IntegerField kStart2Field = new IntegerField();
     private final NumberField deltaField = new NumberField("delta (-D/-d)");
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final Div summaryText = new Div();
     private final DownloadAnchor downloadResult;
@@ -84,7 +86,8 @@ public class RouteCutView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(HelpSupport.headerRow("cut", "Cut / Interval Analysis"));
+        add(HelpSupport.headerRow("cut", "Cut / Interval Analysis"),
+                buttonBar);
         downloadResult = createDownloadResult();
         buildParamsForm();
         bindSignals();
@@ -132,6 +135,7 @@ public class RouteCutView extends VerticalLayout {
         analyseIntField.setId("analyse-int");
         kStart2Field.setId("kstart-2");
         deltaField.setId("delta");
+        buttonBar.setId("cut-actions");
         runButton.setId("run-cut");
         newSearchButton.setId("new-search");
 
@@ -151,12 +155,9 @@ public class RouteCutView extends VerticalLayout {
         kStart1Field.setLabel("kstart (stability)");
         kStart2Field.setLabel("kstart (interval)");
 
-        runButton.setEnabled(true);
-        newSearchButton.setEnabled(true);
-
         paramsForm.add(uploader, strategySelect, analyseStabField,
                 kStart1Field, analyseIntField,
-                kStart2Field, deltaField, runButton, newSearchButton);
+                kStart2Field, deltaField);
         // The uploader spans the full form width so all files sit on one row.
         paramsForm.setColspan(uploader, 2);
     }

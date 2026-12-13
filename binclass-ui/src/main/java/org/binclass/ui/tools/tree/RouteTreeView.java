@@ -26,6 +26,7 @@ import org.jspecify.annotations.NullMarked;
 import org.binclass.components.tree.Tree;
 import org.binclass.components.tree.TreeModel;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.help.HelpSupport;
 
 /**
@@ -59,8 +60,9 @@ public class RouteTreeView extends VerticalLayout {
     private final Upload uploader = new Upload(createUploadHandler());
     private final Select<Integer> useHellingerSelect = new Select<>();
     private final Checkbox jeffreysPriorField = new Checkbox();
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final Accordion viewAccordion = new Accordion();
     private final Scroller treeScroller = new Scroller();
@@ -72,7 +74,7 @@ public class RouteTreeView extends VerticalLayout {
         setSpacing(true);
         setPadding(true);
 
-        add(HelpSupport.headerRow("tree", "Dendrogram"));
+        add(HelpSupport.headerRow("tree", "Dendrogram"), buttonBar);
         buildParamsForm();
         bindSignals();
         buildPanels();
@@ -112,6 +114,7 @@ public class RouteTreeView extends VerticalLayout {
                         + ".header/.hdr file. Selecting both at once is recommended.");
 
         useHellingerSelect.setId("use-hellinger");
+        buttonBar.setId("tree-actions");
         runButton.setId("run-tree");
         newSearchButton.setId("new-search");
 
@@ -140,11 +143,7 @@ public class RouteTreeView extends VerticalLayout {
                         + "when Stochastic complexity is selected as the tree "
                         + "forming distance.");
 
-        runButton.setEnabled(true);
-        newSearchButton.setEnabled(true);
-
-        paramsForm.add(uploader, useHellingerSelect, jeffreysPriorField,
-                runButton, newSearchButton);
+        paramsForm.add(uploader, useHellingerSelect, jeffreysPriorField);
         // The uploader spans the full form width so both files sit on one row.
         paramsForm.setColspan(uploader, 2);
     }

@@ -35,6 +35,7 @@ import org.binclass.components.download.DownloadAnchor;
 import org.binclass.components.partition.Partition;
 import org.binclass.components.report.ReportComponent;
 import org.binclass.components.tree.Tree;
+import org.binclass.ui.RunSearchBar;
 import org.binclass.ui.classify.ReportTab;
 import org.binclass.ui.help.HelpSupport;
 
@@ -70,8 +71,9 @@ public class RouteIdentifyView extends VerticalLayout {
     private final Select<Integer> kSelect = new Select<>();
     private final NumberField epsilonField = new NumberField();
     private final Select<IdentifyDistanceType> distanceTypeSelect = new Select<>();
-    private final Button runButton = new Button("Run");
-    private final Button newSearchButton = new Button("New search");
+    private final RunSearchBar buttonBar = RunSearchBar.withNewSearch();
+    private final Button runButton = buttonBar.getRunButton();
+    private final Button newSearchButton = buttonBar.getNewSearchButton();
 
     private final Accordion viewAccordion = new Accordion();
     private final TabSheet identifyTabs = new TabSheet();
@@ -100,7 +102,8 @@ public class RouteIdentifyView extends VerticalLayout {
         bindSignals();
         buildPanels();
 
-        add(HelpSupport.headerRow("identify", "Identify"), viewAccordion);
+        add(HelpSupport.headerRow("identify", "Identify"), buttonBar,
+                viewAccordion);
     }
 
     /**
@@ -169,11 +172,11 @@ public class RouteIdentifyView extends VerticalLayout {
                 .addValueChangeListener(event -> viewModel.distanceType()
                         .set(event.getValue()));
 
+        buttonBar.setId("identify-actions");
         runButton.setId("run-identify");
         newSearchButton.setId("new-search");
 
-        paramsForm.add(uploader, kSelect, epsilonField, distanceTypeSelect,
-                runButton, newSearchButton);
+        paramsForm.add(uploader, kSelect, epsilonField, distanceTypeSelect);
         // The uploader spans the full form width so all files sit on one row.
         paramsForm.setColspan(uploader, 2);
     }
