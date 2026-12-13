@@ -10,6 +10,7 @@ import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.TreeNode;
+import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.dist.DistanceCalculator;
 import org.junit.jupiter.api.Test;
 
@@ -121,6 +122,49 @@ class TreeBuilderTest {
                 && result[0] <= Math.max(0.8, 0.3));
         assertTrue(result[1] >= Math.min(0.2, 0.7)
                 && result[1] <= Math.max(0.2, 0.7));
+    }
+
+    @Test
+    void testInfAverage12OfCluster() {
+        // C inf_average12(ST *V) smoothing: (ones + 1) / (size + 2). Two all-
+        // zero vectors give (0 + 1)/(2 + 2) = 0.25 per bit; a single (1,1)
+        // vector gives (1 + 1)/(1 + 2) = 2/3 per bit.
+        Partition partition = new Partition(2);
+        partition.addElement(1, new BinaryVector(new int[] { 0, 0 }, 2));
+        partition.addElement(1, new BinaryVector(new int[] { 0, 0 }, 2));
+        partition.addElement(2, new BinaryVector(new int[] { 1, 1 }, 2));
+
+        VectorSet zeros = partition.getElements(1);
+        double[] smoothedZeros = TreeBuilder.infAverage12(zeros, 2);
+        assertEquals(0.25, smoothedZeros[0], 1e-10);
+        assertEquals(0.25, smoothedZeros[1], 1e-10);
+
+        VectorSet ones = partition.getElements(2);
+        double[] smoothedOnes = TreeBuilder.infAverage12(ones, 2);
+        assertEquals(2.0 / 3.0, smoothedOnes[0], 1e-10);
+        assertEquals(2.0 / 3.0, smoothedOnes[1], 1e-10);
+    }
+
+    @Test
+    void testRecomputePosteriorPredictiveCentroids() {
+        // recomputePosteriorPredictiveCentroids must overwrite every centroid
+        // cell with the (ones + 1)/(size + 2) smoothing, matching C
+        // make_tree()'s
+        // pre-Hellinger inf_average12() pass. The initial garbage values prove
+        // nothing is only scaled — cells are replaced.
+        Partition partition = new Partition(2);
+        partition.addElement(1, new BinaryVector(new int[] { 0, 0 }, 2));
+        partition.addElement(2, new BinaryVector(new int[] { 1, 1 }, 2));
+
+        double[][] junk = { { 0.5, 0.5 }, { 0.9, 0.9 } };
+        InfiniteCentroids centroids = new InfiniteCentroids(junk, 2);
+        TreeBuilder.recomputePosteriorPredictiveCentroids(partition,
+                centroids);
+
+        assertEquals(1.0 / 3.0, centroids.get(0).get(0), 1e-10);
+        assertEquals(1.0 / 3.0, centroids.get(0).get(1), 1e-10);
+        assertEquals(2.0 / 3.0, centroids.get(1).get(0), 1e-10);
+        assertEquals(2.0 / 3.0, centroids.get(1).get(1), 1e-10);
     }
 
     @Test

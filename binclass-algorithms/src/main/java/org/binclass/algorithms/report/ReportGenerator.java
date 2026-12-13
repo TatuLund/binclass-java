@@ -249,8 +249,18 @@ public final class ReportGenerator {
         Centroid cj = centroids.get(clusterJ - 1);
 
         if (useHellinger) {
-            return TreeBuilder.hellingerDistance(ci.getArray(), cj.getArray(),
-                    ci.getLength());
+            // C report.c re-derives every class with inf_average12() — the
+            // Bayes
+            // posterior predictive average (ones + 1) / (size + 2) — before
+            // generating the Hellinger matrix, so the distances use smoothed
+            // probabilities rather than the raw frequencies held in the passed
+            // centroids. Mirror that here instead of reading ci/cj directly.
+            int l = Math.min(ci.getLength(), cj.getLength());
+            double[] vi = TreeBuilder.infAverage12(
+                    partition.getElements(clusterI), l);
+            double[] vj = TreeBuilder.infAverage12(
+                    partition.getElements(clusterJ), l);
+            return TreeBuilder.hellingerDistance(vi, vj, l);
         }
 
         // Compute Hamming-like distance between two centroids by comparing

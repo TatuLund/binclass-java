@@ -11,6 +11,7 @@ import org.binclass.algorithms.core.Centroid;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.core.TreeNode;
+import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.dist.DistanceCalculator;
 
 /**
@@ -477,6 +478,73 @@ public final class TreeBuilder {
                     + ((c2[i] * (n2 + 2.0)) - 1.0)) + 1.0) / ((n1 + n2) + 2.0);
         }
         return result;
+    }
+
+    /**
+     * Computes the Bayes posterior predictive average of a cluster, mirroring C
+     * {@code inf_average12(ST *V, Centroid *x)} from {@code tree.c}: each bit
+     * becomes {@code (ones + 1) / (size + 2)} — the "additions of 1 and 2 are
+     * results of Bayes rule" smoothing. C recomputes every class with this
+     * function before building a Hellinger tree ({@code make_tree}) or a
+     * Hellinger report matrix ({@code generate_report}), so distances use the
+     * smoothed probabilities rather than raw frequencies.
+     *
+     * @param v
+     *            the cluster whose vectors are averaged, may be empty
+     * @param l
+     *            the number of bit positions to compute
+     * @return a new array of {@code (ones + 1) / (size + 2)} probabilities
+     */
+    public static double[] infAverage12(VectorSet v, int l) {
+        Objects.requireNonNull(v, PARTITION_MUST_NOT_BE_NULL);
+        int length = Math.max(l, 0);
+        int[] ones = new int[length];
+        for (BinaryVector bv : v) {
+            if (bv.isTrashcan()) {
+                continue;
+            }
+            int[] bits = bv.getEl();
+            for (int i = 0; i < length && i < bits.length
+                    && !bv.isMissing(i); i++) {
+                ones[i] += bits[i];
+            }
+        }
+        double n = v.size();
+        double[] result = new double[length];
+        for (int i = 0; i < length; i++) {
+            result[i] = (ones[i] + 1.0) / (n + 2.0);
+        }
+        return result;
+    }
+
+    /**
+     * Fills {@code centroids} with the Bayes posterior predictive averages of
+     * each partition cluster ({@code (ones + 1) / (size + 2)} per bit), as C
+     * does via {@code inf_average12()} before building a Hellinger tree in
+     * {@code make_tree()} ({@code tree.c}). Raw-frequency centroids
+     * ({@code t/n}) would produce different distances and would break the
+     * un-smoothing step of {@link #makeTreePnn}.
+     *
+     * @param partition
+     *            the partition whose clusters are averaged (1-based)
+     * @param centroids
+     *            the centroid array updated in-place, one entry per cluster
+     */
+    public static void recomputePosteriorPredictiveCentroids(
+            Partition partition,
+            InfiniteCentroids centroids) {
+        Objects.requireNonNull(partition, PARTITION_MUST_NOT_BE_NULL);
+        Objects.requireNonNull(centroids, INFINITE_CENTROIDS_MUST_NOT_BE_NULL);
+
+        int k = partition.size();
+        int l = centroids.get(0).getLength();
+        for (int i = 1; i <= k; i++) {
+            double[] smoothed = infAverage12(partition.getElements(i), l);
+            Centroid centroid = centroids.get(i - 1);
+            for (int bit = 0; bit < l && bit < smoothed.length; bit++) {
+                centroid.set(bit, smoothed[bit]);
+            }
+        }
     }
 
     /**

@@ -179,34 +179,41 @@ class ReportGeneratorTest {
 
     @Test
     void testAffinityMatrixTransform() {
-        // Hellinger distance between the centroids is 0.5; affinity maps it to
-        // (2 - 0.5) / 2 = 0.75 in the rendered matrix.
+        // C report.c re-derives every class with inf_average12() smoothing, so
+        // cluster (0,0) becomes (1/3, 1/3) and cluster (1,1) becomes
+        // (2/3, 2/3). The Hellinger distance between them is
+        // 1 - ((1/3)*(2/3) + (sqrt(2/3)*sqrt(1/3) + sqrt(1/3)*sqrt(2/3)))^2
+        // ... more simply: each bit contributes
+        // sqrt((2/3)(1/3)) + sqrt((1/3)(2/3)) = 2*sqrt(2)/3, so the product is
+        // (2*sqrt(2)/3)^2 = 8/9 and d = 1 - 8/9 = 0.111... The affinity
+        // transform maps it to (2 - 0.111...) / 2 = 0.944....
         ReportOptions noAffinity = new ReportOptions(false, false, true, 0);
         String reportNoAffinity = ReportGenerator.generateReport(
                 twoClusterPartition(), twoClusterCentroids(), noAffinity);
-        assertTrue(reportNoAffinity.contains("0.50"));
-        assertFalse(reportNoAffinity.contains("0.75"));
+        assertTrue(reportNoAffinity.contains("0.11"));
+        assertFalse(reportNoAffinity.contains("0.94"));
 
         ReportOptions affinity = new ReportOptions(false, true, true, 0);
         String reportAffinity = ReportGenerator.generateReport(
                 twoClusterPartition(), twoClusterCentroids(), affinity);
-        assertTrue(reportAffinity.contains("0.75"));
+        assertTrue(reportAffinity.contains("0.94"));
     }
 
     @Test
     void testHellingerVsHammingDistance() {
-        // Same centroids: Hamming rounds both to true (distance 0), Hellinger
-        // yields 0.5, so the matrix distinguishes the two metrics.
+        // Same partition: Hamming rounds both single-vector classes to true
+        // (distance 0), while Hellinger over the inf_average12-smoothed
+        // centroids yields 0.11, so the matrix distinguishes the two metrics.
         ReportOptions hamming = new ReportOptions(false, false, false, 0);
         String reportHamming = ReportGenerator.generateReport(
                 twoClusterPartition(), twoClusterCentroids(), hamming);
         assertTrue(reportHamming.contains("0.00"));
-        assertFalse(reportHamming.contains("0.50"));
+        assertFalse(reportHamming.contains("0.11"));
 
         ReportOptions hellinger = new ReportOptions(false, false, true, 0);
         String reportHellinger = ReportGenerator.generateReport(
                 twoClusterPartition(), twoClusterCentroids(), hellinger);
-        assertTrue(reportHellinger.contains("0.50"));
+        assertTrue(reportHellinger.contains("0.11"));
     }
 
     @Test

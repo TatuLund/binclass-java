@@ -179,8 +179,18 @@ public final class RouteTreeViewViewModel {
         int vectorLength = partitionVectorLength(parsed);
         InfiniteCentroids centroids = new InfiniteCentroids(parsed.size(),
                 vectorLength);
-        GLAEngine.recomputeCentroids(parsed, centroids, false,
-                parsed.getNumberOfVectors());
+        if (useHellinger.peek() == 1) {
+            // C make_tree() re-derives every class with inf_average12() — the
+            // Bayes posterior predictive average (ones + 1) / (size + 2) —
+            // before building a Hellinger tree, so the distances use smoothed
+            // probabilities. Raw frequencies would both distort the leaf
+            // distances and break makeTreePnn's un-smoothing merge step.
+            TreeBuilder.recomputePosteriorPredictiveCentroids(parsed,
+                    centroids);
+        } else {
+            GLAEngine.recomputeCentroids(parsed, centroids, false,
+                    parsed.getNumberOfVectors());
+        }
 
         Map<String, String> labels = new HashMap<>();
         Map<String, Integer> sizes = new HashMap<>();
