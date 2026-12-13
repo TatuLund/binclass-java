@@ -22,7 +22,10 @@ binclass-tree {
 /* Shared per-view header row (HelpSupport.headerRow): the title never wraps,
    so the help icon always stays on the same line at the far right. */
 .binclass-view-header h1 {
+    font-size: x-large;
+    color: var(--vaadin-text-color-secondary);
     white-space: nowrap;
+    text-decoration: overline;
 }
 
 #fclassify-log,
@@ -102,4 +105,11 @@ binclass-tree {
     flex-shrink: 0;
     height: 400px;
     box-shadow: none;
+}
+
+h1#app-title {
+    color: var(--aura-accent-text-color);
+    margin-left: auto;
+    text-transform: lowercase;
+    font-size: large;
 }
