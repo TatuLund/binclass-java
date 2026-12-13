@@ -22,7 +22,7 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.report.ReportModel;
-import org.binclass.components.common.Switch;
+import com.vaadin.flow.component.checkbox.Switch;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -323,10 +323,12 @@ class ReportComponentTest {
         assertEquals(3, matrixTable.getAllRows().size());
 
         // Flipping the switch regenerates the report with smoothed centroids;
-        // the matrix must stay populated with the same shape.
-        useHellinger.setValue(!useHellinger.getValue());
+        // the matrix must stay populated with the same shape. Vaadin's Switch
+        // holds a nullable Boolean, so treat null as off.
+        useHellinger.setValue(!Boolean.TRUE.equals(useHellinger.getValue()));
 
-        assertTrue(useHellinger.getValue(), "switch state must toggle");
+        assertTrue(Boolean.TRUE.equals(useHellinger.getValue()),
+                "switch state must toggle");
         assertEquals(3, matrixTable.getAllRows().size(),
                 "regeneration after Hellinger toggle keeps the matrix shape");
     }

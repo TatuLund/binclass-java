@@ -4,6 +4,7 @@
  */
 package org.binclass.components.report;
 
+import com.vaadin.flow.component.checkbox.Switch;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.html.Div;
@@ -20,7 +21,6 @@ import org.binclass.algorithms.core.VectorSet;
 import org.binclass.algorithms.gla.GLAEngine;
 import org.binclass.algorithms.report.ReportModel;
 import org.binclass.algorithms.report.ReportOptions;
-import org.binclass.components.common.Switch;
 
 /**
  * Reusable report component that each classifier display embeds in its own
@@ -181,8 +181,11 @@ public class ReportComponent extends VerticalLayout {
         // controls: the sections always render and their visibility is managed
         // by opening/closing the Details panels. Every section is enabled
         // (reportParams 0), matching C's -p0 default.
-        ReportOptions options = new ReportOptions(false, false,
-                useHellinger.getValue(), 0);
+        // Vaadin's Switch exposes a nullable Boolean; it is untyped-false by
+        // default, so treat null as "off".
+        boolean hellinger = Boolean.TRUE.equals(useHellinger.getValue());
+        ReportOptions options = new ReportOptions(false, false, hellinger,
+                0);
 
         ReportModel model = ReportModel.of(bound, centroids, options);
         render(model, k);

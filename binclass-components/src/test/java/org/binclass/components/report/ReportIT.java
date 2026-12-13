@@ -50,10 +50,23 @@ class ReportIT extends ComponentIT {
                 "the params field was removed");
 
         openSection("CLASS NEARNESS MATRIX:");
-        // The switch renders as a <vaadin-button role="switch"> pill carrying
-        // the toggle-switch class inside its #use-hellinger container.
-        assertThat(page.locator("#use-hellinger .toggle-switch"))
+        // The switch is Vaadin's official <vaadin-switch> web component (Flow
+        // Switch), rendered as #use-hellinger itself; its checked state lives
+        // on the inner input, so assert both host and input are present.
+        assertThat(page.locator("#use-hellinger"))
                 .isVisible();
+        assertThat(switchInput())
+                .isEnabled();
+    }
+
+    /**
+     * Locator for the native input inside the {@code <vaadin-switch>} host —
+     * where Playwright observes the checked state of switch-type components
+     * (see parttio/dramafinder's {@code HasCheckedElement}: the state lives on
+     * the child slotted as {@code slot="input"}, not on the host).
+     */
+    private Locator switchInput() {
+        return page.locator("#use-hellinger *[slot=\"input\"]");
     }
 
     @Test
@@ -116,12 +129,14 @@ class ReportIT extends ComponentIT {
         assertThat(section).hasAttribute("opened", "");
 
         // Flipping the switch regenerates the report; the Details panel must
-        // stay open because its component instance is persistent.
-        page.locator("#use-hellinger .toggle-switch").click();
+        // stay open because its component instance is persistent. Toggle by
+        // clicking the visible label, the check()/check-target DramaFinder
+        // uses: the inner input can be covered or non-clickable directly.
+        page.locator("#use-hellinger > label[slot=\"label\"]").click();
 
         assertThat(section).hasAttribute("opened", "");
-        assertThat(page.locator("#use-hellinger .toggle-switch"))
-                .hasAttribute("aria-checked", "true");
+        assertThat(switchInput())
+                .isChecked();
         // The regenerated matrix is still populated.
         assertTrue(
                 page.locator("#report-affinity tr").count() >= 3);

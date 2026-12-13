@@ -1956,7 +1956,7 @@ Mixture; Cut still pending).
 |------|------|---------|---------|
 | `-d` printDigits | bool | not exposed — the digit rows are always rendered; their visibility follows opening/closing the Details sections | true (fixed) |
 | `-a` affinityMatrix | bool | not exposed — the matrix keeps its raw distances; visibility follows opening/closing the Details sections | false (fixed) |
-| `-h` useHellinger | bool | custom `Switch` (`id="use-hellinger"`) inside the CLASS NEARNESS MATRIX details section; toggling it regenerates the report without closing the open Details panel | false |
+| `-h` useHellinger | bool | Vaadin's `Switch` component (`com.vaadin.flow.component.checkbox.Switch`, `<vaadin-switch>`, `id="use-hellinger"`) inside the CLASS NEARNESS MATRIX details section; toggling it regenerates the report without closing the open Details panel | false |
 | `-p` reportParams | int bitmask | not exposed — no params field; every section renders and is collapsed/expanded via its Details header | 0 (all) |
 
 ### 17.4 Report component (reused across classifier displays)
@@ -1975,7 +1975,7 @@ id="report-component"
     ├─ Details    LIST OF CLASSES
     │   └─ VerticalLayout of ClassInfoComponent per cluster
     └─ Details    CLASS NEARNESS MATRIX
-        ├─ Switch       useHellinger  id="use-hellinger" (custom pill toggle)
+        ├─ Switch       useHellinger  id="use-hellinger" (Vaadin <vaadin-switch>)
         └─ AffinityMatrix  id="report-affinity"
 ```
 
