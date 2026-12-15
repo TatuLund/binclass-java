@@ -646,6 +646,37 @@ class CumulativeClassifierTest {
     }
 
     @Test
+    void testSCModeDefaultNeverCreatesExtraClasses() {
+        // C-parity regression (dp_find_class_sc, original/cumulat.c): in SC
+        // mode without cum_no_new_classes the incumbent starts at class 1 and
+        // only existing classes are compared, so no new class is ever opened
+        // after the first vector's. Verified against the compiled reference
+        // binary on identical data: plain -S produced a single class while
+        // Bayesian predictive opened several; the -n flag inverted SC mode to
+        // allow new-class creation (cumNoNewClasses=true).
+        VectorSet vectors = new VectorSet();
+        for (int i = 0; i < 10; i++) {
+            vectors.addElement(new BinaryVector(
+                    new int[] { 1, 1, 1, 1, 0, 0, 0, 0 }));
+            vectors.addElement(new BinaryVector(
+                    new int[] { 0, 0, 0, 0, 1, 1, 1, 1 }));
+        }
+
+        DynamicPartition sc = CumulativeClassifier.doCumulativeClassification(
+                vectors,
+                CumulativeConfig.defaults().withBayesianPredictive(false));
+        assertEquals(1, sc.size(),
+                "Plain SC mode must mirror C dp_find_class_sc: every vector "
+                        + "joins the single initial class");
+
+        DynamicPartition bayes = CumulativeClassifier
+                .doCumulativeClassification(vectors,
+                        CumulativeConfig.defaults());
+        assertTrue(bayes.size() >= 2,
+                "Bayesian mode on the same data must open new classes");
+    }
+
+    @Test
     void testBayesianNonCumCanCreateMultipleClasses() {
         // Ensure the cum_no_new_classes short-circuit did not break normal new
         // class creation: distinct vectors must split into multiple classes in

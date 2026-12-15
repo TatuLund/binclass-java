@@ -16,8 +16,8 @@ import org.binclass.algorithms.gla.SplitGLA;
 /**
  * Unit tests for {@link FastClassifyParametersForm}, covering the
  * flag-to-config translation for split-GLA described in
- * {@code docs/WebUI.PRD.md} §7.2 — the {@code -S} SC-stagnation threshold, a bare
- * epsilon range check, and the jeffreys prior flag.
+ * {@code docs/WebUI.PRD.md} §7.2 — the {@code -S} SC-stagnation threshold, a
+ * bare epsilon range check, and the jeffreys prior flag.
  */
 class FastClassifyParametersFormTest {
 

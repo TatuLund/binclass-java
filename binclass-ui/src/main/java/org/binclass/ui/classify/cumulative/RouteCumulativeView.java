@@ -258,7 +258,12 @@ public class RouteCumulativeView extends VerticalLayout
                 "Number of cumulative samples to draw (0 means unbounded).");
         bayesianCheckbox.setLabel("bayesian-predictive");
         bayesianCheckbox.setTooltipText(
-                "Use Bayesian predictive identification. Default on; toggle off for the SC-optimising variant.");
+                "Use Bayesian predictive identification. Default on; "
+                        + "toggle off for the SC-optimising variant. Note: in "
+                        + "SC mode new classes only open when the "
+                        + "'no-new-classes' (-n) checkbox is checked — "
+                        + "otherwise every vector joins the first class, "
+                        + "faithful to the original C behaviour.");
         featureSigCheckbox.setLabel("feature-significance");
         featureSigCheckbox.setTooltipText(
                 "Test feature significance during classification (-F).");
@@ -267,7 +272,12 @@ public class RouteCumulativeView extends VerticalLayout
                 "Save by probability factor. Default on; toggle off with -c.");
         noNewClassesCheckbox.setLabel("no-new-classes");
         noNewClassesCheckbox.setTooltipText(
-                "Allow vectors to join existing classes only, never create new ones (-n).");
+                "Flag -n. Bayesian mode: vectors may join existing classes "
+                        + "only. SC mode semantics are inverted — check this "
+                        + "to let the classifier compare candidates against "
+                        + "the cost of opening a new class and create new "
+                        + "classes; unchecked, the SC variant can never leave "
+                        + "the first class (matches original C).");
         inOrderCheckbox.setLabel("in-order");
         inOrderCheckbox.setTooltipText(
                 "Process vectors in input order instead of shuffled (-O/-I).");
