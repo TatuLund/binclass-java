@@ -44,10 +44,20 @@ public record GLAConfig(
         /** Total number of vectors in the dataset */
         int n,
 
-        /** Maximum clusters to search for Split-GLA (-S flag) */
+        /**
+         * Search stagnation threshold: stop when no SC improvement for this
+         * many consecutive steps. Mirrors C's {@code kstopwhen} global (-S
+         * flag, default 10, see {@code SplitGLA.DEFAULT_KSTOPWHEN}). NOT a
+         * maximum cluster count — split-GLA/AutomaticSearch/RangeSearch all use
+         * it as the "no improvement" counter.
+         */
         int kstopwhen,
 
-        /** Steps without SC improvement before stopping Split-GLA (-W flag) */
+        /**
+         * Steps without SC improvement before stopping (-W flag in the GLA
+         * view). Kept for callers that expose it separately; Split-GLA C parity
+         * uses {@link #kstopwhen()} instead.
+         */
         int kcStopWhen,
 
         /** Use class weights (true) or uniform weights (false) */

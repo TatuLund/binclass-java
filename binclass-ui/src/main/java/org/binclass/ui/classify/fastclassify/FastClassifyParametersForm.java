@@ -6,16 +6,18 @@ package org.binclass.ui.classify.fastclassify;
 
 import org.jspecify.annotations.NullMarked;
 import org.binclass.algorithms.gla.GLAConfig;
+import org.binclass.algorithms.gla.SplitGLA;
 
 /**
  * Immutable snapshot of every raw value the Fast Classify (Split-GLA) form
  * exposes, plus the logic that turns it into a {@link GLAConfig}.
  * <p>
  * Mirrors the flag-to-control mapping in {@code docs/WebUI.PRD.md} §7.2 and the
- * split-GLA construction in {@code SplitGLA}: the {@code -S} flag seeds the max
- * cluster count to search, {@code -J} requests a Jeffreys prior for stochastic
- * complexity, and {@code -E} sets the convergence threshold. The record holds
- * only plain field values so it can be unit tested in isolation.
+ * split-GLA construction in {@code SplitGLA}: the {@code -S} flag sets the SC
+ * stagnation threshold (stop when no improvement in XX classes), {@code -J}
+ * requests a Jeffreys prior for stochastic complexity, and {@code -E} sets the
+ * convergence threshold. The record holds only plain field values so it can be
+ * unit tested in isolation.
  * </p>
  */
 @NullMarked
@@ -24,7 +26,10 @@ public record FastClassifyParametersForm(
         String filebase,
         /** Use absolute best match for the seed pair ({@code -A}). */
         boolean useAbsMatch,
-        /** Maximum cluster count to search ({@code -S}). */
+        /**
+         * Stop after this many consecutive non-improving steps ({@code -S}),
+         * mirroring C's {@code kstopwhen}.
+         */
         int kStopWhen,
         /** Use Jeffreys prior for stochastic complexity ({@code -J}). */
         boolean jeffreysPrior,
@@ -42,7 +47,7 @@ public record FastClassifyParametersForm(
         return new FastClassifyParametersForm(
                 "",
                 false,
-                GLAConfig.DEFAULT.kstopwhen(),
+                SplitGLA.DEFAULT_KSTOPWHEN, // C default kstopwhen = 10
                 false,
                 GLAConfig.DEFAULT.epsilon());
     }
@@ -68,10 +73,16 @@ public record FastClassifyParametersForm(
                 1000, // safetyLimit
                 0, // iterBase
                 vectorCount, // total vectors
-                kStopWhen, // kstopwhen (-S flag: max clusters to search)
-                GLAConfig.DEFAULT.kcStopWhen(), // kcStopWhen (-W stagnation)
+                kStopWhen, // -S flag: stop after N non-improving steps (C)
+                kStopWhen, // kcStopWhen (unused by Split-GLA; keep in sync)
                 false, // weights (not used in split-GLA)
-                true, // rounded (binary vectors)
+                // C's fclassify/split_gla clusters with fractional (mean)
+                // centroids; rounding is a separate opt-in (-R) and was never
+                // part of the split-GLA path. Rounding here made noisy-class
+                // centroid bits hit exactly 0/1, whose log2(0) term turned
+                // the GLA codelength into +Infinity and stalled refinement.
+                false, // rounded (fractional centroids, per
+                       // C/GLAConfig.DEFAULT)
                 jeffreysPrior, // Jeffreys prior from -J flag
                 false, // trashcan mode not enabled
                 false, // analyseMissing disabled

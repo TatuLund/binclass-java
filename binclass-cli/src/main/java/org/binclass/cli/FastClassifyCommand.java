@@ -38,8 +38,11 @@ public class FastClassifyCommand implements BaseCommand {
         setupVerboseMode(opts);
         boolean useAbsMatch = opts.containsKey("-A");
 
+        // C default (vars.c): kstopwhen = 10; absent -S must NOT degrade to
+        // 0, which would skip the search entirely and return one big cluster.
         int kstopwhen = parseOptionInt(opts, "-S",
-                "Invalid kstopwhen: " + opts.get("-S"));
+                "Invalid kstopwhen: " + opts.get("-S"),
+                SplitGLA.DEFAULT_KSTOPWHEN);
 
         boolean jeffreysPrior = opts.containsKey("-J");
 
@@ -57,7 +60,7 @@ public class FastClassifyCommand implements BaseCommand {
         log.info("FastClassify command executed with:");
         log.info("  Filebase: {}", filebase);
         log.info("  Use absolute match: {}", useAbsMatch);
-        log.info("  Kstopwhen: {}", kstopwhen);
+        log.info("  Kstopwhen (stagnation steps): {}", kstopwhen);
 
         // Load vectors from data files
         VectorSet vectorSet = DataLoader.loadVectors(filebase);
@@ -73,8 +76,8 @@ public class FastClassifyCommand implements BaseCommand {
                 1000, // safetyLimit
                 0, // iterBase
                 vectorSet.size(), // n: total vectors
-                kstopwhen, // -S flag: max clusters to search
-                5, // kcStopWhen (-W flag): steps without SC improvement
+                kstopwhen, // -S flag: stop after N non-improving steps (C)
+                kstopwhen, // kcStopWhen (unused by Split-GLA; keep in sync)
                 false, // weights (uniform by default)
                 false, // rounded (fractional centroids by default)
                 jeffreysPrior, // use Jeffreys prior for stochastic complexity

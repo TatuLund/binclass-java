@@ -970,7 +970,7 @@ Split-GLA hybrid for a fast k search seeded from the first two vectors.
 | Flag | Type | Control | Default |
 |------|------|---------|---------|
 | `-A` useAbsMatch | bool | `Checkbox` | false |
-| `-S` kstopwhen | int | `IntegerField` | max clusters to search |
+| `-S` kstopwhen | int | `IntegerField` | stop if no SC improvement in N steps (C default 10; NOT a cluster-count cap) |
 | `-J` jeffreysPrior | bool | `Checkbox` | false |
 | `-E` epsilon | double | `NumberField` 0<ε<0.5 | 0.001 |
 

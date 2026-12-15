@@ -11,11 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.binclass.algorithms.gla.GLAConfig;
+import org.binclass.algorithms.gla.SplitGLA;
 
 /**
  * Unit tests for {@link FastClassifyParametersForm}, covering the
  * flag-to-config translation for split-GLA described in
- * {@code docs/WebUI.PRD.md} §7.2 — the {@code -S} max-cluster count, a bare
+ * {@code docs/WebUI.PRD.md} §7.2 — the {@code -S} SC-stagnation threshold, a bare
  * epsilon range check, and the jeffreys prior flag.
  */
 class FastClassifyParametersFormTest {
@@ -26,7 +27,7 @@ class FastClassifyParametersFormTest {
 
         assertEquals("", form.filebase());
         assertFalse(form.useAbsMatch());
-        assertEquals(GLAConfig.DEFAULT.kstopwhen(), form.kStopWhen());
+        assertEquals(SplitGLA.DEFAULT_KSTOPWHEN, form.kStopWhen());
         assertFalse(form.jeffreysPrior());
         assertEquals(GLAConfig.DEFAULT.epsilon(), form.epsilon());
     }
@@ -39,20 +40,26 @@ class FastClassifyParametersFormTest {
     }
 
     @Test
-    void toConfigRoundsBinaryCentroids() {
+    void toConfigUsesFractionalCentroids() {
+        // C's split-GLA clusters with fractional mean centroids; rounded
+        // centroids produced log2(0) codelength infinities that stalled the
+        // GLA refinement on noisy data (one dominant class + small leftovers).
         GLAConfig config = FastClassifyParametersForm.defaults().toConfig(32);
 
-        assertTrue(config.rounded());
+        assertFalse(config.rounded());
     }
 
     @Test
-    void toConfigMapsKStopWhenToMaxClusters() {
+    void toConfigMapsKStopWhenToStagnationThreshold() {
         FastClassifyParametersForm form = new FastClassifyParametersForm(
                 "test", false, 8, false, 0.1);
 
         GLAConfig config = form.toConfig(32);
 
+        // C's -S is the "stop if no improvement in XX classes" counter;
+        // Split-GLA reads it from kstopwhen and keeps kcStopWhen in sync.
         assertEquals(8, config.kstopwhen());
+        assertEquals(8, config.kcStopWhen());
     }
 
     @Test

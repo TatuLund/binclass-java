@@ -40,6 +40,7 @@ import org.binclass.ui.MultiFileMemoryBuffer;
  * resolution and event-driven model updates described in
  * {@code docs/WebUI.PRD.md} §1.6 — the UI-free half of the MVVM pattern.
  */
+@SuppressWarnings("null")
 class GlaViewModelTest {
 
     private final GlaViewModel viewModel = new GlaViewModel();

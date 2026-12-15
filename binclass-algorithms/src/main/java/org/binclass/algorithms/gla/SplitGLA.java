@@ -54,6 +54,14 @@ public final class SplitGLA {
 
     private static final String VECTOR_SET_MUST_NOT_BE_NULL = "VectorSet must not be null";
 
+    /**
+     * Default split-GLA stagnation threshold: the number of consecutive
+     * non-improving steps C's {@code kstopwhen} global allows before
+     * {@code split_gla()} stops (default 10, see {@code vars.c}; exposed as the
+     * {@code -S} flag meaning "stop if no improvement in XX classes").
+     */
+    public static final int DEFAULT_KSTOPWHEN = 10;
+
     private static final Logger logger = LoggerFactory
             .getLogger(SplitGLA.class);
 
@@ -117,11 +125,12 @@ public final class SplitGLA {
      * curve, the progress log and the partition tab while the search runs.
      * </p>
      * <p>
-     * Note on the loop bound: C stops purely on the stagnation counter
-     * ({@code while (kc < kstopwhen)}); this port additionally honours
-     * {@code config.kstopwhen()} as the maximum cluster count (the Web UI's
-     * documented {@code -S} semantics) and {@code config.kcStopWhen()} as the
-     * stagnation threshold (C's {@code kstopwhen} role, {@code -W} flag).
+     * Note on the loop bound: exactly as in C ({@code while (kc <
+     * kstopwhen)}), the search runs until the SC stagnation counter reaches
+     * {@code config.kstopwhen()}; there is no maximum-cluster cap beyond the
+     * vector count itself. Reading {@code -S} as a cluster-count ceiling would
+     * stop still-improving searches too early and yield partitions with too few
+     * classes (the historical mis-port of this flag).
      * </p>
      *
      * @param vectors
@@ -185,6 +194,7 @@ public final class SplitGLA {
      * C's {@code split_gla()} prologue: the {@code scmin} and {@code scs}
      * sentinels and the deterministic one-cluster evaluation.
      */
+    @SuppressWarnings("java:S6665")
     private static final class SearchState {
         private final VectorSet vectors;
         private final GLAConfig config;
@@ -281,7 +291,14 @@ public final class SplitGLA {
         int kc = 0; // stagnation counter (C's kc)
         double scm = st.baseline; // C: scm = sc after the k=1 evaluation
 
-        for (int k = 2; k <= st.config.kstopwhen() && k < st.vectorCount; k++) {
+        // C split_gla() loops "while (kc < kstopwhen)": SC stagnation on
+        // config.kstopwhen() is the ONLY exit besides the vector count, past
+        // which a partition cannot usefully split further. The old port also
+        // capped k at config.kstopwhen() itself, mistaking C's "stop if no
+        // improvement in XX classes" flag for a maximum cluster count and
+        // cutting improving searches short with too few clusters.
+        for (int k = 2; kc < st.config.kstopwhen()
+                && k < st.vectorCount; k++) {
             if (Thread.currentThread().isInterrupted()) {
                 return;
             }
@@ -316,9 +333,6 @@ public final class SplitGLA {
             kc = updateBest(st,
                     new Evaluated(k, kActual, sc, partition, centroids), scm,
                     kc);
-            if (kc < 0) {
-                return; // stagnation or bound reached (C loop exit)
-            }
             scm = Math.min(scm, sc);
 
             // C: wp = point_worst_class(P, C); split the worst class.
@@ -330,6 +344,7 @@ public final class SplitGLA {
                 kc++; // an unsplitable cluster counts as a stalled step
             }
         }
+        logger.debug("Stagnation or vector-count bound reached at kc={}", kc);
     }
 
     /**
@@ -355,8 +370,10 @@ public final class SplitGLA {
      * @param kc
      *            the current stagnation counter, carried over from previous
      *            iterations (C's {@code kc})
-     * @return the updated stagnation counter, or {@code -1} when the loop
-     *         should stop (stagnation limit or cluster bound reached)
+     * @return the updated stagnation counter (reset to 0 on any improvement,
+     *         incremented otherwise), mirroring C's bookkeeping; the
+     *         stagnation-based loop exit itself lives in the caller's loop
+     *         condition ({@code kc < config.kstopwhen()})
      */
     private static int updateBest(SearchState st, Evaluated eval, double scm,
             int kc) {
@@ -374,10 +391,6 @@ public final class SplitGLA {
             kc = 0;
         } else {
             kc++;
-        }
-        if (kc >= st.config.kcStopWhen() || eval.k() + 1 >= st.vectorCount) {
-            logger.debug("Stagnation detected at k={}, stopping", eval.k());
-            return -1;
         }
         return kc;
     }
@@ -611,15 +624,18 @@ public final class SplitGLA {
         BinaryVector xBest = null;
         BinaryVector yBest = null;
 
-        // O(n²) exhaustive search for maximum Hamming distance pair
+        // O(n²) exhaustive search for maximum Hamming distance pair. C's
+        // nested loops assign *y to the OUTER-loop vector and *x to the
+        // INNER-loop one ("*y = c1; *x = c2;"); the same orientation is kept
+        // here so that seeded centroid roles match the original on ties.
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
                 if (i != j) {
                     int d = DistanceCalculator.hammingDistanceVectors(
                             allVectors[i], allVectors[j]);
                     if (d >= dm) {
-                        xBest = allVectors[i];
-                        yBest = allVectors[j];
+                        yBest = allVectors[i]; // C: *y = c1 (outer)
+                        xBest = allVectors[j]; // C: *x = c2 (inner)
                         dm = d;
                     }
                 }

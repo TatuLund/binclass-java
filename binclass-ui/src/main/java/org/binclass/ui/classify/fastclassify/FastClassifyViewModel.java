@@ -73,7 +73,7 @@ public final class FastClassifyViewModel
     /** Parameter signals bound two-way to the form fields by the view. */
     private final ValueSignal<Boolean> useAbsMatch = new ValueSignal<>(false);
     private final ValueSignal<Integer> kStopWhen = new ValueSignal<>(
-            GLAConfig.DEFAULT.kstopwhen());
+            SplitGLA.DEFAULT_KSTOPWHEN);
     private final ValueSignal<Boolean> jeffreysPrior = new ValueSignal<>(false);
     private final ValueSignal<Double> epsilon = new ValueSignal<>(
             GLAConfig.DEFAULT.epsilon());
@@ -422,7 +422,7 @@ public final class FastClassifyViewModel
         data.set(null);
         statusText.set("");
         useAbsMatch.set(false);
-        kStopWhen.set(GLAConfig.DEFAULT.kstopwhen());
+        kStopWhen.set(SplitGLA.DEFAULT_KSTOPWHEN);
         jeffreysPrior.set(false);
         epsilon.set(GLAConfig.DEFAULT.epsilon());
         uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));

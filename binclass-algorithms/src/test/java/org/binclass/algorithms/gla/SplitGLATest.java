@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Unit tests for {@link SplitGLA}.
  */
+@SuppressWarnings("null")
 class SplitGLATest {
 
     @Test
@@ -608,6 +609,31 @@ class SplitGLATest {
     }
 
     @Test
+    void testKstopWhenIsStagnationThresholdNotClusterCap() {
+        // C split_gla() loops "while (kc < kstopwhen)": -S counts consecutive
+        // non-improving steps, it does NOT cap the cluster count. The earlier
+        // port capped k at config.kstopwhen(), so a small -S truncated
+        // improving searches at that many clusters ("too few classes" bug).
+        VectorSet vectors = noisyDistinctClusters(6, 15);
+
+        GLAConfig tight = new GLAConfig(GLAConfig.DEFAULT.epsilon(), 1.8, 1,
+                1, 1, 0, 1000, 0, vectors.size(), 3, 3, false, false, false,
+                false, false, false, 0.0, false, 1, 1, false, false, false,
+                false, false, true, false);
+
+        double[] scmin = new double[1];
+        double[] scs = new double[vectors.size() + 1];
+        Partition result = SplitGLA.splitGLA(vectors, scmin, scs, tight);
+
+        // With a hard cap the search could never exceed k=3; as a stagnation
+        // threshold it must keep going while SC improves and uncover more
+        // than three of the six planted clusters.
+        assertTrue(result.size() > 3,
+                "kstopwhen=3 must not cap the cluster count at 3 (found "
+                        + result.size() + ")");
+    }
+
+    @Test
     void testFewerThanTwoVectorsReturnsSingleCluster() {
         // C split_gla() guards s < 2. A one-vector set must return a
         // single-cluster partition without seeding or splitting.
@@ -636,6 +662,54 @@ class SplitGLATest {
             }
             for (int i = 0; i < sizePerCluster; i++) {
                 vectors.addElement(new BinaryVector(el.clone(), vectorLength));
+            }
+        }
+        return vectors;
+    }
+
+    /**
+     * Builds {@code clusterCount} distinct planted clusters of noisy random
+     * binary vectors of length 32, so the stochastic complexity keeps improving
+     * well past small cluster counts. Deterministic: seeds the RNG and rejects
+     * base patterns closer than 8 Hamming bits apart.
+     */
+    private static VectorSet noisyDistinctClusters(int clusterCount,
+            int sizePerCluster) {
+        int l = 32;
+        Random rnd = new Random(99);
+        int[][] patterns = new int[clusterCount][l];
+        for (int c = 0; c < clusterCount; c++) {
+            while (true) {
+                for (int b = 0; b < l; b++) {
+                    patterns[c][b] = rnd.nextInt(2);
+                }
+                boolean distinct = true;
+                for (int p = 0; p < c && distinct; p++) {
+                    int d = 0;
+                    for (int b = 0; b < l; b++) {
+                        if (patterns[p][b] != patterns[c][b]) {
+                            d++;
+                        }
+                    }
+                    if (d < 8) {
+                        distinct = false;
+                    }
+                }
+                if (distinct) {
+                    break;
+                }
+            }
+        }
+        VectorSet vectors = new VectorSet();
+        for (int[] pattern : patterns) {
+            for (int i = 0; i < sizePerCluster; i++) {
+                int[] el = pattern.clone();
+                for (int b = 0; b < l; b++) {
+                    if (rnd.nextDouble() < 0.08) {
+                        el[b] = 1 - el[b];
+                    }
+                }
+                vectors.addElement(new BinaryVector(el, l));
             }
         }
         return vectors;

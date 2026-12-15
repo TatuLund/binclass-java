@@ -20,6 +20,7 @@ import org.binclass.algorithms.core.VectorSet;
  * in-memory vector construction described in {@code docs/WebUI.PRD.md} §3.1 —
  * the reusable loader shared by every GLA-style display.
  */
+@SuppressWarnings("null")
 class UploadedDataLoaderTest {
 
     /** Header matching the repo sample format: vecoffs=23, veclen=47. */

@@ -24,6 +24,7 @@ import org.binclass.components.graph.GraphModel;
  * never-scored sentinel turns into an empty CSV cell or {@code Infinity} in the
  * table.
  */
+@SuppressWarnings("null")
 class FunctionViewTranslatorTest {
 
     /** A two-row curve with one unscored measure. */

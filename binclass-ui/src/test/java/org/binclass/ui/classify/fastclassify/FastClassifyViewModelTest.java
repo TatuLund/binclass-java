@@ -37,6 +37,7 @@ import org.binclass.ui.MultiFileMemoryBuffer;
  * split-GLA config build and event-driven model updates described in
  * {@code docs/WebUI.PRD.md} §7.2 — the UI-free half of the MVVM pattern.
  */
+@SuppressWarnings("null")
 class FastClassifyViewModelTest {
 
     private final FastClassifyViewModel viewModel = new FastClassifyViewModel();
@@ -292,14 +293,16 @@ class FastClassifyViewModelTest {
     }
 
     @Test
-    void splitGlaConfigBuildsRoundedCentroidsAndMaxClusters() {
+    void splitGlaConfigBuildsFractionalCentroidsAndStagnationThreshold() {
         FastClassifyParametersForm form = new FastClassifyParametersForm(
                 "test", true, 8, true, 0.1);
         viewModel.setForm(form);
 
         GLAConfig config = form.toConfig(vectors(6, 3).size());
 
-        assertTrue(config.rounded());
+        // C's split-GLA clusters with fractional mean centroids; rounded=true
+        // produced log2(0) codelength infinities that stalled GLA refinement.
+        assertFalse(config.rounded());
         assertEquals(8, config.kstopwhen());
         assertTrue(config.jeffreysPrior());
     }

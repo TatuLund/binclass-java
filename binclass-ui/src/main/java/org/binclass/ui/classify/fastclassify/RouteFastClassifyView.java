@@ -234,7 +234,8 @@ public class RouteFastClassifyView extends VerticalLayout
                 "Seed the split with an absolute worst-matching vector pair.");
         kStopWhenField.setLabel("kstop-when (-S)");
         kStopWhenField.setTooltipText(
-                "Maximum cluster count to search for before stopping.");
+                "Stop the search when no improvement is seen for this many "
+                        + "consecutive cluster counts (default 10).");
         epsilonField.setLabel(EPSILON_LABEL);
         epsilonField.setTooltipText(
                 "Convergence threshold in the open interval (0, 0.5).");
