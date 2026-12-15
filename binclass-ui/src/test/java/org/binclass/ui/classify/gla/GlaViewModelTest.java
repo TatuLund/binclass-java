@@ -28,6 +28,7 @@ import org.binclass.algorithms.eventbus.EventBus;
 import org.binclass.algorithms.gla.AutomaticSearch;
 import org.binclass.algorithms.gla.GLAConfig;
 import org.binclass.algorithms.gla.RangeSearch;
+import org.binclass.algorithms.gla.SearchType;
 import org.binclass.components.graph.GraphModel;
 import org.binclass.components.graph.GraphPoint;
 import org.binclass.components.tree.TreeModel;
@@ -333,7 +334,8 @@ class GlaViewModelTest {
         viewModel.uploadValid().update(
                 _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
         viewModel.run();
-        // kstopwhen-only (default) resolves to AUTO, so the bar animates.
+        // The default mode is the automatic SC minimizer, whose end cluster
+        // count is unknown, so the bar animates.
         assertTrue(viewModel.progressIndeterminate().peek());
     }
 
@@ -348,13 +350,13 @@ class GlaViewModelTest {
                 GLAConfig.DEFAULT.distanceType(),
                 0, GLAConfig.DEFAULT.heuristicCount(),
                 GLAConfig.DEFAULT.safetyLimit(), GLAConfig.DEFAULT.iterBase(),
-                "");
+                "", SearchType.NAUTO);
         viewModel.setData(vectors(6, 3));
         viewModel.setForm(form);
         viewModel.uploadValid().update(
                 _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
         viewModel.run();
-        // A fixed kstop resolves to NAUTO, so the bar reports a fraction.
+        // The explicitly selected range-search mode reports a fraction.
         assertFalse(viewModel.progressIndeterminate().peek());
     }
 }

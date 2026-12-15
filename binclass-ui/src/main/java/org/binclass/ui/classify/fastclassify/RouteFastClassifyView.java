@@ -214,6 +214,10 @@ public class RouteFastClassifyView extends VerticalLayout
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("fclassify-params");
         uploader.setId("uploader-fclassify");
         uploader.setMaxFiles(2);
@@ -259,7 +263,8 @@ public class RouteFastClassifyView extends VerticalLayout
         paramsForm.add(uploader, useAbsMatchField, kStopWhenField,
                 jeffreysPriorField, epsilonField);
 
-        paramsForm.setColspan(uploader, 3);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     private void buildTabs() {

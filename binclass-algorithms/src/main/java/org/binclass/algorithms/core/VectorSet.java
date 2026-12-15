@@ -126,6 +126,38 @@ public final class VectorSet implements Iterable<BinaryVector> {
     }
 
     /**
+     * Returns the number of distinct bit patterns in this set. The set is
+     * identity-based ({@link IdentityHashMap}), so it may hold several vectors
+     * with equal bits but different identifiers (strain); since two vectors
+     * with the same bit pattern can never be told apart by assignment, they
+     * cannot form separate clusters and the distinct-pattern count bounds the
+     * useful cluster count. Note that this deliberately compares only the bit
+     * values and the missing-value mask — not {@link BinaryVector#equals},
+     * which also includes identity fields such as the strain.
+     *
+     * @return the number of distinct bit patterns
+     */
+    public int uniqueSize() {
+        java.util.HashSet<String> patterns = new java.util.HashSet<>();
+        for (BinaryVector bv : elements.keySet()) {
+            int[] el = bv.getEl();
+            // Encode every position in order, 'x' for missing, so distinct
+            // lengths/positions never fold together (a packed int mask would
+            // wrap around beyond 32 positions).
+            StringBuilder key = new StringBuilder(bv.getLength() * 2);
+            for (int i = 0; i < bv.getLength(); i++) {
+                if (bv.isMissing(i)) {
+                    key.append('x');
+                } else {
+                    key.append(el[i] == 1 ? '1' : '0');
+                }
+            }
+            patterns.add(key.toString());
+        }
+        return patterns.size();
+    }
+
+    /**
      * Returns the length (number of bits) of vectors in this set.
      * <p>
      * Assumes all vectors in the set have the same length. Iterates through the

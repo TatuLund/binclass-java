@@ -119,6 +119,10 @@ public class RouteCutView extends VerticalLayout {
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("cut-params");
         uploader.setId("cut-uploader");
         uploader.setMaxFiles(3);
@@ -159,7 +163,8 @@ public class RouteCutView extends VerticalLayout {
                 kStart1Field, analyseIntField,
                 kStart2Field, deltaField);
         // The uploader spans the full form width so all files sit on one row.
-        paramsForm.setColspan(uploader, 2);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     private void bindSignals() {

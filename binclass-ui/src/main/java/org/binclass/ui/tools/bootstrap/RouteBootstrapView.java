@@ -248,6 +248,10 @@ public class RouteBootstrapView extends VerticalLayout
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("bootstrap-params");
         uploader.setId("bootstrap-uploader");
         uploader.setMaxFiles(2);
@@ -337,7 +341,8 @@ public class RouteBootstrapView extends VerticalLayout
                 epsilonField, bootstrapIField, distanceTypeSelect,
                 centroidTypeSelect, jeffreysPriorField, classWeightsField);
 
-        paramsForm.setColspan(uploader, 3);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     /**

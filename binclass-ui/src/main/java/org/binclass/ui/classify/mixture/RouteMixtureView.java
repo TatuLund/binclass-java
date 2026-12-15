@@ -198,6 +198,10 @@ public class RouteMixtureView extends VerticalLayout
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("mixture-params");
         uploader.setId("uploader-mixture");
         uploader.setMaxFiles(2);
@@ -245,7 +249,8 @@ public class RouteMixtureView extends VerticalLayout
         paramsForm.add(uploader, epsilonField, mixtureClassesField,
                 sampleMixtureField, jeffreysPriorField);
 
-        paramsForm.setColspan(uploader, 3);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     private void buildTabs() {

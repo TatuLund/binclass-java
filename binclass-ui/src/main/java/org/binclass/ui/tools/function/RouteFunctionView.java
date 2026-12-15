@@ -104,6 +104,10 @@ public class RouteFunctionView extends VerticalLayout {
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("function-params");
         uploader.setId("function-uploader");
         uploader.setMaxFiles(3);
@@ -156,7 +160,8 @@ public class RouteFunctionView extends VerticalLayout {
 
         paramsForm.add(uploader, classWeightsField, distanceTypeSelect);
         // The uploader spans the full form width so all files sit on one row.
-        paramsForm.setColspan(uploader, 2);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     /** Restores the fully initial state used by the New search action. */

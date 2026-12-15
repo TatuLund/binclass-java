@@ -23,6 +23,12 @@ class GlaParametersFormTest {
     /** Builds a form with sensible defaults for the given overrides. */
     private static GlaParametersForm form(int kStart, int kStop, int maxIter,
             String centroidFile) {
+        return form(kStart, kStop, maxIter, centroidFile, SearchType.AUTO);
+    }
+
+    /** Builds a form with an explicit search mode for inference-style tests. */
+    private static GlaParametersForm form(int kStart, int kStop, int maxIter,
+            String centroidFile, SearchType searchMode) {
         return new GlaParametersForm(
                 "test",
                 kStart,
@@ -48,7 +54,8 @@ class GlaParametersFormTest {
                 GLAConfig.DEFAULT.heuristicCount(),
                 GLAConfig.DEFAULT.safetyLimit(),
                 GLAConfig.DEFAULT.iterBase(),
-                centroidFile);
+                centroidFile,
+                searchMode);
     }
 
     @Test
@@ -59,41 +66,25 @@ class GlaParametersFormTest {
         assertEquals(0, form.kStop());
         assertEquals(GLAConfig.DEFAULT.epsilon(), form.epsilon());
         assertEquals(GLAConfig.DEFAULT.distanceType(), form.distanceType());
+        assertEquals(SearchType.AUTO, form.searchMode());
     }
 
     @Test
-    void automaticSearchWhenNoRangeOrIterations() {
-        GlaParametersForm form = form(1, 0, 0, "");
+    void searchTypeReflectsExplicitlySelectedMode() {
+        // The mode is no longer inferred from which flags happen to be set:
+        // kstart, kstop and maxIter below would all have suggested a range
+        // search under the old inference rule.
+        GlaParametersForm form = form(3, 5, 100, "", SearchType.AUTO);
 
         assertEquals(SearchType.AUTO, form.determineSearchType());
+        assertEquals(SearchType.AUTO, form.searchMode());
     }
 
     @Test
-    void rangeSearchWhenKStartExceedsOne() {
-        GlaParametersForm form = form(3, 0, 0, "");
+    void rangeSearchWhenRangeModeSelected() {
+        GlaParametersForm form = form(3, 0, 0, "", SearchType.NAUTO);
 
         assertEquals(SearchType.NAUTO, form.determineSearchType());
-    }
-
-    @Test
-    void rangeSearchWhenKStopSet() {
-        GlaParametersForm form = form(1, 5, 0, "");
-
-        assertEquals(SearchType.NAUTO, form.determineSearchType());
-    }
-
-    @Test
-    void rangeSearchWhenMaxIterPositive() {
-        GlaParametersForm form = form(1, 0, 100, "");
-
-        assertEquals(SearchType.NAUTO, form.determineSearchType());
-    }
-
-    @Test
-    void lcentSearchWhenCentroidFilePresent() {
-        GlaParametersForm form = form(1, 0, 0, "centroids.txt");
-
-        assertEquals(SearchType.LCENT, form.determineSearchType());
     }
 
     @Test
@@ -123,7 +114,8 @@ class GlaParametersFormTest {
                 8,
                 1000,
                 3,
-                "centroids.txt");
+                "centroids.txt",
+                SearchType.AUTO);
 
         GLAConfig config = form.toConfig(42);
 
@@ -155,7 +147,7 @@ class GlaParametersFormTest {
                 false, 0.0, false, false, GLAConfig.DEFAULT.distanceType(), 0,
                 GLAConfig.DEFAULT.heuristicCount(),
                 GLAConfig.DEFAULT.safetyLimit(),
-                GLAConfig.DEFAULT.iterBase(), "");
+                GLAConfig.DEFAULT.iterBase(), "", SearchType.AUTO);
 
         assertThrows(IllegalArgumentException.class, () -> form.toConfig(10));
     }
@@ -171,7 +163,7 @@ class GlaParametersFormTest {
                 false, 0.0, false, false, GLAConfig.DEFAULT.distanceType(), 0,
                 GLAConfig.DEFAULT.heuristicCount(),
                 GLAConfig.DEFAULT.safetyLimit(),
-                GLAConfig.DEFAULT.iterBase(), "");
+                GLAConfig.DEFAULT.iterBase(), "", SearchType.AUTO);
 
         // A bare decreasing-epsilon value passes validation unchanged.
         assertEquals(0.6, form.toConfig().epsilon());

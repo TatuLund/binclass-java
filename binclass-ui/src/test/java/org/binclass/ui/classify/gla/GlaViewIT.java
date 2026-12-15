@@ -54,9 +54,12 @@ class GlaViewIT extends ComponentIT {
         assertThat(page.locator("#gla-params")).isVisible();
         assertThat(page.locator("#uploader-gla")).isVisible();
 
-        // Search-range controls.
-        assertThat(page.locator("#k-start")).isVisible();
-        assertThat(page.locator("#k-stop")).isVisible();
+        // Search-strategy selector and the automatic mode's when-to-stop
+        // bounds. The k-range slider is only shown in range-search mode.
+        assertThat(page.locator("#search-mode")).isVisible();
+        assertThat(page.locator("#kstop-when")).isVisible();
+        assertThat(page.locator("#kc-stop-when")).isVisible();
+        assertThat(page.locator("#k-range")).isHidden();
         assertThat(page.locator("#maxiter")).isVisible();
         assertThat(page.locator("#epsilon")).isVisible();
         assertThat(page.locator("#decreasing-eps")).isVisible();
@@ -88,8 +91,8 @@ class GlaViewIT extends ComponentIT {
     void glaViewRendersDefaultParameters() throws Exception {
         openPage(TEST_ROUTE);
 
-        // The default form seeds the range fields with sensible values.
-        assertThat(page.locator("#k-start")).isVisible();
+        // The default form seeds the search-mode controls with sensible values.
+        assertThat(page.locator("#search-mode")).isVisible();
         assertThat(page.locator("#epsilon")).isVisible();
 
         // Upload the bundled header/data pair so canRun() becomes true and Run

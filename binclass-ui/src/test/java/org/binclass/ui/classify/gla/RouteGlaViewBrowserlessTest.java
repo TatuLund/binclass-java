@@ -12,6 +12,9 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.select.Select;
+import com.vaadin.flow.component.slider.IntegerRangeSlider;
+import com.vaadin.flow.component.slider.IntegerRangeSliderValue;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.upload.Upload;
@@ -28,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 
+import org.binclass.algorithms.gla.SearchType;
 import org.binclass.ui.NewSearchSupport;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.InfiniteCentroids;
@@ -150,11 +154,15 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         GlaViewModel vm = viewModel(view);
         Button run = find(Button.class).withId("run-gla").single();
 
-        // A fixed lower bound near the vector count makes the range search
-        // evaluate only a couple of cluster counts.
-        IntegerField kStart = find(
-                IntegerField.class).withId("k-start").single();
-        kStart.setValue(99);
+        // A narrow slider window near the top of the k-range makes the range
+        // search evaluate only a couple of cluster counts.
+        find(Select.class).withId("search-mode").single()
+                .setValue(SearchType.NAUTO);
+        IntegerRangeSlider slider = find(
+                IntegerRangeSlider.class).withId("k-range").single();
+        int stop = vm.maxK().peek();
+        slider.setValue(new IntegerRangeSliderValue(Math.max(1, stop - 2),
+                stop));
         runPendingSignalsTasks();
 
         test(run).click();
@@ -184,34 +192,44 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         assertFalse(test(run).isUsable());
     }
 
+    /**
+     * The mode select toggles which range controls are visible: automatic mode
+     * shows the {@code -S}/{@code -W} bounds and hides the slider, range-search
+     * mode does the opposite. Switching back also pushes the selection into the
+     * view model.
+     */
     @Test
-    void kstopAndKstopwhenMutuallyExclusiveDisablesRun() throws Exception {
-        RouteGlaView view = loadedView();
-        Button run = find(Button.class).withId("run-gla").single();
+    void modeSelectTogglesRangeControlsVisibility() throws Exception {
+        RouteGlaView view = navigate(RouteGlaView.class);
+        GlaViewModel vm = viewModel(view);
 
-        IntegerField kStop = find(IntegerField.class).withId("k-stop").single();
+        Select<SearchType> mode = find(Select.class)
+                .withId("search-mode").single();
+        // find() only returns visible components, so the slider — hidden in
+        // the default automatic mode — must be grabbed by reflection.
+        Field sliderField = RouteGlaView.class.getDeclaredField("kRangeSlider");
+        sliderField.setAccessible(true);
+        IntegerRangeSlider slider = (IntegerRangeSlider) sliderField
+                .get(view);
         IntegerField kStopWhen = find(
                 IntegerField.class).withId("kstop-when").single();
-        String message = "kstop (-s) and kstopwhen (-S) are mutually exclusive.";
+        IntegerField kcStopWhen = find(
+                IntegerField.class).withId("kc-stop-when").single();
 
-        // Setting both range bounds to a positive value marks both fields
-        // invalid with the mutual-exclusion message and disables Run.
-        kStop.setValue(3);
-        kStopWhen.setValue(5);
+        // Default automatic mode: slider hidden, when-to-stop bounds visible.
         runPendingSignalsTasks();
+        assertEquals(SearchType.AUTO, vm.searchMode().peek());
+        assertFalse(slider.isVisible());
+        assertTrue(kStopWhen.isVisible());
+        assertTrue(kcStopWhen.isVisible());
 
-        assertTrue(kStop.isInvalid());
-        assertEquals(message, kStop.getErrorMessage());
-        assertTrue(kStopWhen.isInvalid());
-        assertEquals(message, kStopWhen.getErrorMessage());
-        assertFalse(test(run).isUsable());
-
-        // Clearing one bound restores validity and re-enables Run.
-        kStop.setValue(0);
+        // Range-search mode flips the visibility and syncs the two-way bind.
+        mode.setValue(SearchType.NAUTO);
         runPendingSignalsTasks();
-        assertFalse(kStop.isInvalid());
-        assertEquals("", kStop.getErrorMessage());
-        assertTrue(test(run).isUsable());
+        assertEquals(SearchType.NAUTO, vm.searchMode().peek());
+        assertTrue(slider.isVisible());
+        assertFalse(kStopWhen.isVisible());
+        assertFalse(kcStopWhen.isVisible());
     }
 
     @Test
@@ -242,16 +260,25 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
     }
 
     @Test
-    void kStartGreaterThanOneStillRunsSearch() throws Exception {
+    void sliderSelectedRangeStillRunsSearch() throws Exception {
         RouteGlaView view = loadedView();
         GlaViewModel vm = viewModel(view);
         Button run = find(Button.class).withId("run-gla").single();
 
-        // A fixed lower bound selects range search; Run must still start it.
-        IntegerField kStart = find(
-                IntegerField.class).withId("k-start").single();
-        kStart.setValue(3);
+        // Selecting range-search mode and a slider window keeps Run usable;
+        // clicking it must start the search.
+        find(Select.class).withId("search-mode").single()
+                .setValue(SearchType.NAUTO);
+        IntegerRangeSlider slider = find(
+                IntegerRangeSlider.class).withId("k-range").single();
+        int stop = vm.maxK().peek();
+        slider.setValue(new IntegerRangeSliderValue(
+                Math.max(1, stop - 2), stop));
         runPendingSignalsTasks();
+        assertEquals(Math.max(1, stop - 2), vm.kStart().peek(),
+                "slider start reaches the source of truth");
+        assertEquals(stop, vm.kStop().peek(),
+                "slider end reaches the source of truth");
         assertTrue(test(run).isUsable());
 
         test(run).click();
@@ -378,10 +405,9 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
     void newSearchRestoresInitialFormState() throws Exception {
         RouteGlaView view = loadedView();
         GlaViewModel vm = viewModel(view);
-        IntegerField field = find(IntegerField.class)
-                .withId("k-start").single();
-        var original = field.getValue();
-        field.setValue(original + 2);
+        // Deviate from the default mode; New search must snap it back.
+        find(Select.class).withId("search-mode").single()
+                .setValue(SearchType.NAUTO);
         runPendingSignalsTasks();
 
         // New search lives in the Summary tab content, and the
@@ -410,8 +436,12 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
                 "New search discards the uploaded data");
         assertFalse(vm.uploadValid().peek().valid(),
                 "New search invalidates the buffered upload");
-        assertEquals(original, field.getValue(),
-                "New search restores the form default");
+        assertEquals(SearchType.AUTO, vm.searchMode().peek(),
+                "New search restores the default search mode");
+        assertTrue(
+                find(IntegerField.class).withId("kstop-when").single()
+                        .isVisible(),
+                "New search returns to automatic mode's field visibility");
         assertFalse(test(find(Button.class).withId("run-gla").single())
                 .isUsable(),
                 "New search disables Run until files are uploaded again");
@@ -429,10 +459,16 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         GlaViewModel vm = viewModel(view);
 
         // Start a run first: the Run click is what enables the New search
-        // button. Then force the in-flight state (no waiting for the real
-        // task) so the click opens the confirmation dialog deterministically.
+        // button. Wait for the tiny-fixture search's worker thread to finish —
+        // its finally block clears running asynchronously — then force the
+        // in-flight state, so no background completion can flip the flag back
+        // to false mid-test.
         test(find(Button.class).withId("run-gla").single()).click();
         runPendingSignalsTasks();
+        for (int i = 0; i < 500
+                && Boolean.TRUE.equals(vm.running().peek()); i++) {
+            Thread.sleep(2);
+        }
         vm.running().set(true);
         test(find(Button.class).withId("new-search").single()).click();
         runPendingSignalsTasks();

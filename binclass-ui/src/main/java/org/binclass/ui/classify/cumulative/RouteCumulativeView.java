@@ -218,6 +218,10 @@ public class RouteCumulativeView extends VerticalLayout
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("cumulative-params");
         uploader.setId("uploader-cumulative");
         uploader.setMaxFiles(2);
@@ -297,7 +301,8 @@ public class RouteCumulativeView extends VerticalLayout
                 featureSigCheckbox, saveByPfCheckbox, noNewClassesCheckbox,
                 inOrderCheckbox, epsilonField);
 
-        paramsForm.setColspan(uploader, 3);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     /**

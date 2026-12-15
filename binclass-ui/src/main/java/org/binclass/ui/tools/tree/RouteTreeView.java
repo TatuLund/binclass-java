@@ -105,6 +105,10 @@ public class RouteTreeView extends VerticalLayout {
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("tree-params");
         uploader.setId("tree-uploader");
         uploader.setMaxFiles(2);
@@ -145,7 +149,8 @@ public class RouteTreeView extends VerticalLayout {
 
         paramsForm.add(uploader, useHellingerSelect, jeffreysPriorField);
         // The uploader spans the full form width so both files sit on one row.
-        paramsForm.setColspan(uploader, 2);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     private void bindSignals() {

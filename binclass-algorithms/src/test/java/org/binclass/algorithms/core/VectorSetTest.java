@@ -46,6 +46,41 @@ class VectorSetTest {
     }
 
     @Test
+    void testUniqueSizeDeduplicatesByIdenticalBitPatterns() {
+        VectorSet set = new VectorSet();
+        int[] bits1 = { 0, 1 };
+        int[] bits2 = { 1, 0 };
+
+        set.addElement(new BinaryVector(bits1, 2, 2, 0, "S1"));
+        // Same bit pattern but a different strain: equals() treats them as
+        // distinct (identity-based fields), uniqueSize() must still collapse
+        // them because identical patterns cannot form separate clusters.
+        set.addElement(new BinaryVector(bits1, 2, 2, 0, "S2"));
+        set.addElement(new BinaryVector(bits2, 2, 2, 0, "S3"));
+
+        assertEquals(3, set.size());
+        assertEquals(2, set.uniqueSize());
+    }
+
+    @Test
+    void testUniqueSizeTreatsDifferentMissingMasksAsDistinct() {
+        VectorSet set = new VectorSet();
+        int[] bits = { 1 };
+
+        set.addElement(new BinaryVector(bits, 0, 1, 0, "S1"));
+        // Bit i missing is flagged via the mask; a pattern with and without
+        // the missing flag is a different observable content.
+        set.addElement(new BinaryVector(bits, 1, 1, 0, "S2"));
+
+        assertEquals(2, set.uniqueSize());
+    }
+
+    @Test
+    void testUniqueSizeOfEmptySet() {
+        assertEquals(0, new VectorSet().uniqueSize());
+    }
+
+    @Test
     void testRemoveElement() {
         VectorSet set = new VectorSet();
 

@@ -12,6 +12,9 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.select.Select;
+import com.vaadin.flow.component.slider.IntegerRangeSlider;
+import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.upload.Upload;
@@ -29,6 +32,7 @@ import com.vaadin.browserless.BrowserlessTest;
 import com.vaadin.browserless.ViewPackages;
 
 import org.binclass.ui.NewSearchSupport;
+import org.binclass.algorithms.gla.SearchType;
 import org.binclass.algorithms.core.BinaryVector;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.core.Partition;
@@ -148,6 +152,47 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
         // No data loaded and the upload set is not validated yet, so Run stays
         // disabled even though the form itself is valid.
         assertFalse(test(run).isUsable());
+    }
+
+    /**
+     * The mode select toggles which range controls are visible: automatic mode
+     * shows the {@code -S}/{@code -W} bounds and hides the slider, range-search
+     * mode does the opposite. Switching also pushes the selection into the view
+     * model.
+     */
+    @Test
+    void modeSelectTogglesRangeControlsVisibility() throws Exception {
+        RouteLocalSearchView view = navigate(RouteLocalSearchView.class);
+        LocalSearchViewModel vm = viewModel(view);
+
+        Select<SearchType> mode = find(Select.class)
+                .withId("search-mode").single();
+        // find() only returns visible components, so the slider — hidden in
+        // the default automatic mode — must be grabbed by reflection.
+        Field sliderField = RouteLocalSearchView.class
+                .getDeclaredField("kRangeSlider");
+        sliderField.setAccessible(true);
+        IntegerRangeSlider slider = (IntegerRangeSlider) sliderField
+                .get(view);
+        IntegerField kStopWhen = find(
+                IntegerField.class).withId("kstop-when").single();
+        IntegerField kcStopWhen = find(
+                IntegerField.class).withId("kc-stop-when").single();
+
+        // Default automatic mode: slider hidden, when-to-stop bounds visible.
+        runPendingSignalsTasks();
+        assertEquals(SearchType.AUTO, vm.searchMode().peek());
+        assertFalse(slider.isVisible());
+        assertTrue(kStopWhen.isVisible());
+        assertTrue(kcStopWhen.isVisible());
+
+        // Range-search mode flips the visibility and syncs the two-way bind.
+        mode.setValue(SearchType.NAUTO);
+        runPendingSignalsTasks();
+        assertEquals(SearchType.NAUTO, vm.searchMode().peek());
+        assertTrue(slider.isVisible());
+        assertFalse(kStopWhen.isVisible());
+        assertFalse(kcStopWhen.isVisible());
     }
 
     /**

@@ -25,6 +25,8 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.shared.Tooltip;
+import com.vaadin.flow.component.slider.IntegerRangeSlider;
+import com.vaadin.flow.component.slider.IntegerRangeSliderValue;
 import com.vaadin.flow.component.upload.Upload;
 import com.vaadin.flow.server.streams.UploadHandler;
 import com.vaadin.flow.component.tabs.TabSheet;
@@ -80,9 +82,19 @@ public class RouteGlaView extends VerticalLayout
     private final FormLayout paramsForm = new FormLayout();
     private final MultiFileMemoryBuffer memoryBuffer = new MultiFileMemoryBuffer();
     private final Upload uploader = new Upload(createUploadHandler());
-    private final IntegerField kStartField = new IntegerField(
-            "kstart (-b)");
-    private final IntegerField kStopField = new IntegerField("kstop (-s)");
+    /**
+     * Explicit search-strategy selector: automatic SC minimizer (with
+     * kstopwhen/kcStopWhen bounds) or range search over the slider-selected
+     * k-range. Toggles which range controls are visible below.
+     */
+    private final Select<SearchType> searchModeSelect = new Select<>();
+    /**
+     * Single compact two-thumb control replacing the separate kstart (-b) and
+     * kstop (-s) fields, used only in range-search mode. Its upper bound tracks
+     * the loaded dataset's distinct-vector count.
+     */
+    private final IntegerRangeSlider kRangeSlider = new IntegerRangeSlider(
+            1, GlaViewModel.PRELOAD_MAX_K);
     private final IntegerField kStopWhenField = new IntegerField(
             "kstopwhen (-S)");
     private final IntegerField kcStopWhenField = new IntegerField(
@@ -237,6 +249,10 @@ public class RouteGlaView extends VerticalLayout
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("gla-params");
         uploader.setId("uploader-gla");
         uploader.setMaxFiles(2);
@@ -250,9 +266,8 @@ public class RouteGlaView extends VerticalLayout
         Tooltip.forComponent(uploader).setText(
                 "Upload exactly two files: one .data file and one .header file. "
                         + "Selecting both at once is recommended.");
-        kStartField.setId("k-start");
-        kStartField.setMin(1);
-        kStopField.setId("k-stop");
+        searchModeSelect.setId("search-mode");
+        kRangeSlider.setId("k-range");
         kStopWhenField.setId("kstop-when");
         kcStopWhenField.setId("kc-stop-when");
         epsilonField.setId("epsilon");
@@ -267,12 +282,15 @@ public class RouteGlaView extends VerticalLayout
         newSearchButton.setId("new-search");
 
         // Labels and tooltips for every control.
-        kStartField.setLabel("kstart (-b)");
-        kStartField.setTooltipText(
-                "Lowest cluster count to try. 1 means automatic start.");
-        kStopField.setLabel("kstop (-s)");
-        kStopField.setTooltipText(
-                "Highest cluster count to try. 0 means auto-scan up to the dataset size.");
+        searchModeSelect.setLabel("search mode");
+        searchModeSelect.setTooltipText(
+                "Automatic runs the two-phase SC minimizer bounded by the "
+                        + "kstopwhen/kcStopWhen thresholds. Range search scans "
+                        + "every cluster count in the selected k-range.");
+        kRangeSlider.setLabel("k-range (-b/-s)");
+        kRangeSlider.setTooltipText(
+                "Cluster-count range to scan in range-search mode. The upper "
+                        + "bound is the number of distinct vectors in the dataset.");
         kStopWhenField.setLabel("kstopwhen (-S)");
         kStopWhenField.setTooltipText(
                 "Maximum clusters to search for Split-GLA.");
@@ -300,7 +318,8 @@ public class RouteGlaView extends VerticalLayout
                         + "vector, a random vector, or either plus an extra iteration.");
         maxIterField.setLabel("maxIter (-n)");
         maxIterField.setTooltipText(
-                "Maximum iterations. Non-zero forces range search.");
+                "How many times GLA is trialed with different centroids. "
+                        + "Supported in both search modes.");
         classWeightsField.setLabel("class weights (-w)");
         classWeightsField.setTooltipText(
                 "When checked, weighted codelength is used for assignment: "
@@ -308,6 +327,8 @@ public class RouteGlaView extends VerticalLayout
                         + "instead of uniformly.");
         // Enum selects with friendly labels instead of bare numeric
         // codes.
+        searchModeSelect.setItems(SearchType.AUTO, SearchType.NAUTO);
+        searchModeSelect.setItemLabelGenerator(RouteGlaView::searchModeLabel);
         distanceTypeSelect.setItems(DistanceType.values());
         distanceTypeSelect.setItemLabelGenerator(DistanceType::label);
         centroidTypeSelect.setItems(CentroidType.values());
@@ -325,75 +346,38 @@ public class RouteGlaView extends VerticalLayout
         // cleared.
         bindParameterFields();
 
-        paramsForm.add(uploader, kStartField, kStopField,
-                kStopWhenField,
-                kcStopWhenField, epsilonField,
+        paramsForm.add(uploader, searchModeSelect,
+                kStopWhenField, kcStopWhenField, epsilonField,
                 decreasingEpsCheckbox,
                 distanceTypeSelect,
                 centroidTypeSelect, emptyCellFixSelect,
                 maxIterField,
-                classWeightsField);
+                classWeightsField,
+                // The slider is the last form entry: placing it after every
+                // other field keeps the two-thumb control wide enough to grab.
+                kRangeSlider);
 
-        paramsForm.setColspan(uploader, 3);
-
-        // Field-level feedback for the mutually-exclusive range
-        // switches is
-        // derived from the bound signals so it stays in sync
-        // automatically.
-        kStopField.addValueChangeListener(_ -> refreshFormValidity());
-        kStopWhenField.addValueChangeListener(
-                _ -> refreshFormValidity());
+        uploader.setWidthFull();
+        kRangeSlider.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
+        paramsForm.setColspan(kRangeSlider, 10);
     }
 
     /**
-     * Coerces a nullable integer signal to an int, treating empty as zero.
-     */
-    private static int signalInt(
-            com.vaadin.flow.signals.local.ValueSignal<Integer> signal) {
-        Integer value = signal.peek();
-        return value == null ? 0 : value;
-    }
-
-    /**
-     * Highlights the {@code -s} (kstop) and {@code -S} (kstopwhen) fields when
-     * both are set to a positive value, since each independently bounds the
-     * range search and cannot be combined. Sets an error message on both fields
-     * and returns whether they are compatible.
+     * Returns the friendly label shown in the search-mode select.
      *
-     * @return {@code true} when at most one of kstop/kstopwhen is positive
+     * @param type
+     *            the selected strategy
+     * @return "Automatic" for {@link SearchType#AUTO}, otherwise the enum
+     *         constant's name in title case
      */
-    private boolean validateRangeFields() {
-        // Read the bound signals so feedback tracks two-way field
-        // binding.
-        int kstop = signalInt(viewModel.kStop());
-        int kstopwhen = signalInt(viewModel.kStopWhen());
-        boolean bothSet = kstop > 0 && kstopwhen > 0;
-        String message = "kstop (-s) and kstopwhen (-S) are mutually exclusive.";
-        if (bothSet) {
-            kStopField.setInvalid(true);
-            kStopField.setErrorMessage(message);
-            kStopWhenField.setInvalid(true);
-            kStopWhenField.setErrorMessage(message);
-        } else {
-            kStopField.setInvalid(false);
-            kStopField.setErrorMessage(null);
-            kStopWhenField.setInvalid(false);
-            kStopWhenField.setErrorMessage(null);
-        }
-        return !bothSet;
-    }
-
-    /**
-     * Re-validates the range switches and publishes the combined form validity
-     * so the Run button can gate on it. Combines the kstop/kstopwhen mutual
-     * exclusion check with the full {@link GlaParametersForm#isValid()} test.
-     */
-    private void refreshFormValidity() {
-        // The combined validity is a reactive signal (see
-        // GlaViewModel); this
-        // only refreshes the field-level error state for the range
-        // switches.
-        validateRangeFields();
+    private static String searchModeLabel(SearchType type) {
+        return switch (type) {
+        case AUTO -> "Automatic";
+        case NAUTO -> "Range search";
+        default -> Character.toUpperCase(type.name().charAt(0))
+                + type.name().substring(1).toLowerCase(Locale.ROOT);
+        };
     }
 
     private void buildTabs() {
@@ -467,9 +451,58 @@ public class RouteGlaView extends VerticalLayout
      * repaints the field.
      */
     private void bindParameterFields() {
-        kStartField.bindValue(viewModel.kStart(),
-                viewModel.kStart()::set);
-        kStopField.bindValue(viewModel.kStop(), viewModel.kStop()::set);
+        searchModeSelect
+                .bindValue(viewModel.searchMode(),
+                        viewModel.searchMode()::set);
+        // Seed the slider from the signals, treating the "unset" kstop
+        // default (0) as the full pre-upload range: the component rejects a
+        // start value greater than the end value.
+        Integer stopSeed = viewModel.kStop().peek();
+        int seedStart = viewModel.kStart().peek() == null ? 1
+                : Math.max(1, viewModel.kStart().peek());
+        int seedEnd = stopSeed == null || stopSeed < 1
+                ? GlaViewModel.PRELOAD_MAX_K
+                : Math.min(stopSeed, GlaViewModel.PRELOAD_MAX_K);
+        kRangeSlider.setValue(new IntegerRangeSliderValue(seedStart,
+                Math.max(seedStart, seedEnd)));
+        kRangeSlider.bindMax(viewModel.maxK());
+        // Slider edits push into the two source-of-truth signals; user drags
+        // only happen while the slider is visible (range-search mode).
+        kRangeSlider.addValueChangeListener(event -> {
+            IntegerRangeSliderValue value = event.getValue();
+            if (value != null) {
+                int start = value.start() == null ? 1
+                        : Math.max(1,
+                                value.start());
+                viewModel.kStart().set(start);
+                viewModel.kStop().set(
+                        value.end() == null ? start
+                                : Math.max(start,
+                                        value.end()));
+            }
+        });
+        // Programmatic signal changes (New search reset, setForm) repaint the
+        // slider. The re-writing setValue is a no-op after user drags because
+        // the round-tripped value equals the one just pushed.
+        Signal.effect(this, () -> {
+            int max = viewModel.maxK().get();
+            int start = viewModel.kStart().get() == null ? 1
+                    : Math.max(1, viewModel.kStart().get());
+            int stop = viewModel.kStop().get() == null ? max
+                    : viewModel.kStop().get();
+            kRangeSlider.setValue(new IntegerRangeSliderValue(
+                    Math.min(start, max),
+                    stop <= 0 || stop > max ? max : stop));
+        });
+        // Mode-dependent visibility: automatic hides the slider and shows the
+        // -S/-W bounds; range search does the opposite.
+        Signal.effect(this, () -> {
+            boolean rangeMode = viewModel.searchMode()
+                    .get() == SearchType.NAUTO;
+            kRangeSlider.setVisible(rangeMode);
+            kStopWhenField.setVisible(!rangeMode);
+            kcStopWhenField.setVisible(!rangeMode);
+        });
         kStopWhenField
                 .bindValue(viewModel.kStopWhen(),
                         viewModel.kStopWhen()::set);

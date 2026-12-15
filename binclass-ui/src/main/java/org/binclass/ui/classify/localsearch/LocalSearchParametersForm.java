@@ -6,6 +6,7 @@ package org.binclass.ui.classify.localsearch;
 
 import org.jspecify.annotations.NullMarked;
 import org.binclass.algorithms.gla.GLAConfig;
+import org.binclass.algorithms.gla.SearchType;
 
 /**
  * Immutable snapshot of the raw values the Local Search form exposes, plus the
@@ -18,9 +19,10 @@ import org.binclass.algorithms.gla.GLAConfig;
  * The two meta-heuristics are booleans on {@link GLAConfig}, not extra
  * heuristic codes: code 7 sets {@code lsCycler} and code 8 sets
  * {@code lsAdaptive}. This record resolves them in {@link #toConfig(int)} so
- * the view's translation layer stays untouched. The form carries no
- * {@code kstop}/{@code kstopwhen}, so there is no mutual-exclusion branch —
- * {@link #isValid()} only checks epsilon.
+ * the view's translation layer stays untouched. The search strategy is chosen
+ * explicitly via {@link #searchMode()} — automatic (bounded by kstopwhen and
+ * kcStopWhen) or range search over a {@code kStart..kStop} interval — so the
+ * range switches never conflict on one submission.
  * </p>
  */
 @NullMarked
@@ -48,7 +50,28 @@ public record LocalSearchParametersForm(
         /** Use Jeffreys prior for stochastic complexity ({@code -J}). */
         boolean jeffreysPrior,
         /** Use class weights instead of uniform weights ({@code -w}). */
-        boolean classWeights) {
+        boolean classWeights,
+        /**
+         * Lowest cluster count to try ({@code -b}); bounds the range-search
+         * mode.
+         */
+        int kStart,
+        /**
+         * Highest cluster count to try ({@code -s}); bounds the range-search
+         * mode, 0 falls back to the dataset size.
+         */
+        int kStop,
+        /** Maximum clusters to search for Split-GLA ({@code -S}). */
+        int kStopWhen,
+        /** Steps without SC improvement before stopping ({@code -W}). */
+        int kcStopWhen,
+        /**
+         * The search strategy explicitly selected in the UI's mode selector:
+         * {@link SearchType#AUTO} (automatic SC minimizer bounded by
+         * kstopwhen/kcStopWhen) or {@link SearchType#NAUTO} (range search over
+         * the slider-selected {@code kStart..kStop}).
+         */
+        SearchType searchMode) {
 
     /**
      * Returns the default form values matching {@link GLAConfig#DEFAULT}.
@@ -67,7 +90,12 @@ public record LocalSearchParametersForm(
                 d.centroidType(),
                 d.distanceType(),
                 false,
-                false);
+                false,
+                1,
+                0,
+                d.kstopwhen(),
+                d.kcStopWhen(),
+                SearchType.AUTO);
     }
 
     /**
@@ -94,8 +122,8 @@ public record LocalSearchParametersForm(
                 GLAConfig.DEFAULT.safetyLimit(),
                 GLAConfig.DEFAULT.iterBase(),
                 vectorCount,
-                GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(),
+                kStopWhen,
+                kcStopWhen,
                 classWeights,
                 false,
                 jeffreysPrior,
@@ -154,8 +182,8 @@ public record LocalSearchParametersForm(
     }
 
     /**
-     * Whether every exposed field holds a valid value. Local Search drops the
-     * search-type switches, so validity is just the epsilon range check.
+     * Whether every exposed field holds a valid value. The search strategy is
+     * selected explicitly, so validity is just the epsilon range check.
      *
      * @return {@code true} when the form is fully valid
      */

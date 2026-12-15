@@ -14,7 +14,7 @@
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<maven.compiler.release>25</maven.compiler.release>
-		<playwright.version>1.47.0</playwright.version>
+		<playwright.version>1.60.0</playwright.version>
 	</properties>
 
 	<organization>

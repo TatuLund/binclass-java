@@ -207,6 +207,10 @@ public class RouteSemiCumulativeView extends VerticalLayout
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("sclassify-params");
         uploader.setId("uploader-sclassify");
         uploader.setMaxFiles(2);
@@ -265,7 +269,8 @@ public class RouteSemiCumulativeView extends VerticalLayout
                 decreasingEpsCheckbox, jeffreysPriorField, joinTargetField,
                 glaThresholdField);
 
-        paramsForm.setColspan(uploader, 3);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     private void buildTabs() {

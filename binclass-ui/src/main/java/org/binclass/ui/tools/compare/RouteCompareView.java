@@ -121,6 +121,10 @@ public class RouteCompareView extends VerticalLayout {
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("compare-params");
         uploader.setId("compare-uploader");
         uploader.setMaxFiles(3);
@@ -156,7 +160,8 @@ public class RouteCompareView extends VerticalLayout {
 
         paramsForm.add(uploader, exactMatchesField, printModeSelect);
         // The uploader spans the full form width so all files sit on one row.
-        paramsForm.setColspan(uploader, 2);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     private void bindSignals() {

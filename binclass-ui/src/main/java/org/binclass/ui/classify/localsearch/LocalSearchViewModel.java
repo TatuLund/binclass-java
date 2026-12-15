@@ -34,6 +34,8 @@ import org.binclass.algorithms.eventbus.EventBus;
 import org.binclass.algorithms.gla.AutomaticSearch;
 import org.binclass.algorithms.gla.GLAConfig;
 import org.binclass.algorithms.gla.RangeSearch;
+import org.binclass.algorithms.gla.SearchType;
+import org.binclass.ui.classify.gla.GlaViewModel;
 import org.binclass.algorithms.tree.TreeBuilder;
 import org.binclass.components.graph.GraphModel;
 import org.binclass.components.graph.GraphPoint;
@@ -129,6 +131,33 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
     /** Use class weights instead of uniform weights ({@code -w}). */
     private final ValueSignal<Boolean> classWeights = new ValueSignal<>(
             false);
+    /** Lowest cluster count of the range search ({@code -b}). */
+    private final ValueSignal<Integer> kStart = new ValueSignal<>(1);
+    /** Highest cluster count of the range search ({@code -s}). */
+    private final ValueSignal<Integer> kStop = new ValueSignal<>(0);
+    /** Maximum clusters to search for Split-GLA ({@code -S}), auto mode. */
+    private final ValueSignal<Integer> kStopWhen = new ValueSignal<>(
+            GLAConfig.DEFAULT.kstopwhen());
+    /**
+     * Steps without SC improvement before stopping ({@code -W}), auto mode.
+     */
+    private final ValueSignal<Integer> kcStopWhen = new ValueSignal<>(
+            GLAConfig.DEFAULT.kcStopWhen());
+    /**
+     * Explicitly selected search strategy, toggled by the view's mode select.
+     * {@link SearchType#AUTO} shows the when-to-stop bounds ({@code -S}/{@code
+     * -W}); {@link SearchType#NAUTO} shows the k-range slider instead.
+     */
+    private final ValueSignal<SearchType> searchMode = new ValueSignal<>(
+            SearchType.AUTO);
+    /**
+     * Upper bound for the range-search slider, refreshed from
+     * {@link org.binclass.algorithms.core.VectorSet#uniqueSize()} whenever a
+     * vector set is loaded. Starts at {@link GlaViewModel#PRELOAD_MAX_K} so the
+     * control has a sane value pre-upload.
+     */
+    private final ValueSignal<Integer> maxK = new ValueSignal<>(
+            GlaViewModel.PRELOAD_MAX_K);
 
     /** Reactive form validity derived from the parameter signals above. */
     private final Signal<Boolean> formValid = Signal.computed(() -> {
@@ -418,7 +447,57 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
                 centroidType.get().code(),
                 distanceType.get().code(),
                 false,
-                classWeights.get()));
+                classWeights.get(),
+                kStart.get(),
+                kStop.get(),
+                kStopWhen.get(),
+                kcStopWhen.get(),
+                searchMode.get()));
+    }
+
+    /**
+     * Returns the signal bound to the {@code kstart (-b)} slider thumb.
+     */
+    public ValueSignal<Integer> kStart() {
+        return kStart;
+    }
+
+    /**
+     * Returns the signal bound to the {@code kstop (-s)} slider thumb.
+     */
+    public ValueSignal<Integer> kStop() {
+        return kStop;
+    }
+
+    /**
+     * Returns the signal bound to the {@code kstopwhen (-S)} field.
+     */
+    public ValueSignal<Integer> kStopWhen() {
+        return kStopWhen;
+    }
+
+    /**
+     * Returns the signal bound to the {@code kcStopWhen (-W)} field.
+     */
+    public ValueSignal<Integer> kcStopWhen() {
+        return kcStopWhen;
+    }
+
+    /**
+     * Returns the signal bound to the search-mode select:
+     * {@link SearchType#AUTO} (automatic SC minimizer) or
+     * {@link SearchType#NAUTO} (range search over the slider-selected k-range).
+     */
+    public ValueSignal<SearchType> searchMode() {
+        return searchMode;
+    }
+
+    /**
+     * Returns the signal holding the maximum allowed final cluster count for
+     * the range-search slider, refreshed on data load.
+     */
+    public ValueSignal<Integer> maxK() {
+        return maxK;
     }
 
     /**
@@ -470,6 +549,11 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
             centroidType.set(CentroidType.fromCode(newForm.centroidType()));
             distanceType.set(DistanceType.fromCode(newForm.distanceType()));
             classWeights.set(newForm.classWeights());
+            kStart.set(newForm.kStart());
+            kStop.set(newForm.kStop());
+            kStopWhen.set(newForm.kStopWhen());
+            kcStopWhen.set(newForm.kcStopWhen());
+            searchMode.set(newForm.searchMode());
         }
     }
 
@@ -493,6 +577,10 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
      */
     public void setData(VectorSet vectorSet) {
         data.update(_ -> new LoadedData(vectorSet));
+        // Clamp the range-search slider to the largest meaningful k: the count
+        // of distinct bit patterns, since duplicate vectors never change the
+        // achievable partition.
+        maxK.set(Math.max(1, vectorSet.uniqueSize()));
         statusText.update(_ -> "Loaded " + vectorSet.size() + " vectors.");
     }
 
@@ -541,10 +629,16 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         LocalSearchParametersForm boundForm = Signal
                 .untracked(() -> parameters().get());
         GLAConfig config = boundForm.toConfig(vectorSet.size());
+        SearchType type = boundForm.searchMode();
 
-        this.kstart = 1;
-        this.kstop = vectorSet.size();
-        progressIndeterminate.set(true);
+        // A range search always scans a bounded k-range selected with the
+        // slider, so the bar can report a fraction of the work left; automatic
+        // searches have an unknown end cluster count and stay indeterminate.
+        this.kstart = Math.max(1, boundForm.kStart());
+        this.kstop = (type == SearchType.NAUTO && boundForm.kStop() > 0)
+                ? boundForm.kStop()
+                : vectorSet.size();
+        progressIndeterminate.set(type != SearchType.NAUTO);
 
         // Submit as a plain Future so cancel() can interrupt the virtual
         // thread running the search: the GLA loops check
@@ -552,7 +646,7 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         // CompletableFuture.cancel(true) never achieves.
         task = executor.submit(() -> {
             try {
-                Object result = config.maxIter() > 0
+                Object result = type == SearchType.NAUTO
                         ? new RangeSearch(vectorSet, config, DISPLAY)
                                 .run(kstart, kstop)
                         : new AutomaticSearch(vectorSet, config, DISPLAY)
@@ -641,6 +735,12 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         distanceType
                 .set(DistanceType.fromCode(GLAConfig.DEFAULT.distanceType()));
         classWeights.set(false);
+        kStart.set(1);
+        kStop.set(0);
+        kStopWhen.set(GLAConfig.DEFAULT.kstopwhen());
+        kcStopWhen.set(GLAConfig.DEFAULT.kcStopWhen());
+        searchMode.set(SearchType.AUTO);
+        maxK.set(GlaViewModel.PRELOAD_MAX_K);
         uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
     }
 

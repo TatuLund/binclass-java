@@ -63,6 +63,14 @@ public final class GlaViewModel implements EventBus.EventBusListener {
      */
     private static final String DISPLAY = "gla";
 
+    /**
+     * Placeholder upper bound for the range-search slider before any data has
+     * been loaded. Replaced with the count of distinct bit patterns
+     * ({@link VectorSet#uniqueSize()}) as soon as a vector set arrives, so the
+     * slider never allows scanning far beyond the largest meaningful k.
+     */
+    public static final int PRELOAD_MAX_K = 256;
+
     /** Loaded vectors plus their configuration, held as a single signal. */
     public record LoadedData(VectorSet vectorSet) {
     }
@@ -97,13 +105,30 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     /** Use class weights instead of uniform weights ({@code -w}). */
     private final ValueSignal<Boolean> classWeights = new ValueSignal<>(
             false);
+    /**
+     * Explicitly selected search strategy, toggled by the view's mode select.
+     * {@link SearchType#AUTO} shows the when-to-stop bounds ({@code -S}/{@code
+     * -W}); {@link SearchType#NAUTO} shows the k-range slider instead.
+     */
+    private final ValueSignal<SearchType> searchMode = new ValueSignal<>(
+            SearchType.AUTO);
+    /**
+     * Upper bound for the range-search slider, refreshed from
+     * {@link VectorSet#uniqueSize()} whenever a vector set is loaded. Starts at
+     * {@link #PRELOAD_MAX_K} so the control has a sane value pre-upload.
+     */
+    private final ValueSignal<Integer> maxK = new ValueSignal<>(
+            PRELOAD_MAX_K);
 
-    /** Reactive form validity derived from the parameter signals above. */
+    /**
+     * Reactive form validity derived from the parameter signals above. Only the
+     * epsilon range is checked: with the explicit mode selector, kstop
+     * ({@code -s}) and kstopwhen ({@code -S}) belong to different modes and can
+     * no longer conflict on the same submission.
+     */
     private final Signal<Boolean> formValid = Signal.computed(() -> {
-        boolean rangeOk = !(kStop.get() > 0 && kStopWhen.get() > 0);
         double eps = epsilon.get();
-        boolean epsOk = decreasingEpsilon.get() || (eps > 0.0 && eps < 0.5);
-        return rangeOk && epsOk;
+        return decreasingEpsilon.get() || (eps > 0.0 && eps < 0.5);
     });
 
     private final ValueSignal<Double> progress = new ValueSignal<>(0.0);
@@ -390,6 +415,24 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     }
 
     /**
+     * Returns the signal bound to the search-mode select:
+     * {@link SearchType#AUTO} (automatic SC minimizer) or
+     * {@link SearchType#NAUTO} (range search over the slider-selected k-range).
+     */
+    public ValueSignal<SearchType> searchMode() {
+        return searchMode;
+    }
+
+    /**
+     * Returns the signal holding the maximum allowed final cluster count for
+     * the range-search slider. Updated to the count of distinct vectors
+     * whenever new data is loaded.
+     */
+    public ValueSignal<Integer> maxK() {
+        return maxK;
+    }
+
+    /**
      * Builds the current {@link GlaParametersForm} snapshot from the bound
      * parameter signals, falling back to {@link GLAConfig#DEFAULT} for values
      * not exposed on the form. Reactive: reads every signal so effects that
@@ -421,7 +464,8 @@ public final class GlaViewModel implements EventBus.EventBusListener {
                 GLAConfig.DEFAULT.heuristicCount(),
                 GLAConfig.DEFAULT.safetyLimit(),
                 GLAConfig.DEFAULT.iterBase(),
-                ""));
+                "",
+                searchMode.get()));
     }
 
     /**
@@ -468,6 +512,7 @@ public final class GlaViewModel implements EventBus.EventBusListener {
             emptyCellFix.set(EmptyCellFix.fromCode(newForm.alternateMode()));
             maxIter.set(newForm.maxIter());
             classWeights.set(newForm.classWeights());
+            searchMode.set(newForm.searchMode());
         }
     }
 
@@ -491,6 +536,10 @@ public final class GlaViewModel implements EventBus.EventBusListener {
      */
     public void setData(VectorSet vectorSet) {
         data.update(_ -> new LoadedData(vectorSet));
+        // Clamp the range-search slider to the largest meaningful k: the count
+        // of distinct bit patterns, since duplicate vectors never change the
+        // achievable partition.
+        maxK.set(Math.max(1, vectorSet.uniqueSize()));
         statusText.update(_ -> "Loaded " + vectorSet.size() + " vectors.");
     }
 
@@ -544,13 +593,10 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         this.kstop = (type == SearchType.NAUTO && boundForm.kStop() > 0)
                 ? boundForm.kStop()
                 : vectorSet.size();
-        // A bounded k-range (-b/-s) lets the bar report a fraction of the
-        // work left; everything else (automatic scan, centroids, or an
-        // iteration cap without an explicit range) stays indeterminate so a
-        // maxIter value alone does not change how progress is shown.
-        boolean hasExplicitRange = boundForm.kStart() > 1
-                || boundForm.kStop() > 0;
-        boolean indeterminate = !hasExplicitRange;
+        // A range search always scans a bounded k-range selected with the
+        // slider, so the bar can report a fraction of the work left; automatic
+        // searches have an unknown end cluster count and stay indeterminate.
+        boolean indeterminate = type != SearchType.NAUTO;
         if (!indeterminate) {
             progress.set(0.0);
         }
@@ -653,6 +699,8 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         emptyCellFix.set(EmptyCellFix.WORST_MATCH);
         maxIter.set(0);
         classWeights.set(false);
+        searchMode.set(SearchType.AUTO);
+        maxK.set(PRELOAD_MAX_K);
         uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));
     }
 

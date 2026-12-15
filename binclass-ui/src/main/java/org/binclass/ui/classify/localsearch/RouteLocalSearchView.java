@@ -25,6 +25,8 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.shared.Tooltip;
+import com.vaadin.flow.component.slider.IntegerRangeSlider;
+import com.vaadin.flow.component.slider.IntegerRangeSliderValue;
 import com.vaadin.flow.component.upload.Upload;
 
 import com.vaadin.flow.server.streams.UploadHandler;
@@ -41,6 +43,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.core.InfiniteCentroids;
 import org.binclass.algorithms.gla.GLAConfig;
+import org.binclass.algorithms.gla.SearchType;
 import org.binclass.algorithms.io.CentroidWriter;
 import org.binclass.algorithms.io.PartitionWriter;
 import org.binclass.components.download.DownloadAnchor;
@@ -81,6 +84,23 @@ public class RouteLocalSearchView extends VerticalLayout
     private final MultiFileMemoryBuffer memoryBuffer = new MultiFileMemoryBuffer();
     private final Upload uploader = new Upload(createUploadHandler());
     private final Select<Heuristic> heuristicSelect = new Select<>();
+    /**
+     * Explicit search-strategy selector: automatic SC minimizer (with
+     * kstopwhen/kcStopWhen bounds) or range search over the slider-selected
+     * k-range. Toggles which range controls are visible below.
+     */
+    private final Select<SearchType> searchModeSelect = new Select<>();
+    /**
+     * Single compact two-thumb control for the kstart/kstop range bounds, used
+     * only in range-search mode. Its upper bound tracks the loaded dataset's
+     * distinct-vector count.
+     */
+    private final IntegerRangeSlider kRangeSlider = new IntegerRangeSlider(
+            1, org.binclass.ui.classify.gla.GlaViewModel.PRELOAD_MAX_K);
+    private final IntegerField kStopWhenField = new IntegerField(
+            "kstopwhen (-S)");
+    private final IntegerField kcStopWhenField = new IntegerField(
+            "kcStopWhen (-W)");
     private final IntegerField heuristicCountField = new IntegerField(
             "heuristicCount (-j)");
     private final NumberField epsilonField = new NumberField("epsilon (-E)");
@@ -232,6 +252,10 @@ public class RouteLocalSearchView extends VerticalLayout
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("local-params");
         uploader.setId("uploader-gla");
         uploader.setMaxFiles(2);
@@ -243,6 +267,10 @@ public class RouteLocalSearchView extends VerticalLayout
                 "Upload exactly two files: one .data file and one .header file. "
                         + "Selecting both at once is recommended.");
         heuristicSelect.setId("heuristic");
+        searchModeSelect.setId("search-mode");
+        kRangeSlider.setId("k-range");
+        kStopWhenField.setId("kstop-when");
+        kcStopWhenField.setId("kc-stop-when");
         heuristicCountField.setId("heuristic-count");
         epsilonField.setId("epsilon");
         decreasingEpsCheckbox.setId("decreasing-eps");
@@ -256,6 +284,22 @@ public class RouteLocalSearchView extends VerticalLayout
         newSearchButton.setId("new-search");
 
         // Labels and tooltips for every control.
+        searchModeSelect.setLabel("search mode");
+        searchModeSelect.setTooltipText(
+                "Automatic runs the two-phase SC minimizer bounded by the "
+                        + "kstopwhen/kcStopWhen thresholds. Range search scans "
+                        + "every cluster count in the selected k-range.");
+        kRangeSlider.setLabel("k-range (-b/-s)");
+        kRangeSlider.setTooltipText(
+                "Cluster-count range to scan in range-search mode. The upper "
+                        + "bound is the number of distinct vectors in the dataset.");
+        kStopWhenField.setLabel("kstopwhen (-S)");
+        kStopWhenField.setTooltipText(
+                "Maximum clusters to search for Split-GLA (automatic mode).");
+        kcStopWhenField.setLabel("kcStopWhen (-W)");
+        kcStopWhenField.setTooltipText(
+                "Steps without SC improvement before stopping the search "
+                        + "(automatic mode).");
         heuristicSelect.setLabel("heuristic (-r)");
         heuristicSelect.setTooltipText(
                 "Local search operator (1..8). 7 cycles through all operators, "
@@ -295,6 +339,9 @@ public class RouteLocalSearchView extends VerticalLayout
         // Enum selects with friendly labels instead of bare numeric codes.
         heuristicSelect.setItems(Heuristic.values());
         heuristicSelect.setItemLabelGenerator(Heuristic::label);
+        searchModeSelect.setItems(SearchType.AUTO, SearchType.NAUTO);
+        searchModeSelect.setItemLabelGenerator(
+                RouteLocalSearchView::searchModeLabel);
         distanceTypeSelect.setItems(DistanceType.values());
         distanceTypeSelect.setItemLabelGenerator(DistanceType::label);
         centroidTypeSelect.setItems(CentroidType.values());
@@ -308,12 +355,37 @@ public class RouteLocalSearchView extends VerticalLayout
         // on bind; items are set above before binding so they are not cleared.
         bindParameterFields();
 
-        paramsForm.add(uploader, heuristicSelect, heuristicCountField,
+        paramsForm.add(uploader, heuristicSelect, searchModeSelect,
+                kStopWhenField, kcStopWhenField,
+                heuristicCountField,
                 epsilonField, decreasingEpsCheckbox, distanceTypeSelect,
                 centroidTypeSelect, emptyCellFixSelect, jeffreysPriorCheckbox,
-                classWeightsField);
+                classWeightsField,
+                // The slider is the last form entry: placing it after every
+                // other field keeps the two-thumb control wide enough to grab.
+                kRangeSlider);
 
-        paramsForm.setColspan(uploader, 3);
+        uploader.setWidthFull();
+        kRangeSlider.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
+        paramsForm.setColspan(kRangeSlider, 10);
+    }
+
+    /**
+     * Returns the friendly label shown in the search-mode select.
+     *
+     * @param type
+     *            the selected strategy
+     * @return "Automatic" for {@link SearchType#AUTO}, otherwise the enum
+     *         constant's name in title case
+     */
+    private static String searchModeLabel(SearchType type) {
+        return switch (type) {
+        case AUTO -> "Automatic";
+        case NAUTO -> "Range search";
+        default -> Character.toUpperCase(type.name().charAt(0))
+                + type.name().substring(1).toLowerCase(Locale.ROOT);
+        };
     }
 
     private void buildTabs() {
@@ -367,6 +439,63 @@ public class RouteLocalSearchView extends VerticalLayout
     private void bindParameterFields() {
         heuristicSelect.bindValue(viewModel.heuristic(),
                 viewModel.heuristic()::set);
+        searchModeSelect
+                .bindValue(viewModel.searchMode(),
+                        viewModel.searchMode()::set);
+        // Seed the slider from the signals, treating the "unset" kstop
+        // default (0) as the full pre-upload range: the component rejects a
+        // start value greater than the end value.
+        Integer stopSeed = viewModel.kStop().peek();
+        int seedStart = viewModel.kStart().peek() == null ? 1
+                : Math.max(1, viewModel.kStart().peek());
+        int seedEnd = stopSeed == null || stopSeed < 1
+                ? org.binclass.ui.classify.gla.GlaViewModel.PRELOAD_MAX_K
+                : Math.min(stopSeed,
+                        org.binclass.ui.classify.gla.GlaViewModel.PRELOAD_MAX_K);
+        kRangeSlider.setValue(new IntegerRangeSliderValue(seedStart,
+                Math.max(seedStart, seedEnd)));
+        kRangeSlider.bindMax(viewModel.maxK());
+        // Slider edits push into the two source-of-truth signals; user drags
+        // only happen while the slider is visible (range-search mode).
+        kRangeSlider.addValueChangeListener(event -> {
+            IntegerRangeSliderValue value = event.getValue();
+            if (value != null) {
+                int start = value.start() == null ? 1
+                        : Math.max(1,
+                                value.start());
+                viewModel.kStart().set(start);
+                viewModel.kStop().set(
+                        value.end() == null ? start
+                                : Math.max(start,
+                                        value.end()));
+            }
+        });
+        // Programmatic signal changes (New search reset, setForm) repaint the
+        // slider. The re-writing setValue is a no-op after user drags because
+        // the round-tripped value equals the one just pushed.
+        Signal.effect(this, () -> {
+            int max = viewModel.maxK().get();
+            Integer start = viewModel.kStart().get();
+            Integer stop = viewModel.kStop().get();
+            kRangeSlider.setValue(new IntegerRangeSliderValue(
+                    start == null || start < 1 ? 1 : Math.min(start, max),
+                    stop == null || stop <= 0 || stop > max ? max : stop));
+        });
+        // Mode-dependent visibility: automatic hides the slider and shows the
+        // -S/-W bounds; range search does the opposite.
+        Signal.effect(this, () -> {
+            boolean rangeMode = viewModel.searchMode()
+                    .get() == SearchType.NAUTO;
+            kRangeSlider.setVisible(rangeMode);
+            kStopWhenField.setVisible(!rangeMode);
+            kcStopWhenField.setVisible(!rangeMode);
+        });
+        kStopWhenField
+                .bindValue(viewModel.kStopWhen(),
+                        viewModel.kStopWhen()::set);
+        kcStopWhenField
+                .bindValue(viewModel.kcStopWhen(),
+                        viewModel.kcStopWhen()::set);
         heuristicCountField.bindValue(viewModel.heuristicCount(),
                 viewModel.heuristicCount()::set);
         epsilonField.bindValue(viewModel.epsilon(),
@@ -411,6 +540,10 @@ public class RouteLocalSearchView extends VerticalLayout
         LocalSearchParametersForm form = buildForm();
         GLAConfig config = form.toConfig(currentVectorCount());
 
+        addSummaryRow("Search type",
+                String.valueOf(form.searchMode()));
+        addSummaryRow("k-range (-b/-s)",
+                form.kStart() + ".." + form.kStop());
         addSummaryRow("Heuristic",
                 Heuristic.fromCode(form.heuristic()).label());
         addSummaryRow("heuristicCount (-j)",

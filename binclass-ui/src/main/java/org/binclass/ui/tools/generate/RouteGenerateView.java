@@ -115,6 +115,10 @@ public class RouteGenerateView extends VerticalLayout {
     }
 
     private void buildParamsForm() {
+        paramsForm.setWidthFull();
+        paramsForm.setAutoResponsive(true);
+        paramsForm.setAutoRows(true);
+        paramsForm.setLabelsAside(true);
         paramsForm.setId("generate-params");
         uploader.setId("generate-uploader");
         uploader.setMaxFiles(2);
@@ -187,7 +191,8 @@ public class RouteGenerateView extends VerticalLayout {
         paramsForm.add(uploader, vecsToGenField, uniqueVectorsField,
                 dataGenTypeField);
         // The uploader spans the full form width so both files sit on one row.
-        paramsForm.setColspan(uploader, 2);
+        uploader.setWidthFull();
+        paramsForm.setColspan(uploader, 10);
     }
 
     private void buildResults() {

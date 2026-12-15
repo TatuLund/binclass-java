@@ -66,7 +66,11 @@ public record GlaParametersForm(
         boolean rounded,
         /** Distance type ({@code -f}). */
         int distanceType,
-        /** Maximum iterations ({@code -n}); non-zero forces range search. */
+        /**
+         * Maximum number of GLA trials with different centroids ({@code -n});
+         * supported in both search modes and no longer selects the mode by
+         * itself.
+         */
         int maxIter,
         /** Heuristic count parameter ({@code -j}). */
         int heuristicCount,
@@ -75,10 +79,20 @@ public record GlaParametersForm(
         /** Iteration base parameter ({@code -a}). */
         int iterBase,
         /** Predefined centroids file to evaluate ({@code -L}; LCENT search). */
-        String centroidFile) {
+        String centroidFile,
+        /**
+         * The search strategy explicitly selected in the UI's mode selector.
+         * The view toggles between {@link SearchType#AUTO} (automatic SC
+         * minimizer bounded by kstopwhen/kcStopWhen) and
+         * {@link SearchType#NAUTO} (range search over the slider-selected
+         * {@code kStart..kStop}); it is no longer inferred from which flags
+         * happen to be non-default.
+         */
+        SearchType searchMode) {
 
     /**
-     * Returns the default form values matching {@link GLAConfig#DEFAULT}.
+     * Returns the default form values matching {@link GLAConfig#DEFAULT} and
+     * the automatic search mode shown by default in the UI.
      *
      * @return a fresh defaults instance with an empty filebase
      */
@@ -109,29 +123,13 @@ public record GlaParametersForm(
                 d.heuristicCount(),
                 d.safetyLimit(),
                 d.iterBase(),
-                "");
+                "",
+                SearchType.AUTO);
     }
 
-    /**
-     * Resolves the search type from which flags are set, mirroring
-     * {@code ClassifyCommand.determineSearchType()}. A fixed range ({@code -b}
-     * or {@code -s}) or an explicit iteration cap ({@code -n}) selects range
-     * search; a centroids file selects LCENT; otherwise the automatic
-     * SC-minimizer runs.
-     *
-     * @return the resolved {@link SearchType}
-     */
+    /** Legacy alias exposing the explicitly selected search mode. */
     public SearchType determineSearchType() {
-        if (maxIter > 0) {
-            return SearchType.NAUTO;
-        }
-        if (centroidFile != null && !centroidFile.isBlank()) {
-            return SearchType.LCENT;
-        }
-        if (kStart > 1 || kStop > 0) {
-            return SearchType.NAUTO;
-        }
-        return SearchType.AUTO;
+        return searchMode;
     }
 
     /**
@@ -217,24 +215,15 @@ public record GlaParametersForm(
     }
 
     /**
-     * Whether the search-range switches are mutually exclusive: {@code -s}
-     * (kstop) and {@code -S} (kstopwhen) must not both be set to a positive
-     * value, since each independently bounds the range search.
-     *
-     * @return {@code true} when at most one of kstop/kstopwhen is positive
-     */
-    public boolean kRangesCompatible() {
-        return !(kStop > 0 && kStopWhen > 0);
-    }
-
-    /**
-     * Whether every exposed field holds a valid value. Combines the epsilon
-     * range check with the kstop/kstopwhen mutual-exclusion rule so callers can
-     * gate the Run button on a single predicate.
+     * Whether every exposed field holds a valid value. Only the epsilon range
+     * check remains: with the explicit mode selector, kstop ({@code -s}) and
+     * kstopwhen ({@code -S}) belong to different modes and can no longer be
+     * combined on the same form, so the former mutual-exclusion rule has
+     * nothing left to disambiguate. Kept for callers that gate the Run button.
      *
      * @return {@code true} when the form is fully valid
      */
     public boolean isValid() {
-        return isValidEpsilon() && kRangesCompatible();
+        return isValidEpsilon();
     }
 }
