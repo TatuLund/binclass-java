@@ -77,7 +77,6 @@ public class FastClassifyCommand implements BaseCommand {
                 0, // iterBase
                 vectorSet.size(), // n: total vectors
                 kstopwhen, // -S flag: stop after N non-improving steps (C)
-                kstopwhen, // kcStopWhen (unused by Split-GLA; keep in sync)
                 false, // weights (uniform by default)
                 false, // rounded (fractional centroids by default)
                 jeffreysPrior, // use Jeffreys prior for stochastic complexity

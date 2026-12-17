@@ -34,7 +34,6 @@ class GlaParametersFormTest {
                 kStart,
                 kStop,
                 0,
-                0,
                 0.1,
                 false,
                 GLAConfig.DEFAULT.heuristic(),
@@ -94,7 +93,6 @@ class GlaParametersFormTest {
                 2,
                 4,
                 7,
-                9,
                 0.15,
                 true,
                 3,
@@ -139,7 +137,7 @@ class GlaParametersFormTest {
     @Test
     void toConfigValidatesEpsilon() {
         GlaParametersForm form = new GlaParametersForm(
-                "test", 1, 0, 0, 0, 0.6, false,
+                "test", 1, 0, 0, 0.6, false,
                 GLAConfig.DEFAULT.heuristic(),
                 GLAConfig.DEFAULT.alternateMode(),
                 false, GLAConfig.DEFAULT.centroidType(), false, false, false,
@@ -155,7 +153,7 @@ class GlaParametersFormTest {
     @Test
     void decreasingEpsilonSkipsValidation() {
         GlaParametersForm form = new GlaParametersForm(
-                "test", 1, 0, 0, 0, 0.6, true,
+                "test", 1, 0, 0, 0.6, true,
                 GLAConfig.DEFAULT.heuristic(),
                 GLAConfig.DEFAULT.alternateMode(),
                 false, GLAConfig.DEFAULT.centroidType(), false, false, false,

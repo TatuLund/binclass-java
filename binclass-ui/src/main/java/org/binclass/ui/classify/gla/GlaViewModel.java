@@ -92,8 +92,6 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     private final ValueSignal<Integer> kStop = new ValueSignal<>(0);
     private final ValueSignal<Integer> kStopWhen = new ValueSignal<>(
             GLAConfig.DEFAULT.kstopwhen());
-    private final ValueSignal<Integer> kcStopWhen = new ValueSignal<>(
-            GLAConfig.DEFAULT.kcStopWhen());
     private final ValueSignal<Double> epsilon = new ValueSignal<>(
             GLAConfig.DEFAULT.epsilon());
     private final ValueSignal<Boolean> decreasingEpsilon = new ValueSignal<>(
@@ -368,13 +366,6 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     }
 
     /**
-     * Returns the signal bound to the {@code kcStopWhen (-W)} field.
-     */
-    public ValueSignal<Integer> kcStopWhen() {
-        return kcStopWhen;
-    }
-
-    /**
      * Returns the signal bound to the {@code epsilon (-E)} field.
      */
     public ValueSignal<Double> epsilon() {
@@ -454,7 +445,6 @@ public final class GlaViewModel implements EventBus.EventBusListener {
                 kStart.get(),
                 kStop.get(),
                 kStopWhen.get(),
-                kcStopWhen.get(),
                 epsilon.get(),
                 decreasingEpsilon.get(),
                 GLAConfig.DEFAULT.heuristic(),
@@ -505,7 +495,6 @@ public final class GlaViewModel implements EventBus.EventBusListener {
             kStart.set(newForm.kStart());
             kStop.set(newForm.kStop());
             kStopWhen.set(newForm.kStopWhen());
-            kcStopWhen.set(newForm.kcStopWhen());
             epsilon.set(newForm.epsilon());
             decreasingEpsilon.set(newForm.decreasingEpsilon());
             distanceType.set(DistanceType.fromCode(newForm.distanceType()));
@@ -730,7 +719,6 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         kStart.set(1);
         kStop.set(0);
         kStopWhen.set(GLAConfig.DEFAULT.kstopwhen());
-        kcStopWhen.set(GLAConfig.DEFAULT.kcStopWhen());
         epsilon.set(GLAConfig.DEFAULT.epsilon());
         decreasingEpsilon.set(false);
         distanceType.set(DistanceType.HAMMING);

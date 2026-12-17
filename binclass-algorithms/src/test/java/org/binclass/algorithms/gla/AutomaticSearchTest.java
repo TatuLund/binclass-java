@@ -83,7 +83,6 @@ class AutomaticSearchTest {
                 iterBase, // iterBase (-a flag: attempts per k)
                 0, // n (unused by AutomaticSearch)
                 kstopwhen, // kstopwhen (-S flag)
-                5, // kcStopWhen (-W flag)
                 false, // weights
                 false, // rounded
                 false, // jeffreysPrior
@@ -117,7 +116,10 @@ class AutomaticSearchTest {
         assertTrue(result.scmin() < Double.MAX_VALUE, "scmin must be computed");
 
         int s = set.size();
-        int bound = Math.min(s, AutomaticSearch.MAXIMUM_CLASS_NUMBER);
+        // The scan is bounded by the distinct-pattern count, mirroring C's
+        // maximum_class_number from read_set (binset.c) — not the raw size.
+        int bound = Math.min(set.uniqueSize(),
+                AutomaticSearch.MAXIMUM_CLASS_NUMBER);
         assertTrue(result.kmin() >= 1 && result.kmin() <= bound,
                 "kmin must lie within the scanned range");
         assertTrue(result.lastk() >= 1 && result.lastk() <= bound,
@@ -127,6 +129,45 @@ class AutomaticSearchTest {
         assertEquals(bound + 1, result.scs().length);
         assertFalse(Double.isNaN(result.scs()[1]), "scs[1] must be computed");
         assertTrue(result.scs()[1] < Double.MAX_VALUE, "scs[1] must be finite");
+    }
+
+    @Test
+    void testForwardScanBoundedByDistinctPatternCount() {
+        // Build a duplicate-heavy set: three well-separated patterns repeated
+        // to fill 20 vectors. The distinct-pattern count (uniqueSize) is 3, so
+        // the forward scan — and therefore the scs[] array — must be bounded by
+        // uniqueSize(), mirroring C's maximum_class_number set from the
+        // distinct-vector count in read_set (binset.c), not by size().
+        int[][] centers = {
+                { 0, 0, 0, 0, 0, 0, 0, 0 },
+                { 1, 1, 1, 1, 1, 1, 1, 1 },
+                { 1, 1, 0, 0, 1, 1, 0, 0 },
+        };
+        VectorSet set = new VectorSet(20);
+        int idx = 0;
+        for (int copy = 0; copy < 7; copy++) {
+            for (int c = 0; c < centers.length && idx < 20; c++) {
+                set.addElement(new BinaryVector(centers[c].clone(), 0,
+                        centers[c].length, 0, "v" + idx));
+                idx++;
+            }
+        }
+
+        int distinct = set.uniqueSize();
+        assertEquals(3, distinct, "fixture must contain exactly 3 patterns");
+        assertEquals(20, set.size(), "fixture must contain 20 vectors");
+
+        AutomaticSearch.Result result = new AutomaticSearch(set,
+                config(5, 1000))
+                .run();
+
+        int bound = Math.min(distinct, AutomaticSearch.MAXIMUM_CLASS_NUMBER);
+        assertEquals(bound + 1, result.scs().length,
+                "scs array must cover only the distinct-pattern bound");
+        assertTrue(result.kmin() >= 1 && result.kmin() <= bound,
+                "kmin must lie within the distinct-pattern bound");
+        assertTrue(result.lastk() >= 1 && result.lastk() <= bound,
+                "lastk must lie within the distinct-pattern bound");
     }
 
     @Test
@@ -262,7 +303,7 @@ class AutomaticSearchTest {
         // Rebuild with bestCodeLength enabled to exercise the codelength
         // branch.
         GLAConfig ccl = new GLAConfig(
-                MathUtils.EPSILON, 1.8, 1, 1, 4, 0, 1000, 0, 0, 3, 5, false,
+                MathUtils.EPSILON, 1.8, 1, 1, 4, 0, 1000, 0, 0, 3, false,
                 false,
                 false, false, false, false, 0.0, true, 1, 1, false, false,
                 false,
@@ -336,7 +377,6 @@ class AutomaticSearchTest {
                 0, // iterBase (-a flag: attempts per k)
                 n, // total number of vectors in the dataset
                 kstopwhen, // kstopwhen (-S flag)
-                5, // kcStopWhen (-W flag)
                 false, // weights
                 false, // rounded
                 false, // jeffreysPrior

@@ -354,9 +354,9 @@ class ClassifyCommandTest {
             mockedGlaEngine.verify(() -> GLAEngine.gla(any(), any(), any(),
                     any(), configCaptor.capture()), atLeastOnce());
 
-            // Verify kcStopWhen is set correctly in GLAConfig (hardcoded to 5)
+            // No -S flag: kstopwhen defaults to 0 (unbounded stagnation).
             GLAConfig capturedConfig = configCaptor.getValue();
-            assertEquals(5, capturedConfig.kcStopWhen());
+            assertEquals(0, capturedConfig.kstopwhen());
         }
     }
 
@@ -1068,7 +1068,7 @@ class ClassifyCommandTest {
         InfiniteCentroids seed = new InfiniteCentroids(N_VECTORS + 1,
                 VECTOR_LENGTH);
         GLAConfig config = new GLAConfig(0.001, 1.8, 7, 1, 4, 0, 500, 0,
-                N_VECTORS, 20, 5, false, false, false, false, false, false,
+                N_VECTORS, 20, false, false, false, false, false, false,
                 0.0, false, 1, 6, false, false, false, false,
                 false, true, false);
 
@@ -1287,12 +1287,12 @@ class ClassifyCommandTest {
         }
     }
 
-    // --- G16: -W kcStopWhen wiring ------------------------------------------
+    // --- G16: -S kstopwhen wiring -------------------------------------------
 
     @Test
     void testExecuteWithKstopwhenFlag() throws Exception {
         TestUtils.setupOptions(args,
-                TestUtils.createOptions("-W", "3"));
+                TestUtils.createOptions("-S", "3"));
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
                 VECTOR_LENGTH);
 
@@ -1312,13 +1312,13 @@ class ClassifyCommandTest {
                     any(), configCaptor.capture()), atLeastOnce());
 
             GLAConfig capturedConfig = configCaptor.getValue();
-            assertEquals(3, capturedConfig.kcStopWhen());
+            assertEquals(3, capturedConfig.kstopwhen());
         }
     }
 
     @Test
     void testExecuteWithDefaultKstopwhen() throws Exception {
-        // No -W flag: kcStopWhen defaults to 5.
+        // No -S flag: kstopwhen defaults to 0 (unbounded stagnation).
         VectorSet mockVectorSet = TestUtils.createMockVectorSet(N_VECTORS,
                 VECTOR_LENGTH);
 
@@ -1338,7 +1338,7 @@ class ClassifyCommandTest {
                     any(), configCaptor.capture()), atLeastOnce());
 
             GLAConfig capturedConfig = configCaptor.getValue();
-            assertEquals(5, capturedConfig.kcStopWhen());
+            assertEquals(0, capturedConfig.kstopwhen());
         }
     }
 }

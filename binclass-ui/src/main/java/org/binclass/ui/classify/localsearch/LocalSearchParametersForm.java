@@ -20,9 +20,9 @@ import org.binclass.algorithms.gla.SearchType;
  * heuristic codes: code 7 sets {@code lsCycler} and code 8 sets
  * {@code lsAdaptive}. This record resolves them in {@link #toConfig(int)} so
  * the view's translation layer stays untouched. The search strategy is chosen
- * explicitly via {@link #searchMode()} — automatic (bounded by kstopwhen and
- * kcStopWhen) or range search over a {@code kStart..kStop} interval — so the
- * range switches never conflict on one submission.
+ * explicitly via {@link #searchMode()} — automatic (bounded by kstopwhen) or
+ * range search over a {@code kStart..kStop} interval — so the range switches
+ * never conflict on one submission.
  * </p>
  */
 @NullMarked
@@ -61,15 +61,16 @@ public record LocalSearchParametersForm(
          * mode, 0 falls back to the dataset size.
          */
         int kStop,
-        /** Maximum clusters to search for Split-GLA ({@code -S}). */
+        /**
+         * Stop after this many consecutive non-improving steps ({@code -S}),
+         * mirroring C's {@code kstopwhen} stagnation counter.
+         */
         int kStopWhen,
-        /** Steps without SC improvement before stopping ({@code -W}). */
-        int kcStopWhen,
         /**
          * The search strategy explicitly selected in the UI's mode selector:
-         * {@link SearchType#AUTO} (automatic SC minimizer bounded by
-         * kstopwhen/kcStopWhen) or {@link SearchType#NAUTO} (range search over
-         * the slider-selected {@code kStart..kStop}).
+         * {@link SearchType#AUTO} (automatic SC minimizer bounded by kstopwhen)
+         * or {@link SearchType#NAUTO} (range search over the slider-selected
+         * {@code kStart..kStop}).
          */
         SearchType searchMode) {
 
@@ -94,7 +95,6 @@ public record LocalSearchParametersForm(
                 1,
                 0,
                 d.kstopwhen(),
-                d.kcStopWhen(),
                 SearchType.AUTO);
     }
 
@@ -123,7 +123,6 @@ public record LocalSearchParametersForm(
                 GLAConfig.DEFAULT.iterBase(),
                 vectorCount,
                 kStopWhen,
-                kcStopWhen,
                 classWeights,
                 false,
                 jeffreysPrior,

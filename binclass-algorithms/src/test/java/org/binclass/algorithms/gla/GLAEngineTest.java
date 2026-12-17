@@ -429,7 +429,7 @@ class GLAEngineTest {
             boolean analyseMissing, int heuristic) {
         return new GLAConfig(
                 epsilon, 1.8, heuristic, 1, 1,
-                maxIter, 1000, 0, 20, 20, 5, false, false, false,
+                maxIter, 1000, 0, 20, 20, false, false, false,
                 trashcan, analyseMissing, false, 0.0, false, 1, 1,
                 false, false, false, false,
                 false, true, false);
@@ -549,7 +549,7 @@ class GLAEngineTest {
                 baseConfig.centroidType(),
                 baseConfig.maxIter(), baseConfig.safetyLimit(),
                 baseConfig.iterBase(),
-                baseConfig.n(), baseConfig.kstopwhen(), baseConfig.kcStopWhen(),
+                baseConfig.n(), baseConfig.kstopwhen(),
                 baseConfig.weights(), baseConfig.rounded(),
                 baseConfig.jeffreysPrior(),
                 baseConfig.trashcan(), baseConfig.analyseMissing(),
@@ -576,7 +576,7 @@ class GLAEngineTest {
 
         // Enable logCentroids mode
         GLAConfig config = new GLAConfig(0.001, 1.8, 1, 1, 1,
-                0, 1000, 0, 20, 20, 5, false, false, false,
+                0, 1000, 0, 20, 20, false, false, false,
                 false, false, true, // logCentroids = enabled
                 0.0, false, 1, 1, false, false, false, false,
                 false, true, false);
@@ -702,7 +702,7 @@ class GLAEngineTest {
      */
     private GLAConfig configFor(boolean alternateWorstMatch,
             boolean alternateEmptyCellFix) {
-        return new GLAConfig(0.001, 1.8, 1, 1, 1, 0, 1000, 0, 20, 20, 5, false,
+        return new GLAConfig(0.001, 1.8, 1, 1, 1, 0, 1000, 0, 20, 20, false,
                 false, false, false, false, false, 0.0, false, 1, 1, false,
                 false,
                 false, false, false, alternateWorstMatch,
@@ -1030,7 +1030,7 @@ class GLAEngineTest {
                 { 0.1, 0.1 }, { 0.9, 0.9 } });
 
         GLAConfig decreasing = new GLAConfig(0.001, 1.8, 1, 1, 1, 50, 1000, 0,
-                40, 20, 5, false, false, false, false, false, false, 0.0, false,
+                40, 20, false, false, false, false, false, false, 0.0, false,
                 1, 1, false, false, false, false, true, false, false);
 
         Partition partition = new Partition(2);

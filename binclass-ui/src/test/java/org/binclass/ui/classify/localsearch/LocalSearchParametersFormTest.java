@@ -38,7 +38,6 @@ class LocalSearchParametersFormTest {
                 1,
                 0,
                 GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(),
                 SearchType.AUTO);
     }
 
@@ -51,7 +50,6 @@ class LocalSearchParametersFormTest {
         assertEquals(GLAConfig.DEFAULT.distanceType(), form.distanceType());
         assertEquals(SearchType.AUTO, form.searchMode());
         assertEquals(GLAConfig.DEFAULT.kstopwhen(), form.kStopWhen());
-        assertEquals(GLAConfig.DEFAULT.kcStopWhen(), form.kcStopWhen());
     }
 
     @Test
@@ -62,15 +60,13 @@ class LocalSearchParametersFormTest {
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(), false, false,
-                1, 0, GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(), SearchType.AUTO);
+                1, 0, GLAConfig.DEFAULT.kstopwhen(), SearchType.AUTO);
         LocalSearchParametersForm adaptive = new LocalSearchParametersForm(
                 "test", 8, GLAConfig.DEFAULT.heuristicCount(), 0.1, false,
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(), false, false,
-                1, 0, GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(), SearchType.AUTO);
+                1, 0, GLAConfig.DEFAULT.kstopwhen(), SearchType.AUTO);
 
         assertTrue(cycler.toConfig().lsCycler());
         assertTrue(!cycler.toConfig().lsAdaptive());
@@ -82,7 +78,7 @@ class LocalSearchParametersFormTest {
     void toConfigCarriesScalarValuesThrough() {
         LocalSearchParametersForm form = new LocalSearchParametersForm(
                 "test", 3, 8, 0.15, true, 2, 4, 6, true, true,
-                2, 9, 33, 44, SearchType.NAUTO);
+                2, 9, 33, SearchType.NAUTO);
 
         GLAConfig config = form.toConfig(42);
 
@@ -94,9 +90,8 @@ class LocalSearchParametersFormTest {
         assertTrue(config.decreasingEpsilon());
         // The -w flag must land in the weights slot, not jeffreysPrior.
         assertTrue(config.weights());
-        // The when-to-stop bounds reach the config unchanged.
+        // The when-to-stop bound reaches the config unchanged.
         assertEquals(33, config.kstopwhen());
-        assertEquals(44, config.kcStopWhen());
     }
 
     @Test
@@ -114,8 +109,7 @@ class LocalSearchParametersFormTest {
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(), false, false,
-                1, 0, GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(), SearchType.AUTO);
+                1, 0, GLAConfig.DEFAULT.kstopwhen(), SearchType.AUTO);
 
         assertThrows(IllegalArgumentException.class, () -> form.toConfig(10));
     }
@@ -127,8 +121,7 @@ class LocalSearchParametersFormTest {
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(), false, false,
-                1, 0, GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(), SearchType.AUTO);
+                1, 0, GLAConfig.DEFAULT.kstopwhen(), SearchType.AUTO);
 
         // A bare decreasing-epsilon value passes validation unchanged.
         assertEquals(0.6, form.toConfig().epsilon());
@@ -144,8 +137,7 @@ class LocalSearchParametersFormTest {
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(), false, false,
-                1, 0, GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(), SearchType.AUTO);
+                1, 0, GLAConfig.DEFAULT.kstopwhen(), SearchType.AUTO);
         assertFalse(bad.isValid());
         // Out-of-range epsilon with decreasing mode is valid (bare value).
         LocalSearchParametersForm bare = new LocalSearchParametersForm(
@@ -153,8 +145,7 @@ class LocalSearchParametersFormTest {
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(), false, false,
-                1, 0, GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(), SearchType.AUTO);
+                1, 0, GLAConfig.DEFAULT.kstopwhen(), SearchType.AUTO);
         assertTrue(bare.isValid());
     }
 }

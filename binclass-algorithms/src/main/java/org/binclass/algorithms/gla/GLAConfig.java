@@ -53,13 +53,6 @@ public record GLAConfig(
          */
         int kstopwhen,
 
-        /**
-         * Steps without SC improvement before stopping (-W flag in the GLA
-         * view). Kept for callers that expose it separately; Split-GLA C parity
-         * uses {@link #kstopwhen()} instead.
-         */
-        int kcStopWhen,
-
         /** Use class weights (true) or uniform weights (false) */
         boolean weights,
 
@@ -144,7 +137,6 @@ public record GLAConfig(
             0, // iterBase
             0, // n (to be set by caller)
             20, // kstopwhen (-S flag)
-            5, // kcStopWhen (-W flag)
             false, // weights (uniform by default)
             false, // rounded (fractional centroids by default)
             false, // jeffreysPrior (uniform prior by default)

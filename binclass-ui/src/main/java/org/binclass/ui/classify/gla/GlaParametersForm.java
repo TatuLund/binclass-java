@@ -28,10 +28,11 @@ public record GlaParametersForm(
         int kStart,
         /** Highest cluster count to try ({@code -s}); 0 means auto-scan. */
         int kStop,
-        /** Maximum clusters to search for Split-GLA ({@code -S}). */
+        /**
+         * Stop after this many consecutive non-improving steps ({@code -S}),
+         * mirroring C's {@code kstopwhen} stagnation counter.
+         */
         int kStopWhen,
-        /** Steps without SC improvement before stopping ({@code -W}). */
-        int kcStopWhen,
         /**
          * Convergence threshold ({@code -E}); validated in {@link #toConfig()}.
          */
@@ -83,10 +84,9 @@ public record GlaParametersForm(
         /**
          * The search strategy explicitly selected in the UI's mode selector.
          * The view toggles between {@link SearchType#AUTO} (automatic SC
-         * minimizer bounded by kstopwhen/kcStopWhen) and
-         * {@link SearchType#NAUTO} (range search over the slider-selected
-         * {@code kStart..kStop}); it is no longer inferred from which flags
-         * happen to be non-default.
+         * minimizer bounded by kstopwhen) and {@link SearchType#NAUTO} (range
+         * search over the slider-selected {@code kStart..kStop}); it is no
+         * longer inferred from which flags happen to be non-default.
          */
         SearchType searchMode) {
 
@@ -103,7 +103,6 @@ public record GlaParametersForm(
                 1,
                 0,
                 d.kstopwhen(),
-                d.kcStopWhen(),
                 d.epsilon(),
                 false,
                 d.heuristic(),
@@ -156,7 +155,6 @@ public record GlaParametersForm(
                 iterBase,
                 vectorCount,
                 kStopWhen,
-                kcStopWhen,
                 classWeights,
                 rounded,
                 jeffreysPrior,

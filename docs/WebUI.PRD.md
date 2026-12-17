@@ -441,8 +441,7 @@ controlled by the same switches. Produces a best partition + centroids and per-`
 | filebase | String | `TextField` + upload | required |
 | search mode | enum | `Select<SearchType>` id=`search-mode` ("Automatic" / "Range search") | explicit strategy selector — the search type is **chosen, not inferred** from which flags happen to be set; toggles which range controls are visible |
 | `-b` kstart + `-s` kstop | int pair | `ZoomingRangeSlider` labelled "k-range (-b/-s)" id=`k-range` | single compact two-thumb control replacing the separate kstart/kstop fields, visible **only in Range-search mode**. The track spans `[1, distinct-vector count]`; the *visible window* defaults to a heuristic fraction of it (§1.5 `SearchRangeWindow`: ≈maxK/20, floor 16, ceiling 2000) and is widened/narrowed/restored with the built-in zoom buttons. kStart defaults to 1; an unset kStop means auto (scan to the window edge) |
-| `-S` kstopwhen | int | `IntegerField` | max clusters to search |
-| `-W` kcStopWhen | int | `IntegerField` | steps without SC improvement, default 5 |
+| `-S` kstopwhen | int | `IntegerField` | steps without SC improvement before the automatic search stops (stagnation threshold; NOT a cluster-count cap) |
 | `-E` epsilon | double | `NumberField` 0<ε<0.5 | bare → decreasing-epsilon mode (checkbox toggle) |
 | `-r` heuristic | enum | `Select` (1 GLA,2 SR,3 SA…) | default 1 |
 | `-eX` alternateMode | int 1–4 | `RadioButtonGroup` / `Select` | worst-match/empty-cell-fix combos |
@@ -462,7 +461,7 @@ controlled by the same switches. Produces a best partition + centroids and per-`
 | `-L` centroidFile | String | `TextField` | LCENT search type |
 | `-P` partitionFile | String | `TextField` | output path (optional in UI) |
 
-The form-value record maps onto the confirmed `GLAConfig` fields: `epsilon`, `pnnThreshold`, `heuristic`, `alternateMode`, `centroidType`, `maxIter`, `safetyLimit`, `iterBase`, `kstopwhen`, `kcStopWhen`, `weights`, `rounded`, `jeffreysPrior`, `trashcan`, `analyseMissing`, `logCentroids`, plus the first-distance init (`firstD`) and any remaining fields. Verify the full field list against `GLAConfig` when building the translator.
+The form-value record maps onto the confirmed `GLAConfig` fields: `epsilon`, `pnnThreshold`, `heuristic`, `alternateMode`, `centroidType`, `maxIter`, `safetyLimit`, `iterBase`, `kstopwhen`, `weights`, `rounded`, `jeffreysPrior`, `trashcan`, `analyseMissing`, `logCentroids`, plus the first-distance init (`firstD`) and any remaining fields. Verify the full field list against `GLAConfig` when building the translator.
 
 ### 3.2.1 Presentation enums (friendly labels)
 
@@ -498,7 +497,7 @@ selected enums by calling `.code()`, so the config translation layer stays untou
     disabled even though the form itself is valid — a user cannot start a search with nothing to classify.
   - **Search mode + zooming k-range (replaces the old `-b`/`-s` fields and their `kstop`/`kstopwhen`
     mutual exclusion):** the *search mode* select (`id="search-mode"`, entries "Automatic" / "Range search")
-    chooses between the two-phase SC minimizer bounded by `kstopwhen`/`kcStopWhen` and a range scan; only
+    chooses between the two-phase SC minimizer bounded by `kstopwhen` and a range scan; only
     Range-search mode shows the "k-range (-b/-s)" slider, so the two bound families can no longer clash and
     form validity no longer needs a combination check. (The slider control writes `kStart` before `kStop`, so
     the signal-driven repaint effect keeps an explicit echo guard plus a `lo ≤ hi` normalization to survive
@@ -531,7 +530,6 @@ RouteGlaView extends VerticalLayout   (@Route("gla"))
 │   ├─ Select<SearchType> searchMode   id="search-mode"        "Automatic" | "Range search"; toggles range controls
 │   ├─ ZoomingRangeSlider kRange       id="k-range"            "k-range (-b/-s)"; Range-search mode only, colspan 10 (full width)
 │   ├─ IntegerField     kStopWhen      id="kstop-when"        label + tooltip
-│   ├─ IntegerField     kcStopWhen     id="kc-stop-when"      label + tooltip
 │   ├─ NumberField      epsilon        id="epsilon"           label + tooltip
 │   ├─ Checkbox         decreasingEps  id="decreasing-eps"    label + tooltip
 │   ├─ Select<DistanceType> distanceType id="distance-type"   friendly labels, tooltip
@@ -635,7 +633,7 @@ The use cases below are exercised by tests that currently exist. Each maps to a 
 **Real component driving — `RouteGlaViewBrowserlessTest` (`binclass-ui`).**
 - `uploadEnablesRunAndClickStartsSearch`: uploading `/test.header` + `/test.data` parses 100 vectors, sets the status text to `"Loaded…"`, enables Run, and clicking it flips `running()` to `true` synchronously while hiding the form.
 - `runDisabledBeforeUpload`: with no data loaded / upload unvalidated, Run stays disabled even though the form is valid.
-- `modeSelectTogglesRangeControlsVisibility`: switching the *search mode* select to *Range search* shows the k-range slider (+ its zoom buttons) and hides the `-S`/`-W` fields; automatic does the opposite. (Replaces the old `kstop`/`kstopwhen` mutual-exclusion test.)
+- `modeSelectTogglesRangeControlsVisibility`: switching the *search mode* select to *Range search* shows the k-range slider (+ its zoom buttons) and hides the `-S` field; automatic does the opposite. (Replaces the old `kstop`/`kstopwhen` mutual-exclusion test.)
 - `dataLoadAppliesHeuristicDefaultWindowAndZoomWidens`: loading data clamps kStart/kStop into the heuristic default window (§1.5 — ≈maxK/20 of the distinct-vector count, not the full axis), and clicking *zoom out* (`#k-range-zoom-out`) widens the visible window towards the dataset's full bound while `#k-range-reset` restores the default.
 - `epsilonOutOfRangeDisablesRunButDecreasingReenables`: out-of-range epsilon disables Run; toggling decreasing-epsilon re-enables it; returning to normal mode with an in-range value keeps it enabled.
 - `sliderSelectedRangeStillRunsSearch`: selecting *Range search* and moving the k-range slider still enables and starts the range search.

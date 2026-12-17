@@ -13,7 +13,7 @@ A poor early split can cascade, so treat a single run as a fast heuristic rather
 
 ## Main parameters
 
-- `kstopwhen` (`-S`): maximum/class limit controlling when the split scan stops.
+- `kstopwhen` (`-S`): stop when SC does not improve within this many steps.
 - Absolute match (`-A`): deterministic version (uses absolute matching instead of randomized selection).
 - Jeffreys prior (`-J`): compute SC with the Jeffreys prior instead of the uniform prior.
 - Epsilon (`-E`): numeric clamp for centroid values (0 < ε < 0.5, default 0.001).

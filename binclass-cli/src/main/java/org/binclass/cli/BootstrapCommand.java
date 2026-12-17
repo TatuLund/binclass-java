@@ -99,7 +99,6 @@ public class BootstrapCommand implements BaseCommand {
                 0, // iterBase
                 vectorSet.size(), // n: total vectors
                 20, // kstopwhen (-S flag)
-                5, // kcStopWhen (-W flag)
                 classWeights, // use class weights or uniform
                 false, // rounded (fractional centroids by default)
                 jeffreysPrior, // use Jeffreys prior for stochastic complexity

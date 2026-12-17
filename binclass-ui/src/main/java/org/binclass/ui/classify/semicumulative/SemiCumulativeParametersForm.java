@@ -77,7 +77,6 @@ public record SemiCumulativeParametersForm(
                 0, // iterBase
                 vectorCount, // total vectors
                 20, // kstopwhen (-S flag, default 20)
-                5, // kcStopWhen (-W flag, default 5)
                 false, // weights (C use_class_weights, set only by -w)
                 false, // rounded (C rounded_centroids, set only by -R)
                 jeffreysPrior, // Jeffreys prior from -J flag

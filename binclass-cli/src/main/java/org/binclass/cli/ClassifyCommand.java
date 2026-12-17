@@ -163,9 +163,6 @@ public class ClassifyCommand implements BaseCommand {
         int kstopwhen = parseOptionInt(opts, "-S",
                 "Invalid kstopwhen value: " + opts.get("-S"));
 
-        int kcStopWhen = parseOptionInt(opts, "-W",
-                "Invalid kcStopWhen value: " + opts.get("-W"), 5);
-
         boolean decreasingEpsilon = isDecreasingEpsilon(opts);
         double epsilon = parseEpsilon(opts);
 
@@ -303,8 +300,7 @@ public class ClassifyCommand implements BaseCommand {
                 safetyLimit, // safety limit
                 iterBase, // iteration base
                 vectorSet.size(), // n: total vectors
-                kstopwhen, // -S flag: max clusters to search
-                kcStopWhen, // -W flag: steps without SC improvement
+                kstopwhen, // -S flag: stop after N non-improving steps (C)
                 classWeights, // use class weights or uniform
                 roundedCentroids, // round centroids to binary values
                 jeffreysPrior, // use Jeffreys prior for stochastic complexity

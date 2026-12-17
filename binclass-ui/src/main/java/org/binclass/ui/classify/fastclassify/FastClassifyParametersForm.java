@@ -74,7 +74,6 @@ public record FastClassifyParametersForm(
                 0, // iterBase
                 vectorCount, // total vectors
                 kStopWhen, // -S flag: stop after N non-improving steps (C)
-                kStopWhen, // kcStopWhen (unused by Split-GLA; keep in sync)
                 false, // weights (not used in split-GLA)
                 // C's fclassify/split_gla clusters with fractional (mean)
                 // centroids; rounding is a separate opt-in (-R) and was never

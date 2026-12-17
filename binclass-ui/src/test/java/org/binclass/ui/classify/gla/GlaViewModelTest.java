@@ -454,7 +454,7 @@ class GlaViewModelTest {
     @Test
     void rangeSearchSetsDeterminateProgress() {
         GlaParametersForm form = new GlaParametersForm(
-                "test", 1, 5, 0, 0, 0.1, false,
+                "test", 1, 5, 0, 0.1, false,
                 GLAConfig.DEFAULT.heuristic(),
                 GLAConfig.DEFAULT.alternateMode(),
                 false, GLAConfig.DEFAULT.centroidType(), false, false, false,

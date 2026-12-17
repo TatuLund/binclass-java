@@ -189,7 +189,7 @@ Switch on `config.heuristic()`:
 Scoring: if `bestCodeLength()` uses `averageCodelength`, else `stochasticComplexity(...)` with actual non-empty cluster count and Jeffreys flag. **Missing:** `d / i1 / i2` breakdown, "too few trials" warning.
 
 ### 3.5 `GLAConfig` (record)
-Carries all parsed fields: `epsilon, pnnThreshold(1.8), heuristic, alternateMode, centroidType, maxIter, safetyLimit, iterBase, n, kstopwhen, kcStopWhen(5 hardcoded), weights, rounded, jeffreysPrior, trashcan, analyseMissing, logCentroids, firstD, bestCodeLength, distanceType, heuristicCount`. Notable: `require_better` is **absent** (folded into `firstD`); `filter_exact_k` is **absent**; `decreasing_epsilon` is **absent**.
+Carries all parsed fields: `epsilon, pnnThreshold(1.8), heuristic, alternateMode, centroidType, maxIter, safetyLimit, iterBase, n, kstopwhen, weights, rounded, jeffreysPrior, trashcan, analyseMissing, logCentroids, firstD, bestCodeLength, distanceType, heuristicCount`. Notable: `require_better` is **absent** (folded into `firstD`); `filter_exact_k` is **absent**; `decreasing_epsilon` is **absent**.
 
 ### 3.6 `GLAEngine`
 Static methods `gla / glaSr / glaSa / hybridGlaL1 / hybridGlaL2 / maeGla / mseGla / fastGla`, each a single-shot GLA (not the multi-trial `use_gla` loop). No dedicated **local-search operator** implementations exist in Java (`split_and_join`, `replace_worst`, … are C-only). `heuristicCount` is stored but not consumed by an LS loop.
@@ -219,7 +219,7 @@ Static methods `gla / glaSr / glaSa / hybridGlaL1 / hybridGlaL2 / maeGla / mseGl
 | **G13** | `require_better` (`-B`) and `filter_exact_k` flags | Passed to `use_gla`; drive trial condition + best-partition filter | `firstD` present, but no separate `require_better`/`filter_exact_k` in GLAConfig | Trial-management semantics differ from C |
 | **G14** | `decreasing_epsilon` (`-E` with 2 chars) | Toggles epsilon decay during GLA | Only numeric `-E`; decreasing mode absent | Minor algorithmic difference |
 | **G15** | Centroid types `-c1..3,5` (classic/semi/rand/coin-toss/PNN) | Parsed into `centroidType` | Parsed but only CT_RAND (`-c4`) effectively used via `initializePartition` | Other initializations unimplemented |
-| **G16** | `kcStopWhen(-W)` / hardcoded `5` | C uses `kstopwhen` for auto stop; Java hardcodes `kcStopWhen=5` | Field exists, value 5 hardcoded | `-W` not wired (minor) |
+| **G16** | `kcStopWhen(-W)` / hardcoded `5` | C uses `kstopwhen` for auto stop; Java hardcodes `kcStopWhen=5` | Field exists, value 5 hardcoded | **Resolved:** `kcStopWhen`/`-W` removed entirely (2026-12); C has no `-W` counterpart |
 
 Prioritisation: **P0 = G1, G2, G3, G4** (core SC-minimizer parity). **P1 = G5–G10** (reporting + I/O + cap). **P2 = G11–G16** (format compat, flags, centroid types).
 
@@ -288,7 +288,7 @@ Target: **G12, G14, G16**.
 
 * Wire `-eX` into an empty-cell/orphaned-centroid fix with the four combos.
 * Implement `decreasing_epsilon` for `-E` (two-char form).
-* Remove the hardcoded `kcStopWhen=5`; wire `-W` if present.
+* ~~Remove the hardcoded `kcStopWhen=5`; wire `-W` if present.~~ Done: `kcStopWhen` field and `-W` flag removed (2026-12) — C has no such parameter; `kstopwhen` alone carries the stagnation semantics.
 
 ---
 

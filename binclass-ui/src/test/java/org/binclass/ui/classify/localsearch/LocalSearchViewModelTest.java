@@ -535,8 +535,7 @@ class LocalSearchViewModelTest {
                 GLAConfig.DEFAULT.alternateMode(),
                 GLAConfig.DEFAULT.centroidType(),
                 GLAConfig.DEFAULT.distanceType(), false, false,
-                1, 5, GLAConfig.DEFAULT.kstopwhen(),
-                GLAConfig.DEFAULT.kcStopWhen(), SearchType.NAUTO);
+                1, 5, GLAConfig.DEFAULT.kstopwhen(), SearchType.NAUTO);
         viewModel.setData(vectors(6, 3));
         viewModel.setForm(form);
         viewModel.uploadValid().update(

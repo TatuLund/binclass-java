@@ -85,9 +85,9 @@ public class RouteLocalSearchView extends VerticalLayout
     private final Upload uploader = new Upload(createUploadHandler());
     private final Select<Heuristic> heuristicSelect = new Select<>();
     /**
-     * Explicit search-strategy selector: automatic SC minimizer (with
-     * kstopwhen/kcStopWhen bounds) or range search over the slider-selected
-     * k-range. Toggles which range controls are visible below.
+     * Explicit search-strategy selector: automatic SC minimizer (bounded by the
+     * kstopwhen stagnation threshold) or range search over the slider-selected
+     * k-range. Toggles which range controls are visible.
      */
     private final Select<SearchType> searchModeSelect = new Select<>();
     /**
@@ -107,8 +107,6 @@ public class RouteLocalSearchView extends VerticalLayout
     private boolean repaintingSlider;
     private final IntegerField kStopWhenField = new IntegerField(
             "kstopwhen (-S)");
-    private final IntegerField kcStopWhenField = new IntegerField(
-            "kcStopWhen (-W)");
     private final IntegerField heuristicCountField = new IntegerField(
             "heuristicCount (-j)");
     private final NumberField epsilonField = new NumberField("epsilon (-E)");
@@ -276,7 +274,6 @@ public class RouteLocalSearchView extends VerticalLayout
         searchModeSelect.setId("search-mode");
         kRangeSlider.setId("k-range");
         kStopWhenField.setId("kstop-when");
-        kcStopWhenField.setId("kc-stop-when");
         heuristicCountField.setId("heuristic-count");
         epsilonField.setId("epsilon");
         decreasingEpsCheckbox.setId("decreasing-eps");
@@ -293,7 +290,7 @@ public class RouteLocalSearchView extends VerticalLayout
         searchModeSelect.setLabel("search mode");
         searchModeSelect.setTooltipText(
                 "Automatic runs the two-phase SC minimizer bounded by the "
-                        + "kstopwhen/kcStopWhen thresholds. Range search scans "
+                        + "kstopwhen stagnation threshold. Range search scans "
                         + "every cluster count in the selected k-range.");
         kRangeSlider.setLabel("k-range (-b/-s)");
         kRangeSlider.setTooltipText(
@@ -302,10 +299,7 @@ public class RouteLocalSearchView extends VerticalLayout
                         + "vector count; use the zoom buttons to narrow or widen it.");
         kStopWhenField.setLabel("kstopwhen (-S)");
         kStopWhenField.setTooltipText(
-                "Maximum clusters to search for Split-GLA (automatic mode).");
-        kcStopWhenField.setLabel("kcStopWhen (-W)");
-        kcStopWhenField.setTooltipText(
-                "Steps without SC improvement before stopping the search "
+                "Stop when no SC improvement in this many consecutive steps "
                         + "(automatic mode).");
         heuristicSelect.setLabel("heuristic (-r)");
         heuristicSelect.setTooltipText(
@@ -363,7 +357,7 @@ public class RouteLocalSearchView extends VerticalLayout
         bindParameterFields();
 
         paramsForm.add(uploader, heuristicSelect, searchModeSelect,
-                kStopWhenField, kcStopWhenField,
+                kStopWhenField,
                 heuristicCountField,
                 epsilonField, decreasingEpsCheckbox, distanceTypeSelect,
                 centroidTypeSelect, emptyCellFixSelect, jeffreysPriorCheckbox,
@@ -504,20 +498,16 @@ public class RouteLocalSearchView extends VerticalLayout
             }
         });
         // Mode-dependent visibility: automatic hides the slider and shows the
-        // -S/-W bounds; range search does the opposite.
+        // -S bound; range search does the opposite.
         Signal.effect(this, () -> {
             boolean rangeMode = viewModel.searchMode()
                     .get() == SearchType.NAUTO;
             kRangeSlider.setVisible(rangeMode);
             kStopWhenField.setVisible(!rangeMode);
-            kcStopWhenField.setVisible(!rangeMode);
         });
         kStopWhenField
                 .bindValue(viewModel.kStopWhen(),
                         viewModel.kStopWhen()::set);
-        kcStopWhenField
-                .bindValue(viewModel.kcStopWhen(),
-                        viewModel.kcStopWhen()::set);
         heuristicCountField.bindValue(viewModel.heuristicCount(),
                 viewModel.heuristicCount()::set);
         epsilonField.bindValue(viewModel.epsilon(),

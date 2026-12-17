@@ -92,7 +92,6 @@ class RangeSearchTest {
                 iterBase, // iterBase (-a flag: attempts per k)
                 n, // n: total vectors (required by GLAEngine)
                 kstopwhen, // kstopwhen (-S flag)
-                5, // kcStopWhen (-W flag)
                 false, // weights
                 false, // rounded
                 false, // jeffreysPrior
@@ -264,7 +263,7 @@ class RangeSearchTest {
         GLAConfig ccl = new GLAConfig(cfg.epsilon(), cfg.pnnThreshold(),
                 cfg.heuristic(), cfg.alternateMode(), cfg.centroidType(),
                 cfg.maxIter(), cfg.safetyLimit(), cfg.iterBase(), cfg.n(),
-                cfg.kstopwhen(), cfg.kcStopWhen(), cfg.weights(), cfg.rounded(),
+                cfg.kstopwhen(), cfg.weights(), cfg.rounded(),
                 cfg.jeffreysPrior(), cfg.trashcan(), cfg.analyseMissing(),
                 cfg.logCentroids(), cfg.firstD(), true, cfg.distanceType(),
                 cfg.heuristicCount(), cfg.filterExactK(), cfg.requireBetter(),

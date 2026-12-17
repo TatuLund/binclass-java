@@ -176,15 +176,12 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
                 .get(view);
         IntegerField kStopWhen = find(
                 IntegerField.class).withId("kstop-when").single();
-        IntegerField kcStopWhen = find(
-                IntegerField.class).withId("kc-stop-when").single();
 
-        // Default automatic mode: slider hidden, when-to-stop bounds visible.
+        // Default automatic mode: slider hidden, when-to-stop bound visible.
         runPendingSignalsTasks();
         assertEquals(SearchType.AUTO, vm.searchMode().peek());
         assertFalse(slider.isVisible());
         assertTrue(kStopWhen.isVisible());
-        assertTrue(kcStopWhen.isVisible());
 
         // Range-search mode flips the visibility and syncs the two-way bind.
         mode.setValue(SearchType.NAUTO);
@@ -192,7 +189,6 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
         assertEquals(SearchType.NAUTO, vm.searchMode().peek());
         assertTrue(slider.isVisible());
         assertFalse(kStopWhen.isVisible());
-        assertFalse(kcStopWhen.isVisible());
     }
 
     /**

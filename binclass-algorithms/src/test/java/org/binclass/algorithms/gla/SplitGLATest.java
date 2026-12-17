@@ -617,7 +617,7 @@ class SplitGLATest {
         VectorSet vectors = noisyDistinctClusters(6, 15);
 
         GLAConfig tight = new GLAConfig(GLAConfig.DEFAULT.epsilon(), 1.8, 1,
-                1, 1, 0, 1000, 0, vectors.size(), 3, 3, false, false, false,
+                1, 1, 0, 1000, 0, vectors.size(), 3, false, false, false,
                 false, false, false, 0.0, false, 1, 1, false, false, false,
                 false, false, true, false);
 

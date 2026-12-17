@@ -59,7 +59,7 @@ class LocalSearchClusterCountTest {
         VectorSet set = buildClusteredVectors(5); // 20 vectors, 4 true clusters
         GLAConfig cfg = new GLAConfig(
                 MathUtils.EPSILON, 1.8, 7, 1, 4, 0, 1000, 1, 0,
-                20, 5, false, false, false, false, false, false, 0.0,
+                20, false, false, false, false, false, false, 0.0,
                 false, 1, 3, false, false, false, false, false, true, false);
 
         for (int k = 4; k <= 9; k++) {

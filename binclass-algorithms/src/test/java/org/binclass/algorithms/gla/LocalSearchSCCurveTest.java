@@ -51,7 +51,6 @@ class LocalSearchSCCurveTest {
                 1, // iterBase
                 0, // n
                 20, // kstopwhen
-                5, // kcStopWhen
                 false, // weights
                 false, // rounded
                 false, // jeffreysPrior

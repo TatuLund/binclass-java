@@ -55,13 +55,12 @@ class RouteLocalSearchViewIT extends ComponentIT {
 
         // Local Search exposes all eight heuristic codes plus epsilon, distance
         // type, centroid type and alternate mode. The explicit search-mode
-        // selector toggles between the -S/-W bounds (visible below) and the
+        // selector toggles between the -S bound (visible below) and the
         // k-range slider (hidden in the default automatic mode).
         assertThat(page.locator("#heuristic")).isVisible();
         assertThat(page.locator("#heuristic-count")).isVisible();
         assertThat(page.locator("#search-mode")).isVisible();
         assertThat(page.locator("#kstop-when")).isVisible();
-        assertThat(page.locator("#kc-stop-when")).isVisible();
         assertThat(page.locator("#k-range")).isHidden();
         assertThat(page.locator("#epsilon")).isVisible();
         assertThat(page.locator("#decreasing-eps")).isVisible();

@@ -137,18 +137,16 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
     private final ValueSignal<Integer> kStart = new ValueSignal<>(1);
     /** Highest cluster count of the range search ({@code -s}). */
     private final ValueSignal<Integer> kStop = new ValueSignal<>(0);
-    /** Maximum clusters to search for Split-GLA ({@code -S}), auto mode. */
+    /**
+     * Stop after this many consecutive non-improving steps ({@code -S}), auto
+     * mode — mirrors C's {@code kstopwhen} stagnation counter.
+     */
     private final ValueSignal<Integer> kStopWhen = new ValueSignal<>(
             GLAConfig.DEFAULT.kstopwhen());
     /**
-     * Steps without SC improvement before stopping ({@code -W}), auto mode.
-     */
-    private final ValueSignal<Integer> kcStopWhen = new ValueSignal<>(
-            GLAConfig.DEFAULT.kcStopWhen());
-    /**
      * Explicitly selected search strategy, toggled by the view's mode select.
-     * {@link SearchType#AUTO} shows the when-to-stop bounds ({@code -S}/{@code
-     * -W}); {@link SearchType#NAUTO} shows the k-range slider instead.
+     * {@link SearchType#AUTO} shows the when-to-stop bound ({@code -S});
+     * {@link SearchType#NAUTO} shows the k-range slider instead.
      */
     private final ValueSignal<SearchType> searchMode = new ValueSignal<>(
             SearchType.AUTO);
@@ -460,7 +458,6 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
                 kStart.get(),
                 kStop.get(),
                 kStopWhen.get(),
-                kcStopWhen.get(),
                 searchMode.get()));
     }
 
@@ -483,13 +480,6 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
      */
     public ValueSignal<Integer> kStopWhen() {
         return kStopWhen;
-    }
-
-    /**
-     * Returns the signal bound to the {@code kcStopWhen (-W)} field.
-     */
-    public ValueSignal<Integer> kcStopWhen() {
-        return kcStopWhen;
     }
 
     /**
@@ -552,7 +542,6 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
             kStart.set(newForm.kStart());
             kStop.set(newForm.kStop());
             kStopWhen.set(newForm.kStopWhen());
-            kcStopWhen.set(newForm.kcStopWhen());
             searchMode.set(newForm.searchMode());
         }
     }
@@ -785,7 +774,6 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         kStart.set(1);
         kStop.set(0);
         kStopWhen.set(GLAConfig.DEFAULT.kstopwhen());
-        kcStopWhen.set(GLAConfig.DEFAULT.kcStopWhen());
         searchMode.set(SearchType.AUTO);
         maxK.set(GlaViewModel.PRELOAD_MAX_K);
         uploadValid.set(new MultiFileMemoryBuffer.UploadValidation(false, ""));

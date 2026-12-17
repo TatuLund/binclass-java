@@ -55,10 +55,9 @@ class GlaViewIT extends ComponentIT {
         assertThat(page.locator("#uploader-gla")).isVisible();
 
         // Search-strategy selector and the automatic mode's when-to-stop
-        // bounds. The k-range slider is only shown in range-search mode.
+        // bound. The k-range slider is only shown in range-search mode.
         assertThat(page.locator("#search-mode")).isVisible();
         assertThat(page.locator("#kstop-when")).isVisible();
-        assertThat(page.locator("#kc-stop-when")).isVisible();
         assertThat(page.locator("#k-range")).isHidden();
         assertThat(page.locator("#maxiter")).isVisible();
         assertThat(page.locator("#epsilon")).isVisible();

@@ -105,7 +105,6 @@ public record BootstrapParametersForm(
                 0, // iterBase
                 vectorCount, // n: total vectors
                 20, // kstopwhen (-S flag)
-                5, // kcStopWhen (-W flag)
                 classWeights, // use class weights or uniform
                 false, // rounded (fractional centroids by default)
                 jeffreysPrior, // use Jeffreys prior for stochastic complexity

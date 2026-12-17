@@ -83,9 +83,9 @@ public class RouteGlaView extends VerticalLayout
     private final MultiFileMemoryBuffer memoryBuffer = new MultiFileMemoryBuffer();
     private final Upload uploader = new Upload(createUploadHandler());
     /**
-     * Explicit search-strategy selector: automatic SC minimizer (with
-     * kstopwhen/kcStopWhen bounds) or range search over the slider-selected
-     * k-range. Toggles which range controls are visible below.
+     * Explicit search-strategy selector: automatic SC minimizer (bounded by the
+     * kstopwhen stagnation threshold) or range search over the slider-selected
+     * k-range. Toggles which range controls are visible.
      */
     private final Select<SearchType> searchModeSelect = new Select<>();
     /**
@@ -106,8 +106,6 @@ public class RouteGlaView extends VerticalLayout
     private boolean repaintingSlider;
     private final IntegerField kStopWhenField = new IntegerField(
             "kstopwhen (-S)");
-    private final IntegerField kcStopWhenField = new IntegerField(
-            "kcStopWhen (-W)");
     private final NumberField epsilonField = new NumberField(
             "epsilon (-E)");
     private final Checkbox decreasingEpsCheckbox = new Checkbox(
@@ -273,7 +271,6 @@ public class RouteGlaView extends VerticalLayout
         searchModeSelect.setId("search-mode");
         kRangeSlider.setId("k-range");
         kStopWhenField.setId("kstop-when");
-        kcStopWhenField.setId("kc-stop-when");
         epsilonField.setId("epsilon");
         decreasingEpsCheckbox.setId("decreasing-eps");
         distanceTypeSelect.setId("distance-type");
@@ -289,7 +286,7 @@ public class RouteGlaView extends VerticalLayout
         searchModeSelect.setLabel("search mode");
         searchModeSelect.setTooltipText(
                 "Automatic runs the two-phase SC minimizer bounded by the "
-                        + "kstopwhen/kcStopWhen thresholds. Range search scans "
+                        + "kstopwhen stagnation threshold. Range search scans "
                         + "every cluster count in the selected k-range.");
         kRangeSlider.setLabel("k-range (-b/-s)");
         kRangeSlider.setTooltipText(
@@ -298,10 +295,7 @@ public class RouteGlaView extends VerticalLayout
                         + "vector count; use the zoom buttons to narrow or widen it.");
         kStopWhenField.setLabel("kstopwhen (-S)");
         kStopWhenField.setTooltipText(
-                "Maximum clusters to search for Split-GLA.");
-        kcStopWhenField.setLabel("kcStopWhen (-W)");
-        kcStopWhenField.setTooltipText(
-                "Steps without SC improvement before stopping the search.");
+                "Stop when no SC improvement in this many consecutive steps.");
         epsilonField.setLabel("epsilon (-E)");
         epsilonField.setTooltipText(
                 "Convergence threshold in the open interval (0, 0.5). Toggle "
@@ -352,7 +346,7 @@ public class RouteGlaView extends VerticalLayout
         bindParameterFields();
 
         paramsForm.add(uploader, searchModeSelect,
-                kStopWhenField, kcStopWhenField, epsilonField,
+                kStopWhenField, epsilonField,
                 decreasingEpsCheckbox,
                 distanceTypeSelect,
                 centroidTypeSelect, emptyCellFixSelect,
@@ -519,14 +513,10 @@ public class RouteGlaView extends VerticalLayout
                     .get() == SearchType.NAUTO;
             kRangeSlider.setVisible(rangeMode);
             kStopWhenField.setVisible(!rangeMode);
-            kcStopWhenField.setVisible(!rangeMode);
         });
         kStopWhenField
                 .bindValue(viewModel.kStopWhen(),
                         viewModel.kStopWhen()::set);
-        kcStopWhenField
-                .bindValue(viewModel.kcStopWhen(),
-                        viewModel.kcStopWhen()::set);
         epsilonField.bindValue(viewModel.epsilon(),
                 viewModel.epsilon()::set);
         decreasingEpsCheckbox
@@ -577,8 +567,6 @@ public class RouteGlaView extends VerticalLayout
         addSummaryRow("kstop (-s)", Integer.toString(form.kStop()));
         addSummaryRow("kstopwhen (-S)",
                 Integer.toString(form.kStopWhen()));
-        addSummaryRow("kcStopWhen (-W)",
-                Integer.toString(form.kcStopWhen()));
         addSummaryRow("epsilon (-E)", formatDouble(config.epsilon()));
         addSummaryRow("decreasing-epsilon",
                 Boolean.toString(form.decreasingEpsilon()));

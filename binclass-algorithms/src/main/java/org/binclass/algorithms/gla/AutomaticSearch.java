@@ -38,9 +38,11 @@ import org.slf4j.LoggerFactory;
  * <ol>
  * <li><b>Forward scan</b> — GLA is applied for each increasing cluster count
  * starting at {@code kstart} until there is no improvement in {@code kstopwhen}
- * consecutive steps. The least stochastic complexity (SC) seen so far
- * ({@code scmin}) and its cluster count ({@code kmin}) are kept, as well as a
- * per-{@code k} record of the best SC ({@code scs[]}).</li>
+ * consecutive steps, or the absolute upper bound {@code min(uniqueSize(),
+ * MAXIMUM_CLASS_NUMBER)} of distinct-vector patterns is exhausted. The least
+ * stochastic complexity (SC) seen so far ({@code scmin}) and its cluster count
+ * ({@code kmin}) are kept, as well as a per-{@code k} record of the best SC
+ * ({@code scs[]}).</li>
  * <li><b>Ping-pong enhancement</b> — with {@code best_code_length} forced to
  * {@code false}, the scan window is rescanned below {@code kmin} (ping) and, if
  * present, above it (pong). Each phase keeps improving until no step lowers the
@@ -155,24 +157,29 @@ public final class AutomaticSearch {
      *         metadata
      */
     public Result run() {
-        int s = vectorSet.size();
+        // Absolute upper bound on the number of clusters, mirroring C's
+        // maximum_class_number when check_input_set is active (binset.c sets it
+        // to the count of distinct bit patterns): no cluster can exist without
+        // at least one distinct vector pattern.
+        int kmax = (int) Math.clamp(vectorSet.uniqueSize(), 1,
+                MAXIMUM_CLASS_NUMBER);
 
         // scs[k] holds the best SC seen for k clusters; unassigned entries are
         // the MAX_VALUE sentinel. Size covers every reachable cluster count.
-        double[] scs = new double[Math.min(s, MAXIMUM_CLASS_NUMBER) + 1];
+        double[] scs = new double[kmax + 1];
         for (int i = 0; i < scs.length; i++) {
             scs[i] = UNASSIGNED_SC;
         }
 
         int kstart = 1;
-        int kcStopWhen = config.kstopwhen() > 0 ? config.kstopwhen()
+        int stagnationLimit = config.kstopwhen() > 0 ? config.kstopwhen()
                 : Integer.MAX_VALUE;
 
         // --- Forward scan (sca_scanner) -------------------------------------
         int lastk = kstart;
         int kc = 0;
 
-        for (int k = kstart; k <= Math.min(s, MAXIMUM_CLASS_NUMBER); k++) {
+        for (int k = kstart; k <= kmax; k++) {
             // Stop the forward scan promptly when a search is cancelled.
             if (Thread.currentThread().isInterrupted()) {
                 break;
@@ -206,7 +213,7 @@ public final class AutomaticSearch {
 
             postProgress(k, scs, improved);
 
-            if (kc >= kcStopWhen) {
+            if (kc >= stagnationLimit) {
                 break;
             }
         }

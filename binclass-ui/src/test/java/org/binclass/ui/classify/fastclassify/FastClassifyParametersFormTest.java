@@ -57,9 +57,8 @@ class FastClassifyParametersFormTest {
         GLAConfig config = form.toConfig(32);
 
         // C's -S is the "stop if no improvement in XX classes" counter;
-        // Split-GLA reads it from kstopwhen and keeps kcStopWhen in sync.
+        // Split-GLA reads it from kstopwhen.
         assertEquals(8, config.kstopwhen());
-        assertEquals(8, config.kcStopWhen());
     }
 
     @Test
