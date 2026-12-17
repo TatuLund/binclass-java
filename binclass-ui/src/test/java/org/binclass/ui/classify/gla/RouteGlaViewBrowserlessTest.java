@@ -86,9 +86,9 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
     }
 
     /**
-     * Clicks the zoom-out button until the slider axis covers the full
-     * dataset range, so tests can select near the maximum k regardless of
-     * which heuristic default window was applied on load.
+     * Clicks the zoom-out button until the slider axis covers the full dataset
+     * range, so tests can select near the maximum k regardless of which
+     * heuristic default window was applied on load.
      */
     private void widenToFullAxis() {
         Button zoomOut = find(Button.class).withId("k-range-zoom-out").single();

@@ -190,13 +190,11 @@ public class RouteLocalSearchView extends VerticalLayout
         dendrogram.setId("dendrogram-local");
         dendrogram.bindModel(viewModel.treeModel());
 
-        // Progress bar: indeterminate for automatic searches, a fraction of the
-        // evaluated k-range otherwise. The status text Div is driven by its own
-        // signal so search progress and completion stay in sync.
+        // Progress bar: a determinate fraction for both search modes — the
+        // evaluated k-range for range searches, and the growing-endpoint
+        // estimate for automatic searches. The status text Div is driven by its
+        // own signal so search progress and completion stay in sync.
         progress.bindValue(viewModel.progress());
-        Signal.effect(progress,
-                () -> progress.setIndeterminate(
-                        viewModel.progressIndeterminate().get()));
         statusText.bindText(viewModel.statusText());
 
         // Visual operator log: legend, per-{@code k} success squares and the

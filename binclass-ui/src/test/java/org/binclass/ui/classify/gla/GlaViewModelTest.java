@@ -6,6 +6,8 @@ package org.binclass.ui.classify.gla;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +37,7 @@ import org.binclass.components.tree.TreeModel;
 import org.binclass.components.partition.PartitionModel;
 
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.classify.AutomaticSearchProgressTracker;
 
 /**
  * Unit tests for {@link GlaViewModel}, covering signal state, search-type
@@ -61,6 +64,21 @@ class GlaViewModelTest {
         }
         viewModel.cancel();
         viewModel.unregister();
+    }
+
+    /**
+     * Waits (bounded) for a search task whose finally block must have run by
+     * now, tolerating the interrupted unwind that {@code cancel(true)} causes.
+     */
+    private static void awaitQuietly(Future<?> live) throws Exception {
+        try {
+            live.get(60, TimeUnit.SECONDS);
+        } catch (java.util.concurrent.ExecutionException
+                | java.util.concurrent.CancellationException expected) {
+            // Either the search unwound via interruption or cancel() settled
+            // the task before it started; the progress state is final either
+            // way.
+        }
     }
 
     /** Builds a small vector set of the given length. */
@@ -328,15 +346,82 @@ class GlaViewModelTest {
     }
 
     @Test
-    void automaticSearchSetsIndeterminateProgress() {
+    void automaticSearchInstallsDeterminateProgressTracker() {
         viewModel.setData(vectors(4, 3));
         viewModel.setForm(GlaParametersForm.defaults());
         viewModel.uploadValid().update(
                 _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
         viewModel.run();
-        // The default mode is the automatic SC minimizer, whose end cluster
-        // count is unknown, so the bar animates.
-        assertTrue(viewModel.progressIndeterminate().peek());
+        // The default automatic mode installs a growing-endpoint tracker and
+        // reports from zero instead of animating an indeterminate bar.
+        assertNotNull(viewModel.autoProgress);
+    }
+
+    @Test
+    void automaticSearchProgressIsMonotonicAndExtendsOnNewBest() {
+        // Feed the tracker directly (no background engine) so every event that
+        // moves the bar comes from this test only.
+        viewModel.autoProgress = new AutomaticSearchProgressTracker(
+                GLAConfig.DEFAULT.kstopwhen(), 60);
+        viewModel.running().set(true);
+
+        viewModel.eventFired(new SearchProgress("gla", 10, 42.0, false));
+        // Initial endpoint is the kstopwhen step margin (default 20).
+        assertEquals(0.5, viewModel.progress().peek(), 1e-9);
+
+        // A new best at k=35 extends the presumed endpoint to min(35+20,60)=55.
+        Partition partition = new Partition(2, 4);
+        partition.addElement(1, new BinaryVector(new int[] { 0, 1, 1 }, 3));
+        partition.addElement(1, new BinaryVector(new int[] { 1, 1, 0 }, 3));
+        partition.addElement(2, new BinaryVector(new int[] { 1, 0, 0 }, 3));
+        PartitionResult best = new PartitionResult(35, 42.0, 2,
+                new double[] { Double.NaN, 50.0, 42.0 }, new int[] { 0, 1, 2 },
+                partition, new InfiniteCentroids(2, 3));
+        viewModel.eventFired(new SearchBestPartition("gla", best));
+
+        // A ping-pong rescan of a lower k must not rewind the bar.
+        viewModel.eventFired(new SearchProgress("gla", 6, 40.0, false));
+        assertEquals(0.5, viewModel.progress().peek(), 1e-9);
+
+        // Reaching the extended endpoint fills the bar.
+        viewModel.eventFired(new SearchProgress("gla", 55, 38.0, false));
+        assertEquals(1.0, viewModel.progress().peek(), 1e-9);
+    }
+
+    @Test
+    void cancelledSearchFreezesTheProgressBar() throws Exception {
+        // A dataset with enough work that the search cannot finish before the
+        // cancel below lands, so the freeze path is exercised
+        // deterministically.
+        viewModel.setData(vectors(60, 16));
+        viewModel.setForm(GlaParametersForm.defaults());
+        viewModel.uploadValid().update(
+                _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
+        viewModel.run();
+        Future<?> live = viewModel.task;
+        assertNotNull(live);
+
+        viewModel.cancel();
+        // Wait for the task's finally block (which would snap the bar) to run
+        // after cancellation; an interrupted search unwinds via interruption.
+        awaitQuietly(live);
+        assertTrue(viewModel.progress().peek() < 1.0,
+                "a cancelled search must freeze its bar below full, not snap to 100%");
+    }
+
+    @Test
+    void completedSearchSnapsProgressToFull() throws Exception {
+        viewModel.setData(vectors(4, 3));
+        viewModel.setForm(GlaParametersForm.defaults());
+        viewModel.uploadValid().update(
+                _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
+        viewModel.run();
+        Future<?> live = viewModel.task;
+        assertNotNull(live);
+        awaitQuietly(live);
+
+        assertEquals(1.0, viewModel.progress().peek(), 1e-9,
+                "natural completion always reports a full bar");
     }
 
     @Test
@@ -356,7 +441,8 @@ class GlaViewModelTest {
         viewModel.uploadValid().update(
                 _ -> new MultiFileMemoryBuffer.UploadValidation(true, ""));
         viewModel.run();
-        // The explicitly selected range-search mode reports a fraction.
-        assertFalse(viewModel.progressIndeterminate().peek());
+        // Range search needs no automatic tracker; its fraction is derived
+        // from the selected k-width instead.
+        assertNull(viewModel.autoProgress);
     }
 }

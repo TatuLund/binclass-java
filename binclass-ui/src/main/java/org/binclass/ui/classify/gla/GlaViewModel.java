@@ -39,6 +39,7 @@ import org.binclass.components.graph.GraphPoint;
 import org.binclass.components.partition.PartitionModel;
 import org.binclass.components.tree.TreeModel;
 import org.binclass.ui.MultiFileMemoryBuffer;
+import org.binclass.ui.classify.AutomaticSearchProgressTracker;
 import org.binclass.ui.classify.CentroidType;
 import org.binclass.ui.classify.DistanceType;
 import org.binclass.ui.classify.EmptyCellFix;
@@ -134,10 +135,17 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     });
 
     private final ValueSignal<Double> progress = new ValueSignal<>(0.0);
-    private final ValueSignal<Boolean> progressIndeterminate = new ValueSignal<>(
-            false);
     private final ValueSignal<Boolean> resultAvailable = new ValueSignal<>(
             false);
+
+    /**
+     * Progress tracker for the running automatic search: computes a
+     * determinate fraction whose assumed endpoint grows as new best partitions
+     * reveal higher cluster counts. {@code null} while a range search runs or
+     * when no search is active.
+     */
+    @Nullable
+    AutomaticSearchProgressTracker autoProgress;
 
     /**
      * Whether the most recent search left a per-{@code k} centroid log
@@ -472,24 +480,15 @@ public final class GlaViewModel implements EventBus.EventBusListener {
 
     /**
      * Returns the signal carrying search progress as a fraction in
-     * {@code [0, 1]} for range searches; automatic searches keep an
-     * indeterminate bar and this value is ignored while running.
+     * {@code [0, 1]}. Both search modes report determinate values: range
+     * searches advance through the evaluated {@code kstart..kstop} interval,
+     * automatic searches follow the growing-endpoint estimate from
+     * {@link AutomaticSearchProgressTracker}.
      *
      * @return the progress signal (initially {@code 0})
      */
     public ValueSignal<Double> progress() {
         return progress;
-    }
-
-    /**
-     * Returns whether the progress bar should animate indeterminate while a
-     * search runs, as opposed to reporting a fixed fraction. True for automatic
-     * searches whose end cluster count is unknown.
-     *
-     * @return {@code true} for automatic (indeterminate) searches
-     */
-    public ValueSignal<Boolean> progressIndeterminate() {
-        return progressIndeterminate;
     }
 
     /**
@@ -616,21 +615,18 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         GLAConfig config = boundForm.toConfig(vectorSet.size());
         SearchType type = boundForm.determineSearchType();
 
-        // Track the evaluated range so the progress bar can report a fraction
-        // for range searches; automatic (kstopwhen) searches stay
-        // indeterminate.
+        // Track the evaluated range so range searches report a fraction of
+        // the selected k-width; automatic searches instead get a determinate
+        // tracker whose assumed endpoint (the kstopwhen step margin) grows as
+        // new best partitions reveal higher cluster counts.
         this.kstart = Math.max(1, boundForm.kStart());
         this.kstop = (type == SearchType.NAUTO && boundForm.kStop() > 0)
                 ? boundForm.kStop()
                 : vectorSet.size();
-        // A range search always scans a bounded k-range selected with the
-        // slider, so the bar can report a fraction of the work left; automatic
-        // searches have an unknown end cluster count and stay indeterminate.
-        boolean indeterminate = type != SearchType.NAUTO;
-        if (!indeterminate) {
-            progress.set(0.0);
-        }
-        progressIndeterminate.set(indeterminate);
+        progress.set(0.0);
+        autoProgress = type == SearchType.NAUTO ? null
+                : new AutomaticSearchProgressTracker(config.kstopwhen(),
+                        Math.max(1, vectorSet.uniqueSize()));
 
         // Submit as a plain Future so cancel() can interrupt the virtual
         // thread running the search: the GLA loops check
@@ -659,11 +655,13 @@ public final class GlaViewModel implements EventBus.EventBusListener {
                 return null;
             } finally {
                 running.set(false);
-                // A finished search always reports a full bar, never a still-
-                // animating indeterminate one. The view's ProgressBar spans
-                // [0, 1] so 1.0 maps to 100%.
-                progressIndeterminate.set(false);
-                progress.set(1.0);
+                // A naturally completed search always reports a full bar (the
+                // view's ProgressBar spans [0, 1]); a cancelled one freezes at
+                // its last fraction, honestly reflecting how much of the
+                // assumed range it covered before cancellation.
+                if (!finished) {
+                    progress.set(1.0);
+                }
             }
         });
     }
@@ -759,6 +757,12 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         // overwrite this view's signals.
         if (event instanceof SearchBestPartition(String display, var result)
                 && DISPLAY.equals(display)) {
+            if (autoProgress != null) {
+                // The automatic scan is still running: grow the determinate
+                // bar's assumed endpoint so it tracks bestK plus the engine's
+                // stop margin instead of stalling at the initial guess.
+                autoProgress.extend(result.kmin());
+            }
             applyResult(result);
         } else if (event instanceof SearchCompleted(String display, var result)
                 && DISPLAY.equals(display)) {
@@ -927,9 +931,10 @@ public final class GlaViewModel implements EventBus.EventBusListener {
     }
 
     /**
-     * Advances the progress bar for a range search to reflect the current
-     * cluster count within the evaluated {@code kstart..kstop} interval.
-     * Automatic searches keep an indeterminate bar and are left untouched here.
+     * Advances the progress bar for one evaluated cluster count: automatic
+     * searches consult their growing-endpoint tracker (whose position is
+     * monotonic across ping-pong rescans), range searches report a fraction of
+     * the selected {@code kstart..kstop} interval.
      *
      * @param k
      *            the cluster count just evaluated
@@ -938,7 +943,12 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         // Ignore progress events that arrive late (after the search finished),
         // so a completed bar stays at 100% instead of being reset to a stale
         // fraction by an event still draining from the event bus.
-        if (!running.peek() || progressIndeterminate.peek()) {
+        if (!running.peek()) {
+            return;
+        }
+        AutomaticSearchProgressTracker tracker = autoProgress;
+        if (tracker != null) {
+            progress.set(tracker.position(k));
             return;
         }
         int span = Math.max(1, kstop - kstart);

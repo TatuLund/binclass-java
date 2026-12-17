@@ -541,7 +541,7 @@ RouteGlaView extends VerticalLayout   (@Route("gla"))
 │   └─ Button           run            id="run-gla"
 ├─ TabSheet                   glaTabs      id="gla-tabs"     (Search | SC Graph | Partition | Dendrogram | Summary)
 │   ├─ "Search"  → Card searchCard          id="search-panel"
-│   │   ├─ ProgressIndicator    progress      id="gla-progress"
+│   │   ├─ ProgressBar          progress      id="gla-progress"        (determinate in both search modes; §3.4)
 │   │   └─ Div          statusText           id="gla-status"
 │   ├─ "SC Graph" → graphSC (binclass-graph)  id="sc-graph"
 │   ├─ "Partition" → partitionView (binclass-partition)  id="partition-view"
@@ -555,7 +555,14 @@ RouteGlaView extends VerticalLayout   (@Route("gla"))
 `GLAConfig` from its form-value record (enum `.code()` values map to `GLAConfig`) and submits the search to the single-threaded
 executor, disabling the button with `setDisableOnClick(true)`. Clicking *Run* also renders the *Summary* tab and hides the form,
 revealing the results tab sheet. Per-`k` progress events are collected into the graph model (`scs[]` → `GraphPoint(k, sc)`), so
-the SC graph tab updates after each k; whenever a new best partition is detected the view builds its own view-specific
+the SC graph tab updates after each k.
+- **Progress bar (both modes determinate).** Range search reports the fraction of the selected `kstart..kstop`
+  width. Automatic search — whose true endpoint is only discovered while running — uses the shared
+  `AutomaticSearchProgressTracker` (`org.binclass.ui.classify`, reused by Local Search §4): the initial assumed endpoint is the
+  engine's `kstopwhen` step margin (the number of consecutive non-improving k values that end the scan); every new best
+  partition snapshot extends it to `bestK + kstopwhen`, capped at the dataset's distinct-vector count; per-`k`
+  events move the bar monotonically (the engine's ping-pong phase revisits lower k without rewinding).
+  Natural completion snaps the bar to 100%; a cancelled search freezes it at its last fraction. Whenever a new best partition is detected the view builds its own view-specific
 `PartitionModel` from the algorithm `Partition` and calls `partitionView.setData(PartitionModel)`, which rebuilds automatically.
 The SC Graph tab shows the automatic-search curve with its global minimum (reuse `Graph`); the Partition tab renders the best
 partition via `Partition` (clusters → `ClusterData`, lazy vectors). On completion/cancellation the button is re-enabled and the
@@ -615,7 +622,8 @@ The use cases below are exercised by tests that currently exist. Each maps to a 
 - `runWithoutDataIsNoOp`: running with no data is a no-op (button stays inert).
 - `rangeSearchResultBuildsPartitionModel` / `automaticSearchResultBuildsPartitionModel`: both engine entry points produce a non-null partition via the VM's static run helpers.
 - `partitionModelStartsNonEmpty`: the model signal starts non-null/empty so the Partition component's initial effect does not NPE.
-- `automaticSearchSetsIndeterminateProgress` / `rangeSearchSetsDeterminateProgress`: automatic search animates an indeterminate bar; a fixed-k range search reports a determinate fraction. This is the §3.4 progress-bar distinction.
+- `automaticSearchInstallsDeterminateProgressTracker` / `automaticSearchProgressIsMonotonicAndExtendsOnNewBest`: an automatic run installs the `AutomaticSearchProgressTracker` (§3.4); its fraction starts from the kstopwhen step-margin guess, grows the assumed endpoint to `bestK + kstopwhen` (capped at the distinct-vector count) on each new best, and never rewinds when ping-pong rescans lower k values.
+- `cancelledSearchFreezesTheProgressBar` / `completedSearchSnapsProgressToFull`: natural completion snaps the bar to 100%; a cancelled search freezes it below full. Range search needs no tracker (`rangeSearchSetsDeterminateProgress`).
 
 **Algorithm → presentation mapping — `GlaViewTranslatorTest` (`binclass-ui`).**
 - `toPartitionModelBuildsOneClusterPerCluster`: one `ClusterData` per partition cluster; vector count and stochastic complexity carried through.
@@ -686,7 +694,7 @@ RouteLocalSearchView extends VerticalLayout   (@Route("local-search"))
 │   └─ Button       run              id="run-local"
 ├─ TabSheet             localTabs        id="local-tabs"      (Search | SC Graph | Partition | Dendrogram | Summary | Report)
 │   ├─ "Search"  → Card searchCard          id="local-search-panel"
-│   │   ├─ ProgressIndicator progress         id="local-progress"
+│   │   ├─ ProgressBar          progress         id="local-progress"     (determinate in both search modes; §3.4)
 │   │   ├─ Div          statusText           id="local-status"    (running strategy/progress text)
 │   │   └─ OperatorLog      operatorLog        id="local-operator-log"  (legend + per-k rows + stat bars, bound to viewModel.operatorLogModel())
 │   ├─ "SC Graph" → graphSC                        id="sc-graph"
@@ -731,7 +739,7 @@ The Local Search view should follow the **same test structure as §3.7** — Bro
 - Reuses the shared form's validation edge cases from §3.2.2 (upload enables Run, epsilon range with decreasing-epsilon) and drives the shared *search mode* select like GLA's `modeSelectTogglesRangeControlsVisibility`: *Range search* reveals the zoomable k-range slider and automatic hides it (there is **no** `kstop`/`kstopwhen` mutual-exclusion branch in local search — the two bound families never coexist).
 
 **Signal state + event updates — `LocalSearchViewModelTest` (`binclass-ui`).**
-- Mirrors `GlaViewModelTest`: `canRun()` after upload, progress → graph points (dropping non-finite), best-partition/completed snapshots → partition model, indeterminate vs determinate progress bars.
+- Mirrors `GlaViewModelTest`: `canRun()` after upload, progress → graph points (dropping non-finite), best-partition/completed snapshots → partition model, and the same determinate automatic-search tracker behaviour (`automaticSearchInstallsDeterminateProgressTracker`, monotonic extension on new bests, freeze-on-cancel / snap-on-completion).
 - New: listens for the `OperatorSuccess` event and publishes an updated `OperatorLogModel` through its bound signal, which drives the `OperatorLog` component (`#local-operator-log`) — legend, per-`k` rows and proportional statistic bars; also tallies per-operator improvement counts and, on `SearchCompleted`, sets the stats bars ordered by count descending (`<operator>: N improvement(s)`); clears both the model and the counters when a new search starts; exposes `canDownload()` bound to the `running`/result signals for §4.3 downloads.
 
 **Algorithm → presentation mapping — reuse `GlaViewTranslatorTest` patterns.**
