@@ -30,6 +30,7 @@ import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchBestPartition;
 import org.binclass.algorithms.events.SearchCompleted;
 import org.binclass.algorithms.events.SearchProgress;
+import org.binclass.components.slider.SearchRangeWindow;
 import org.binclass.algorithms.eventbus.EventBus;
 import org.binclass.algorithms.gla.AutomaticSearch;
 import org.binclass.algorithms.gla.GLAConfig;
@@ -580,8 +581,36 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         // Clamp the range-search slider to the largest meaningful k: the count
         // of distinct bit patterns, since duplicate vectors never change the
         // achievable partition.
-        maxK.set(Math.max(1, vectorSet.uniqueSize()));
+        int uniqueSize = Math.max(1, vectorSet.uniqueSize());
+        maxK.set(uniqueSize);
+        clampSelectionToDefaultWindow();
         statusText.update(_ -> "Loaded " + vectorSet.size() + " vectors.");
+    }
+
+    /**
+     * Refits the committed k-start/k-stop into the slider's heuristic default
+     * window ({@link SearchRangeWindow#defaultUpper}) so a newly arrived
+     * dataset always shows in-window choices. Doing this at the source keeps
+     * the view's repaint effect and the component's own bound clamping from
+     * ping-ponging value-change events across effects.
+     */
+    private void clampSelectionToDefaultWindow() {
+        if (maxK.peek() == null) {
+            return;
+        }
+        int upper = Math.max(2,
+                SearchRangeWindow.defaultUpper(maxK.peek()));
+        // peek() rather than get(): setData runs outside any effect's
+        // reactive context, so a tracked read would be denied.
+        Integer startNow = kStart.peek();
+        Integer stopNow = kStop.peek();
+        int lo = startNow == null ? 1
+                : Math.max(1,
+                        Math.min(startNow, upper));
+        int stop = stopNow == null || stopNow <= 0 ? upper
+                : Math.min(stopNow, upper);
+        kStart.set(lo);
+        kStop.set(Math.max(lo, stop));
     }
 
     /**

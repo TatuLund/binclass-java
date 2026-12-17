@@ -15,6 +15,8 @@ import java.util.concurrent.Executors;
 
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ValueSignal;
+
+import org.binclass.components.slider.SearchRangeWindow;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.binclass.algorithms.core.InfiniteCentroids;
@@ -539,8 +541,36 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         // Clamp the range-search slider to the largest meaningful k: the count
         // of distinct bit patterns, since duplicate vectors never change the
         // achievable partition.
-        maxK.set(Math.max(1, vectorSet.uniqueSize()));
+        int uniqueSize = Math.max(1, vectorSet.uniqueSize());
+        maxK.set(uniqueSize);
+        clampSelectionToDefaultWindow();
         statusText.update(_ -> "Loaded " + vectorSet.size() + " vectors.");
+    }
+
+    /**
+     * Refits the committed k-start/k-stop into the slider's heuristic default
+     * window ({@link SearchRangeWindow#defaultUpper}) so a newly arrived
+     * dataset always shows in-window choices. Doing this at the source keeps
+     * the view's repaint effect and the component's own bound clamping from
+     * ping-ponging value-change events across effects.
+     */
+    private void clampSelectionToDefaultWindow() {
+        if (maxK.peek() == null || maxK.peek() >= Integer.MAX_VALUE) {
+            return;
+        }
+        int upper = Math.max(2,
+                SearchRangeWindow.defaultUpper(maxK.peek()));
+        // peek() rather than get(): setData runs outside any effect's
+        // reactive context, so a tracked read would be denied.
+        Integer startNow = kStart.peek();
+        Integer stopNow = kStop.peek();
+        int lo = startNow == null ? 1
+                : Math.max(1,
+                        Math.min(startNow, upper));
+        int stop = stopNow == null || stopNow <= 0 ? upper
+                : Math.min(stopNow, upper);
+        kStart.set(lo);
+        kStop.set(Math.max(lo, stop));
     }
 
     /**

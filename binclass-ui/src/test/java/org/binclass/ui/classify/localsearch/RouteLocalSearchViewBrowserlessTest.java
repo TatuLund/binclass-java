@@ -13,7 +13,6 @@ import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.select.Select;
-import com.vaadin.flow.component.slider.IntegerRangeSlider;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.html.Span;
@@ -40,6 +39,7 @@ import org.binclass.algorithms.events.OperatorSuccess;
 import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchBestPartition;
 import org.binclass.components.download.DownloadAnchor;
+import org.binclass.components.slider.ZoomingRangeSlider;
 import org.binclass.components.tree.TreeModel;
 import org.binclass.ui.MainLayout;
 import org.binclass.ui.classify.gla.RouteGlaView;
@@ -172,7 +172,7 @@ class RouteLocalSearchViewBrowserlessTest extends BrowserlessTest {
         Field sliderField = RouteLocalSearchView.class
                 .getDeclaredField("kRangeSlider");
         sliderField.setAccessible(true);
-        IntegerRangeSlider slider = (IntegerRangeSlider) sliderField
+        ZoomingRangeSlider slider = (ZoomingRangeSlider) sliderField
                 .get(view);
         IntegerField kStopWhen = find(
                 IntegerField.class).withId("kstop-when").single();

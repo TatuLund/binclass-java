@@ -113,3 +113,7 @@ h1#app-title {
     text-transform: lowercase;
     font-size: large;
 }
+
+vaadin-form-layout label {
+    text-wrap: nowrap;
+}

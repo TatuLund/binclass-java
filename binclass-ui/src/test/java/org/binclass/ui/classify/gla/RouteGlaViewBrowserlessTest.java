@@ -13,7 +13,6 @@ import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.select.Select;
-import com.vaadin.flow.component.slider.IntegerRangeSlider;
 import com.vaadin.flow.component.slider.IntegerRangeSliderValue;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
@@ -39,6 +38,7 @@ import org.binclass.algorithms.core.Partition;
 import org.binclass.algorithms.events.PartitionResult;
 import org.binclass.algorithms.events.SearchBestPartition;
 import org.binclass.components.download.DownloadAnchor;
+import org.binclass.components.slider.ZoomingRangeSlider;
 import org.binclass.components.tree.TreeModel;
 import org.binclass.ui.MainLayout;
 import org.binclass.ui.classify.localsearch.RouteLocalSearchView;
@@ -82,6 +82,19 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
                 .getResourceAsStream(name)) {
             assertNotNull(in, "Missing test resource: " + name);
             return in.readAllBytes();
+        }
+    }
+
+    /**
+     * Clicks the zoom-out button until the slider axis covers the full
+     * dataset range, so tests can select near the maximum k regardless of
+     * which heuristic default window was applied on load.
+     */
+    private void widenToFullAxis() {
+        Button zoomOut = find(Button.class).withId("k-range-zoom-out").single();
+        for (int i = 0; i < 64 && zoomOut.isEnabled(); i++) {
+            test(zoomOut).click();
+            runPendingSignalsTasks();
         }
     }
 
@@ -158,8 +171,9 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         // search evaluate only a couple of cluster counts.
         find(Select.class).withId("search-mode").single()
                 .setValue(SearchType.NAUTO);
-        IntegerRangeSlider slider = find(
-                IntegerRangeSlider.class).withId("k-range").single();
+        ZoomingRangeSlider slider = find(
+                ZoomingRangeSlider.class).withId("k-range").single();
+        widenToFullAxis();
         int stop = vm.maxK().peek();
         slider.setValue(new IntegerRangeSliderValue(Math.max(1, stop - 2),
                 stop));
@@ -179,6 +193,48 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
                 "centroid log download must be enabled after completion");
         assertFalse(vm.centroidLog().isEmpty(),
                 "the search must have recorded a per-k centroid log");
+    }
+
+    /**
+     * After loading a dataset, the slider's visible axis starts at the
+     * heuristic default window (a twentieth of the distinct-vector count with
+     * floor/ceiling), not the full range: zooming out must be an explicit
+     * action, and one click only widens the axis.
+     */
+    @Test
+    void dataLoadAppliesHeuristicDefaultWindowAndZoomWidens() throws Exception {
+        RouteGlaView view = loadedView();
+        GlaViewModel vm = viewModel(view);
+        find(Select.class).withId("search-mode").single()
+                .setValue(SearchType.NAUTO);
+        runPendingSignalsTasks();
+
+        ZoomingRangeSlider slider = find(
+                ZoomingRangeSlider.class).withId("k-range").single();
+        int uniqueSize = vm.maxK().peek();
+        int expectedDefault = Math.max(2,
+                org.binclass.components.slider.SearchRangeWindow
+                        .defaultUpper(uniqueSize));
+        assertEquals(expectedDefault, visibleMax(slider),
+                "axis defaults to the heuristic window, not the dataset max");
+
+        Button zoomOut = find(Button.class).withId("k-range-zoom-out")
+                .single();
+        int before = visibleMax(slider);
+        test(zoomOut).click();
+        runPendingSignalsTasks();
+        assertTrue(visibleMax(slider) > before,
+                "one zoom-out click must widen the axis");
+    }
+
+    /** Reads the inner slider's max through reflection. */
+    private static int visibleMax(ZoomingRangeSlider slider) throws Exception {
+        Field inner = org.binclass.components.slider.ZoomingRangeSlider.class
+                .getDeclaredField("slider");
+        inner.setAccessible(true);
+        com.vaadin.flow.component.slider.IntegerRangeSlider wrapped = (com.vaadin.flow.component.slider.IntegerRangeSlider) inner
+                .get(slider);
+        return wrapped.getMax();
     }
 
     @Test
@@ -209,7 +265,7 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         // the default automatic mode — must be grabbed by reflection.
         Field sliderField = RouteGlaView.class.getDeclaredField("kRangeSlider");
         sliderField.setAccessible(true);
-        IntegerRangeSlider slider = (IntegerRangeSlider) sliderField
+        ZoomingRangeSlider slider = (ZoomingRangeSlider) sliderField
                 .get(view);
         IntegerField kStopWhen = find(
                 IntegerField.class).withId("kstop-when").single();
@@ -269,8 +325,9 @@ class RouteGlaViewBrowserlessTest extends BrowserlessTest {
         // clicking it must start the search.
         find(Select.class).withId("search-mode").single()
                 .setValue(SearchType.NAUTO);
-        IntegerRangeSlider slider = find(
-                IntegerRangeSlider.class).withId("k-range").single();
+        ZoomingRangeSlider slider = find(
+                ZoomingRangeSlider.class).withId("k-range").single();
+        widenToFullAxis();
         int stop = vm.maxK().peek();
         slider.setValue(new IntegerRangeSliderValue(
                 Math.max(1, stop - 2), stop));

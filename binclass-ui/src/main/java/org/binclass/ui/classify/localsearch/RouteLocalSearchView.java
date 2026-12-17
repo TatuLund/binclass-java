@@ -25,7 +25,6 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.shared.Tooltip;
-import com.vaadin.flow.component.slider.IntegerRangeSlider;
 import com.vaadin.flow.component.slider.IntegerRangeSliderValue;
 import com.vaadin.flow.component.upload.Upload;
 
@@ -51,6 +50,7 @@ import org.binclass.components.graph.Graph;
 import org.binclass.components.partition.Partition;
 import org.binclass.components.partition.PartitionModel;
 import org.binclass.components.report.ReportComponent;
+import org.binclass.components.slider.ZoomingRangeSlider;
 import org.binclass.components.tree.Tree;
 import org.binclass.ui.MultiFileMemoryBuffer;
 import org.binclass.ui.NewSearchSupport;
@@ -92,11 +92,19 @@ public class RouteLocalSearchView extends VerticalLayout
     private final Select<SearchType> searchModeSelect = new Select<>();
     /**
      * Single compact two-thumb control for the kstart/kstop range bounds, used
-     * only in range-search mode. Its upper bound tracks the loaded dataset's
-     * distinct-vector count.
+     * only in range-search mode. The bound tracks the loaded dataset's
+     * distinct-vector count; the visible window defaults to a heuristic subset
+     * of it and can be widened or narrowed with the built-in zoom buttons.
      */
-    private final IntegerRangeSlider kRangeSlider = new IntegerRangeSlider(
-            1, org.binclass.ui.classify.gla.GlaViewModel.PRELOAD_MAX_K);
+    private final ZoomingRangeSlider kRangeSlider = new ZoomingRangeSlider();
+    /**
+     * True while the signal-driven repaint effect writes the slider on its
+     * own initiative. The forwarded value-change listener must ignore those
+     * echo events: writing back into {@code kStart}/{@code kStop} while the
+     * same effect is mid-run would dispose it as an "infinite loop" between
+     * effect updates.
+     */
+    private boolean repaintingSlider;
     private final IntegerField kStopWhenField = new IntegerField(
             "kstopwhen (-S)");
     private final IntegerField kcStopWhenField = new IntegerField(
@@ -291,8 +299,9 @@ public class RouteLocalSearchView extends VerticalLayout
                         + "every cluster count in the selected k-range.");
         kRangeSlider.setLabel("k-range (-b/-s)");
         kRangeSlider.setTooltipText(
-                "Cluster-count range to scan in range-search mode. The upper "
-                        + "bound is the number of distinct vectors in the dataset.");
+                "Cluster-count range to scan in range-search mode. The visible "
+                        + "window defaults to a fraction of the dataset's distinct "
+                        + "vector count; use the zoom buttons to narrow or widen it.");
         kStopWhenField.setLabel("kstopwhen (-S)");
         kStopWhenField.setTooltipText(
                 "Maximum clusters to search for Split-GLA (automatic mode).");
@@ -458,6 +467,10 @@ public class RouteLocalSearchView extends VerticalLayout
         // Slider edits push into the two source-of-truth signals; user drags
         // only happen while the slider is visible (range-search mode).
         kRangeSlider.addValueChangeListener(event -> {
+            if (repaintingSlider) {
+                // Echo of the repaint effect's own programmatic write.
+                return;
+            }
             IntegerRangeSliderValue value = event.getValue();
             if (value != null) {
                 int start = value.start() == null ? 1
@@ -477,9 +490,20 @@ public class RouteLocalSearchView extends VerticalLayout
             int max = viewModel.maxK().get();
             Integer start = viewModel.kStart().get();
             Integer stop = viewModel.kStop().get();
-            kRangeSlider.setValue(new IntegerRangeSliderValue(
-                    start == null || start < 1 ? 1 : Math.min(start, max),
-                    stop == null || stop <= 0 || stop > max ? max : stop));
+            repaintingSlider = true;
+            try {
+                int lo = start == null || start < 1 ? 1
+                        : Math.min(start, max);
+                // A slider event writes kStart before kStop, so a tracked
+                // re-run can transiently see start > stop; keep the value
+                // well-formed (the record rejects start above end).
+                int hi = stop == null || stop <= 0 || stop > max ? max
+                        : stop;
+                kRangeSlider.setValue(
+                        new IntegerRangeSliderValue(lo, Math.max(lo, hi)));
+            } finally {
+                repaintingSlider = false;
+            }
         });
         // Mode-dependent visibility: automatic hides the slider and shows the
         // -S/-W bounds; range search does the opposite.
