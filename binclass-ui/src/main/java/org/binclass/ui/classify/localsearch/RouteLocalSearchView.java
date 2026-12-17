@@ -98,11 +98,11 @@ public class RouteLocalSearchView extends VerticalLayout
      */
     private final ZoomingRangeSlider kRangeSlider = new ZoomingRangeSlider();
     /**
-     * True while the signal-driven repaint effect writes the slider on its
-     * own initiative. The forwarded value-change listener must ignore those
-     * echo events: writing back into {@code kStart}/{@code kStop} while the
-     * same effect is mid-run would dispose it as an "infinite loop" between
-     * effect updates.
+     * True while the signal-driven repaint effect writes the slider on its own
+     * initiative. The forwarded value-change listener must ignore those echo
+     * events: writing back into {@code kStart}/{@code kStop} while the same
+     * effect is mid-run would dispose it as an "infinite loop" between effect
+     * updates.
      */
     private boolean repaintingSlider;
     private final IntegerField kStopWhenField = new IntegerField(

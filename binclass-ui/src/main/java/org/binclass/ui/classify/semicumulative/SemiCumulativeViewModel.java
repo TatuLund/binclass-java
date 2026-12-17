@@ -450,6 +450,11 @@ public final class SemiCumulativeViewModel
         cancel();
         data.set(null);
         statusText.set("");
+        // Clear the result views immediately so the Graph/Partition tabs do
+        // not keep rendering the previous run's models until the next run
+        // starts (run() clears them again defensively).
+        graphPoints.update(_ -> GraphModel.empty());
+        partitionModel.update(_ -> emptyPartition());
         useAbsMatch.set(false);
         epsilon.set(GLAConfig.DEFAULT.epsilon());
         decreasingEpsilon.set(false);

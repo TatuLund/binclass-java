@@ -139,10 +139,10 @@ public final class GlaViewModel implements EventBus.EventBusListener {
             false);
 
     /**
-     * Progress tracker for the running automatic search: computes a
-     * determinate fraction whose assumed endpoint grows as new best partitions
-     * reveal higher cluster counts. {@code null} while a range search runs or
-     * when no search is active.
+     * Progress tracker for the running automatic search: computes a determinate
+     * fraction whose assumed endpoint grows as new best partitions reveal
+     * higher cluster counts. {@code null} while a range search runs or when no
+     * search is active.
      */
     @Nullable
     AutomaticSearchProgressTracker autoProgress;
@@ -603,6 +603,12 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         centroidLog = null;
         centroidLogAvailable.update(_ -> false);
         treeModel.update(_ -> null);
+        // Start each run from an empty SC curve and partition: unlike other
+        // search engines this VM appends progress points to the carried-over
+        // model, so a stale curve from a previous run would otherwise blend
+        // into (garble) the new one.
+        graphPoints.update(_ -> emptyGraph());
+        partitionModel.update(_ -> emptyPartition());
         statusText.set("Search started…");
 
         VectorSet vectorSet = data.peek().vectorSet();
@@ -716,6 +722,11 @@ public final class GlaViewModel implements EventBus.EventBusListener {
         cancel();
         data.set(null);
         statusText.set("");
+        // Clear the result views immediately so the Graph/Partition tabs do
+        // not keep rendering the previous run's models until the next run
+        // starts (run() clears them again defensively).
+        graphPoints.update(_ -> emptyGraph());
+        partitionModel.update(_ -> emptyPartition());
         kStart.set(1);
         kStop.set(0);
         kStopWhen.set(GLAConfig.DEFAULT.kstopwhen());

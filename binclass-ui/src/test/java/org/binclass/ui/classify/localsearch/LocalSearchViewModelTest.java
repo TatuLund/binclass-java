@@ -420,6 +420,34 @@ class LocalSearchViewModelTest {
     }
 
     @Test
+    void resetClearsGraphAndPartitionModels() {
+        // Fabricate a completed search's outputs so both result views hold
+        // stale models, then New search (reset) must clear them instead of
+        // letting the next run append to the old SC curve.
+        viewModel.setData(vectors(4, 3));
+        viewModel.eventFired(new SearchProgress("localsearch", 2, 12.5, false));
+        Partition partition = new Partition(2, 4);
+        partition.addElement(1, new BinaryVector(new int[] { 0, 1, 1 }, 3));
+        partition.addElement(1, new BinaryVector(new int[] { 1, 1, 0 }, 3));
+        partition.addElement(2, new BinaryVector(new int[] { 1, 0, 0 }, 3));
+        viewModel.eventFired(new SearchBestPartition("localsearch",
+                new PartitionResult(2, 42.5, 2,
+                        new double[] { Double.NaN, 50.0, 42.5 },
+                        new int[] { 0, 1, 2 }, partition,
+                        new InfiniteCentroids(2, 3))));
+
+        assertEquals(1, viewModel.graphPoints().peek().points().size());
+        assertEquals(2, viewModel.partitionModel().peek().clusterCount());
+
+        viewModel.reset();
+
+        assertEquals(0, viewModel.graphPoints().peek().points().size(),
+                "New search must clear the SC curve for the next run");
+        assertEquals(0, viewModel.partitionModel().peek().clusterCount(),
+                "New search must clear the partition model");
+    }
+
+    @Test
     void automaticSearchInstallsDeterminateProgressTracker() {
         viewModel.setData(vectors(4, 3));
         viewModel.setForm(LocalSearchParametersForm.defaults());

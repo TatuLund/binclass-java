@@ -566,7 +566,7 @@ the SC graph tab updates after each k.
 `PartitionModel` from the algorithm `Partition` and calls `partitionView.setData(PartitionModel)`, which rebuilds automatically.
 The SC Graph tab shows the automatic-search curve with its global minimum (reuse `Graph`); the Partition tab renders the best
 partition via `Partition` (clusters → `ClusterData`, lazy vectors). On completion/cancellation the button is re-enabled and the
-future is cancelled in `onDetach(...)`. The *New search* button on the summary tab restores the form and hides the tabs.
+future is cancelled in `onDetach(...)`. The *New search* button on the summary tab restores the form, hides the tabs, and clears the Graph/Partition result models so a later run starts from empty state instead of appending to the previous curve.
 - **Dendrogram tab.** A *Generate dendrogram* button (`id="generate-tree-gla"`) sits above the Tree component; it is disabled until the search completes (bound to the result signal / not running). Clicking it posts `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` (or `makeTreePnn2` for Hellinger) to a background task; on completion the flattened `TreeModel` updates the bound signal and the Tree component (`id="dendrogram-gla"`) re-renders. Building is done lazily because it is slower than rendering the Partition component, so the partition shows immediately while the dendrogram is generated only when asked. jeffreysPrior comes from the search config; an optional Hellinger toggle mirrors §15.2.
 - **Range mode still runs:** selecting *Range search* and dragging the k-range slider to any window (including one whose start
 is above 1) must let *Run* start the range search — the slider selection never disables Run. The same `beforeLeave` guard that

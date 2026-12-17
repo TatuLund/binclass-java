@@ -172,10 +172,10 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
             false);
 
     /**
-     * Progress tracker for the running automatic search: computes a
-     * determinate fraction whose assumed endpoint grows as new best partitions
-     * reveal higher cluster counts. {@code null} while a range search runs or
-     * when no search is active.
+     * Progress tracker for the running automatic search: computes a determinate
+     * fraction whose assumed endpoint grows as new best partitions reveal
+     * higher cluster counts. {@code null} while a range search runs or when no
+     * search is active.
      */
     @Nullable
     AutomaticSearchProgressTracker autoProgress;
@@ -646,6 +646,11 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         operatorLog.clear();
         operatorCounts.clear();
         kSuccesses.clear();
+        // Start each run from an empty SC curve and partition: progress
+        // points append to the carried-over model, so a stale curve from a
+        // previous run would otherwise blend into (garble) the new one.
+        graphPoints.update(_ -> emptyGraph());
+        partitionModel.update(_ -> emptyPartition());
         buildModel();
         statusText.set("Search started…");
 
@@ -761,6 +766,11 @@ public final class LocalSearchViewModel implements EventBus.EventBusListener {
         cancel();
         data.set(null);
         statusText.set("");
+        // Clear the result views immediately so the Graph/Partition tabs do
+        // not keep rendering the previous run's models until the next run
+        // starts (run() clears them again defensively).
+        graphPoints.update(_ -> emptyGraph());
+        partitionModel.update(_ -> emptyPartition());
         operatorLogModel.update(_ -> OperatorLogModel.empty());
         heuristic.set(Heuristic.fromCode(GLAConfig.DEFAULT.heuristic()));
         heuristicCount.set(GLAConfig.DEFAULT.heuristicCount());
