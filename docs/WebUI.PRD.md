@@ -2,7 +2,7 @@
 
 **Status:** Plan for review · implement one display at a time
 **Module area:** `binclass-ui` (depends on `binclass-algorithms` + `binclass-components`)
-**Tech stack:** Java 25, Vaadin 25.3.x, Lit (TypeScript client-side), JUnit 6, Playwright / BrowserlessTests, JSoup, JSpecify, no Lombok, no Spring/CDI
+**Tech stack:** Java 25, Vaadin 25.4.x, Lit (TypeScript client-side), JUnit 6, Playwright / BrowserlessTests, JSoup, JSpecify, no Lombok, no Spring/CDI
 
 > Companion to `CustomComponents.PRD.md`, `TreeComponent.PRD.md` and `GraphComponent.PRD.md`.
 > This document plans the **Vaadin Flow Web UI** that exposes every `binclass-cli` command as an
@@ -96,8 +96,9 @@ MainLayout (AppLayout, @Layout)
 
 RouteGlaView extends VerticalLayout (route "gla")
 ├─ FormLayout paramsForm          id="params"
-│   ├─ TextField filebase         id="filebase"
-│   ├─ IntegerField kStart        id="k-start"      min=1
+│   ├─ Upload        uploader     id="uploader-gla"
+│   ├─ Select<SearchType> searchMode    id="search-mode"
+│   ├─ ZoomingRangeSlider kRange  id="k-range"      "k-range (-b/-s)" (§3.2)
 │   └─ Button run                 id="run-gla"
 ├─ TabSheet                       id="gla-tabs"     (Search | SC Graph | Partition)
 └─ ... tab panels ...
@@ -261,6 +262,17 @@ wrappers) to avoid repetition:
   Classify, Mixture and Bootstrap (§10) ship dedicated form-value records (`LocalSearchParametersForm`,
   `FastClassifyParametersForm`, `MixtureParametersForm`, `BootstrapParametersForm`) that reuse the shared
   presentation enums instead.
+- `ZoomingRangeSlider` (`org.binclass.components.slider`) — a **drop-in replacement** for Vaadin's
+  `IntegerRangeSlider` (same `CustomField<IntegerRangeSliderValue>` contract, so views swap type names only)
+  with three icon-only tertiary buttons: *zoom out* (EXPAND, id `k-range-zoom-out`), *zoom in* (COMPRESS,
+  id `k-range-zoom-in`) and *reset window* (HOME, id `k-range-reset`), each with a tooltip + aria-label. The
+  window math lives in the pure helper `SearchRangeWindow`: `defaultUpper(datasetMax)` returns roughly one
+  twentieth of the absolute maximum (floor 16, ceiling 2000 — a 4000-pattern dataset opens at k≤200), and
+  zoom steps double/halve the span (minimum span 10). `bindMax(Signal<Integer>)` treats the signal as the
+  absolute axis bound (the loaded dataset's distinct-vector count, mirroring `IntegerRangeSlider.bindMax`) and
+  resets the visible window whenever it changes. Used as the "k-range (-b/-s)" control by GLA Search (§3) and
+  Local Search (§4), each paired with view-model-side clamping of `kStart`/`kStop` into the default window on
+  data load.
 - Enum mapping helpers for `distanceType`, `centroidType`, `heuristic`, `searchType`.
 
 ### 1.6 View pattern: MVVM + background work
@@ -401,7 +413,7 @@ leading `vaadin:` prefix, and entries without an icon (or with an unresolvable n
 current-route highlight in the drawer follows routing automatically once each view is registered.
 
 **Notes:**
-- `SideNav` + `SideNavItem` are Vaadin 25.3 components; each maps to a `@Route` view. The string arg is the route value.
+- `SideNav` + `SideNavItem` are Vaadin 25.4 components; each maps to a `@Route` view. The string arg is the route value.
 - `DrawerToggle` auto-appears on narrow viewports (responsive drawer).
 - Report generation is **not** a top-level SideNav item — it is embedded as the `ReportComponent` in classifier displays' Report tabs (§17) because its output depends on whichever partition is currently displayed.
 
@@ -427,8 +439,8 @@ controlled by the same switches. Produces a best partition + centroids and per-`
 | Flag | Type | Control | Notes / default |
 |------|------|---------|-----------------|
 | filebase | String | `TextField` + upload | required |
-| `-b` kstart | int | `IntegerField` min=1 | default 1 |
-| `-s` kstop | int | `IntegerField` | 0 = auto (use kmax) |
+| search mode | enum | `Select<SearchType>` id=`search-mode` ("Automatic" / "Range search") | explicit strategy selector — the search type is **chosen, not inferred** from which flags happen to be set; toggles which range controls are visible |
+| `-b` kstart + `-s` kstop | int pair | `ZoomingRangeSlider` labelled "k-range (-b/-s)" id=`k-range` | single compact two-thumb control replacing the separate kstart/kstop fields, visible **only in Range-search mode**. The track spans `[1, distinct-vector count]`; the *visible window* defaults to a heuristic fraction of it (§1.5 `SearchRangeWindow`: ≈maxK/20, floor 16, ceiling 2000) and is widened/narrowed/restored with the built-in zoom buttons. kStart defaults to 1; an unset kStop means auto (scan to the window edge) |
 | `-S` kstopwhen | int | `IntegerField` | max clusters to search |
 | `-W` kcStopWhen | int | `IntegerField` | steps without SC improvement, default 5 |
 | `-E` epsilon | double | `NumberField` 0<ε<0.5 | bare → decreasing-epsilon mode (checkbox toggle) |
@@ -484,9 +496,18 @@ selected enums by calling `.code()`, so the config translation layer stays untou
     *Run* become usable, and clicking it flips `running()` to `true` synchronously.
   - **Run disabled before upload:** with no data loaded and the upload set not yet validated, *Run* stays
     disabled even though the form itself is valid — a user cannot start a search with nothing to classify.
-  - **`kstop` / `kstopwhen` mutual exclusion:** setting both `-s` (`k-stop`) and `-S` (`kstop-when`) to positive
-    values marks both fields invalid, each showing *"kstop (-s) and kstopwhen (-S) are mutually exclusive."*, and
-    disables *Run*. Clearing one bound restores validity and re-enables *Run*.
+  - **Search mode + zooming k-range (replaces the old `-b`/`-s` fields and their `kstop`/`kstopwhen`
+    mutual exclusion):** the *search mode* select (`id="search-mode"`, entries "Automatic" / "Range search")
+    chooses between the two-phase SC minimizer bounded by `kstopwhen`/`kcStopWhen` and a range scan; only
+    Range-search mode shows the "k-range (-b/-s)" slider, so the two bound families can no longer clash and
+    form validity no longer needs a combination check. (The slider control writes `kStart` before `kStop`, so
+    the signal-driven repaint effect keeps an explicit echo guard plus a `lo ≤ hi` normalization to survive
+    transient inversions.)
+  - **Zoomable k-range window:** when data is loaded, the view model clamps `kStart`/`kStop` into the slider's
+    heuristic default window (`SearchRangeWindow.defaultUpper`: ≈maxK/20 of the distinct-vector count, floor
+    16, ceiling 2000 — e.g. a 4000-pattern dataset opens at k≤200) and `bindMax` resets the window whenever the
+    bound maximum changes. The icon-only zoom buttons (`k-range-zoom-out` EXPAND / `k-range-zoom-in` COMPRESS /
+    `k-range-reset` HOME) widen, narrow or restore that window; the selection stays clamped inside it.
   - **`epsilon` range with decreasing-epsilon mode:** an `epsilon` outside `(0, 0.5)` invalidates the form and
     disables *Run*. Toggling *decreasing epsilon* treats `epsilon` as a bare value, so the same out-of-range number
     becomes valid again; returning to normal mode with an in-range `epsilon` keeps it enabled.
@@ -507,8 +528,8 @@ so the graph/partition rebuild automatically.
 RouteGlaView extends VerticalLayout   (@Route("gla"))
 ├─ FormLayout paramsForm               id="gla-params"
 │   ├─ vaadin-upload  uploader         id="uploader-gla"      (reads .hdr/.dat into memory)
-│   ├─ IntegerField     kStart         id="k-start"           min=1, label + tooltip
-│   ├─ IntegerField     kStop          id="k-stop"            label + tooltip
+│   ├─ Select<SearchType> searchMode   id="search-mode"        "Automatic" | "Range search"; toggles range controls
+│   ├─ ZoomingRangeSlider kRange       id="k-range"            "k-range (-b/-s)"; Range-search mode only, colspan 10 (full width)
 │   ├─ IntegerField     kStopWhen      id="kstop-when"        label + tooltip
 │   ├─ IntegerField     kcStopWhen     id="kc-stop-when"      label + tooltip
 │   ├─ NumberField      epsilon        id="epsilon"           label + tooltip
@@ -540,8 +561,8 @@ The SC Graph tab shows the automatic-search curve with its global minimum (reuse
 partition via `Partition` (clusters → `ClusterData`, lazy vectors). On completion/cancellation the button is re-enabled and the
 future is cancelled in `onDetach(...)`. The *New search* button on the summary tab restores the form and hides the tabs.
 - **Dendrogram tab.** A *Generate dendrogram* button (`id="generate-tree-gla"`) sits above the Tree component; it is disabled until the search completes (bound to the result signal / not running). Clicking it posts `TreeBuilder.makeTreePnn(partition, centroids, jeffreysPrior)` (or `makeTreePnn2` for Hellinger) to a background task; on completion the flattened `TreeModel` updates the bound signal and the Tree component (`id="dendrogram-gla"`) re-renders. Building is done lazily because it is slower than rendering the Partition component, so the partition shows immediately while the dendrogram is generated only when asked. jeffreysPrior comes from the search config; an optional Hellinger toggle mirrors §15.2.
-- **Fixed lower bound still runs (range search):** setting `kStart` (`-b`) above 1 selects range search; *Run* must still start it
-even though automatic search is not selected — a fixed lower bound does not disable Run. The same `beforeLeave` guard that
+- **Range mode still runs:** selecting *Range search* and dragging the k-range slider to any window (including one whose start
+is above 1) must let *Run* start the range search — the slider selection never disables Run. The same `beforeLeave` guard that
 postpones navigation while a search is in flight (see §3.2.2) also applies here, so the user can leave only after confirming.
 - **Downloads (§18.5).** On the Search tab, expose three `DownloadAnchor` controls next to the progress indicator:
   partition → `.partition` via `PartitionWriter.toBytes(partition)`, best centroids → `.centroids` via
@@ -574,11 +595,9 @@ postpones navigation while a search is in flight (see §3.2.2) also applies here
 The use cases below are exercised by tests that currently exist. Each maps to a concrete behaviour in §3; keep these green when refactoring.
 
 **Flag → config translation — `GlaParametersFormTest` (`binclass-ui`).**
-- `defaultsMatchGlaConfigDefaults`: form defaults seed from `GlaParametersForm.defaults()` (`kstart=1`, `kstop=0`, `epsilon = GLAConfig.DEFAULT.epsilon()`, `distanceType = DEFAULT`).
-- `automaticSearchWhenNoRangeOrIterations`: no range bounds / maxIter → `SearchType.AUTO`.
-- `rangeSearchWhenKStartExceedsOne`: `kstart > 1` → `SearchType.NAUTO` (fixed lower bound selects range search).
-- `rangeSearchWhenKStopSet` / `rangeSearchWhenMaxIterPositive`: a positive `kstop` or `maxIter` also forces `NAUTO`.
-- `lcentSearchWhenCentroidFilePresent`: a `-L` centroid file present → `SearchType.LCENT` (load centroids).
+- `defaultsMatchGlaConfigDefaults`: form defaults seed from `GlaParametersForm.defaults()` (`kstart=1`, `kstop=0`, `epsilon = GLAConfig.DEFAULT.epsilon()`, `distanceType = DEFAULT`, `searchMode = SearchType.AUTO`).
+- `searchTypeReflectsExplicitlySelectedMode`: the mode is **no longer inferred** from which flags happen to be set — kstart/kstop/maxIter values that would all have suggested a range search under the old inference rule still resolve to whatever the *search mode* select holds (`AUTO`).
+- `rangeSearchWhenRangeModeSelected`: selecting *Range search* on the form → `determineSearchType()` returns `NAUTO`.
 - `toConfigCarriesScalarValuesThrough`: every scalar field (`epsilon`, `heuristic`, `alternateMode`, `centroidType`, `distanceType`, `maxIter`, …) and the decreasing-epsilon flag round-trip through `toConfig()`.
 - `toConfigSetsVectorCount`: `n` is stored as the vector count on the resolved config.
 - `toConfigValidatesEpsilon`: an `epsilon` outside `(0, 0.5)` throws from `toConfig()` (bare mode).
@@ -608,9 +627,10 @@ The use cases below are exercised by tests that currently exist. Each maps to a 
 **Real component driving — `RouteGlaViewBrowserlessTest` (`binclass-ui`).**
 - `uploadEnablesRunAndClickStartsSearch`: uploading `/test.header` + `/test.data` parses 100 vectors, sets the status text to `"Loaded…"`, enables Run, and clicking it flips `running()` to `true` synchronously while hiding the form.
 - `runDisabledBeforeUpload`: with no data loaded / upload unvalidated, Run stays disabled even though the form is valid.
-- `kstopAndKstopwhenMutuallyExclusiveDisablesRun`: setting both `-s` and `-S` positive marks both fields invalid (message *"kstop (-s) and kstopwhen (-S) are mutually exclusive."*) and disables Run; clearing one restores validity.
+- `modeSelectTogglesRangeControlsVisibility`: switching the *search mode* select to *Range search* shows the k-range slider (+ its zoom buttons) and hides the `-S`/`-W` fields; automatic does the opposite. (Replaces the old `kstop`/`kstopwhen` mutual-exclusion test.)
+- `dataLoadAppliesHeuristicDefaultWindowAndZoomWidens`: loading data clamps kStart/kStop into the heuristic default window (§1.5 — ≈maxK/20 of the distinct-vector count, not the full axis), and clicking *zoom out* (`#k-range-zoom-out`) widens the visible window towards the dataset's full bound while `#k-range-reset` restores the default.
 - `epsilonOutOfRangeDisablesRunButDecreasingReenables`: out-of-range epsilon disables Run; toggling decreasing-epsilon re-enables it; returning to normal mode with an in-range value keeps it enabled.
-- `kStartGreaterThanOneStillRunsSearch`: a fixed lower bound still enables and starts the search (range search).
+- `sliderSelectedRangeStillRunsSearch`: selecting *Range search* and moving the k-range slider still enables and starts the range search.
 - `generateDendrogramButtonDisabledUntilCompleteEnabledOnCompletion`: the *Generate dendrogram* button is disabled before completion and enabled once a result exists; clicking it builds a tree model that populates the Tree component.
 - `confirmDialogAppearsWhenNavigatingAwayWhileRunning` / `confirmResumesNavigationAndCancelsSearch` / `cancelKeepsSearchRunningAndStaysInView`: the `beforeLeave` guard opens a confirm dialog when navigating away mid-search; *confirm* cancels and proceeds, *cancel* keeps running and stays on the view.
 
@@ -649,7 +669,7 @@ heuristic-related flags and shows per-operator progress.
 - `count` = operator applications (`heuristicCount - 1`); `-j` adds one internally. The driver logs each iteration's applied operator and resulting SC, so the *Search* tab can surface per-operator progress.
 
 ### 4.2 Parameters → control
-Reuse `GlaParametersForm`; add a `Select<Heuristic>` for heuristic (codes **1–8**, i.e. 2–6 plus "Cycler"/"Adaptive") and a `IntegerField` for `heuristicCount`. Drop the search-type controls (`kstart`/`kstop`/`kstopwhen`/`kcStopWhen`) — local search is always range or automatic, so there is no `kstop`/`kstopwhen` mutual-exclusion branch here. The shared form carries the same edge cases as §3.2.2: uploading a header/data pair enables *Run* only after the vectors parse (status text loads), *Run* stays disabled before any data is loaded, and `epsilon` outside `(0, 0.5)` disables *Run* but re-enables via the decreasing-epsilon toggle and an in-range value. Because search-type controls are dropped, both fixed-k and automatic runs start from the same button.
+Reuse `GlaParametersForm`; add a `Select<Heuristic>` for heuristic (codes **1–8**, i.e. 2–6 plus "Cycler"/"Adaptive") and an `IntegerField` for `heuristicCount`. Local Search keeps the same explicit *search mode* select (`id="search-mode"`) and zoomable k-range `ZoomingRangeSlider` (`id="k-range"`, "k-range (-b/-s)") as GLA (§3.2/§3.4): *Range search* reveals the slider (its window defaults to the §1.5 heuristic and carries the same zoom buttons), automatic hides it; there is no `kstop`/`kstopwhen` mutual-exclusion branch because the two bound families never coexist. Its view model applies the identical default-window clamp (`SearchRangeWindow`) to `kStart`/`kStop` when data loads. The shared form carries the same edge cases as §3.2.2: uploading a header/data pair enables *Run* only after the vectors parse (status text loads), *Run* stays disabled before any data is loaded, and `epsilon` outside `(0, 0.5)` disables *Run* but re-enables via the decreasing-epsilon toggle and an in-range value. Because the strategy is chosen on the mode select, both fixed-k and automatic runs start from the same button.
 
 > **Reuse the existing `Heuristic` presentation enum** (`binclass-ui/src/main/java/org/binclass/ui/classify/Heuristic.java`) rather than building a separate one — it already carries codes 1–8 with labels (Split-Join 1 … Random-Swap 2, Cycler, Adaptive), `.code()`, and `fromCode(int)`. The view builds the config by calling `.code()`, so §3's translation layer stays untouched. This means local search reuses the exact same enum select as GLA Search; it simply always resolves to a heuristic (never a search-type).
 
@@ -708,7 +728,7 @@ The Local Search view should follow the **same test structure as §3.7** — Bro
 
 **Flag → config translation — `LocalSearchParametersFormTest` (`binclass-ui`).**
 - heuristic→config mapping with cycler/adaptive propagation: code 7 sets `lsCycler=true`, code 8 sets `lsAdaptive=true`, codes 1–6 keep a single operator; all eight codes round-trip through `toConfig()`.
-- Reuses the shared form's validation edge cases from §3.2.2 (upload enables Run, epsilon range with decreasing-epsilon) and confirms there is **no** `kstop`/`kstopwhen` mutual-exclusion branch in local search.
+- Reuses the shared form's validation edge cases from §3.2.2 (upload enables Run, epsilon range with decreasing-epsilon) and drives the shared *search mode* select like GLA's `modeSelectTogglesRangeControlsVisibility`: *Range search* reveals the zoomable k-range slider and automatic hides it (there is **no** `kstop`/`kstopwhen` mutual-exclusion branch in local search — the two bound families never coexist).
 
 **Signal state + event updates — `LocalSearchViewModelTest` (`binclass-ui`).**
 - Mirrors `GlaViewModelTest`: `canRun()` after upload, progress → graph points (dropping non-finite), best-partition/completed snapshots → partition model, indeterminate vs determinate progress bars.
@@ -2110,7 +2130,9 @@ missing or conflicting inputs. Validation has two layers: per-field validity (wh
   - Custom validators for cross-field or enum rules that a single field cannot express on its own.
 - **Overall rule — `canRun()`.** The ViewModel exposes `Signal<Boolean> canRun()` derived from all fields, e.g.:
   - *Required present:* vectors (or an existing `.partition`/`.centroids`) are loaded; the filebase/upload is set.
-  - *Range order:* for range search `kstart ≤ kstop`; for a fixed-`k` run `kstart == kstop`.
+  - *Range order:* for range search `kstart ≤ kstop`; for a fixed-`k` run `kstart == kstop`. With the two-thumb
+    `ZoomingRangeSlider` (§3.2) and the view models' `lo ≤ hi` normalization this order is structural — no
+    field-level conflict message is needed for it.
   - *Conflicting params:* e.g. LCENT (`-L`) requires a centroid file and a matching search type; decreasing-epsilon mode
     (bare `-E`) is incompatible with an explicit epsilon value; bootstrap needs both a size and a k. Each display lists its
     own conflicts in §3 … §16.
@@ -2133,7 +2155,7 @@ missing or conflicting inputs. Validation has two layers: per-field validity (wh
 
 The skeletons define *structure*; this section defines *how each view looks*. It is a plan of decisions, not yet applied CSS — the concrete values live in `binclass-ui/src/main/resources/META-INF/resources/styles.css` (to be created) and are imported by `Config.java`. Current state: `Config.java` applies Aura via `@StyleSheet(Aura.STYLESHEET)` with **no** `@ColorScheme`, so the app renders in Aura's default light scheme only. Add a `styles.css` here and, if dark mode is wanted later, an `@ColorScheme("light dark")` on `Config`.
 
-Decisions below are grouped by how they map to Aura tokens (see the `aura-theme` skill / Vaadin 25.3 docs). Values marked **for approval** can be changed before implementation; everything else is a firm convention so every view looks consistent.
+Decisions below are grouped by how they map to Aura tokens (see the `aura-theme` skill / Vaadin 25.4 docs). Values marked **for approval** can be changed before implementation; everything else is a firm convention so every view looks consistent.
 
 #### Color scheme & accent (firm)
 - **Scheme:** light only for now (`color-scheme: light` implied by default). If dark mode is added later, switch to `light dark` and set `--aura-content-color-scheme` on the App Layout content area so the nav stays dark while views follow the OS.
