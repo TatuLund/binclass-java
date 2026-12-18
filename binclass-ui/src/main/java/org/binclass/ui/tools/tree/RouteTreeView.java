@@ -132,7 +132,7 @@ public class RouteTreeView extends VerticalLayout {
         case 2 -> "Average minimum distance";
         default -> "Stochastic complexity";
         });
-        useHellingerSelect.setLabel("tree forming distance (-H)");
+        useHellingerSelect.setLabel("distance (-H)");
         useHellingerSelect.setTooltipText(
                 "Distance criterion used to merge classes into the tree: "
                         + "class nearness (default), Hellinger distance, "

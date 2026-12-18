@@ -142,11 +142,11 @@ public class RouteCutView extends VerticalLayout {
         buttonBar.setId("cut-actions");
         runButton.setId("run-cut");
         newSearchButton.setId("new-search");
+        strategySelect.setLabel("strategy (-r/-s/-m)");
 
         // One select replaces the three historical strategy flags: the
         // strategies are mutually exclusive, so a single choice removes the
         // invalid multi-flag combinations the checkboxes allowed.
-        strategySelect.setLabel("interval strategy (-r/-s/-m)");
         strategySelect.setItems(CutStrategy.values());
         strategySelect.setTooltipText(
                 "Choose exactly one intersection strategy. Standard runs the "

@@ -86,7 +86,7 @@ public class RouteCumulativeView extends VerticalLayout
     private final Checkbox cumulativeAnalysisCheckbox = new Checkbox(
             "cumulative-analysis");
     private final IntegerField cumSamplesField = new IntegerField(
-            "cumulative-samples (-s)");
+            "samples (-s)");
     private final Checkbox bayesianCheckbox = new Checkbox(
             "bayesian-predictive");
     private final Checkbox featureSigCheckbox = new Checkbox(

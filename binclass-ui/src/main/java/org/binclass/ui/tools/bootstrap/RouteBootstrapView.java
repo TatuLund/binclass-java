@@ -77,12 +77,12 @@ public class RouteBootstrapView extends VerticalLayout
     private final MultiFileMemoryBuffer memoryBuffer = new MultiFileMemoryBuffer();
     private final Upload uploader = new Upload(createUploadHandler());
     private final IntegerField bootstrapKField = new IntegerField(
-            "bootstrap-k (-K)");
+            "classes (-K)");
     private final IntegerField bootstrapSizeField = new IntegerField(
-            "bootstrap-size (-N)");
+            "size (-N)");
     private final NumberField epsilonField = new NumberField("epsilon (-E)");
     private final IntegerField bootstrapIField = new IntegerField(
-            "bootstrap-i (-I)");
+            "iterations (-I)");
     private final Select<DistanceType> distanceTypeSelect = new Select<>();
     private final Select<CentroidType> centroidTypeSelect = new Select<>();
     private final Checkbox jeffreysPriorField = new Checkbox("jeffreys-prior");

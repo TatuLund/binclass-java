@@ -129,7 +129,7 @@ public class RouteGenerateView extends VerticalLayout {
                         + "recommended.");
 
         vecsToGenField.setId("vecs-to-gen");
-        vecsToGenField.setLabel("vectors to generate (-v)");
+        vecsToGenField.setLabel("# vectors (-v)");
         vecsToGenField.setTooltipText(
                 "Number of synthetic vectors to generate (1-10000).");
         vecsToGenField.setRequired(true);
@@ -143,7 +143,7 @@ public class RouteGenerateView extends VerticalLayout {
                         + "dropped from the generated output.");
 
         dataGenTypeField.setId("data-gen-type");
-        dataGenTypeField.setLabel("generator type (-G)");
+        dataGenTypeField.setLabel("generator (-G)");
         dataGenTypeField.setTooltipText(
                 "Random generates purely random binary vectors, Markov chain "
                         + "learns transition probabilities from the reference "
