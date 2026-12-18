@@ -185,6 +185,9 @@
                     <webApp>
                         <resourceBases>${basedir}/src/main/webapp</resourceBases>
                     </webApp>
+                    <systemProperties>
+                        <vaadin.frontend.hotdeploy>true</vaadin.frontend.hotdeploy>
+                    </systemProperties>
                 </configuration>
             </plugin>
             <plugin>

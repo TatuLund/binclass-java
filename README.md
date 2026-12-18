@@ -83,6 +83,12 @@ Start the Vaadin UI development server with Jetty (from the project root):
 mvn jetty:run -pl binclass-ui
 ```
 
+Start the Vaadin UI with production mode bundle and dev tools disabled
+
+```bash
+mvn package jetty:run -DskipTests -Dvaadin.devmode.devTools.enabled -Dvaadin.productionMode=true
+```
+
 Then open http://localhost:8080/ in your browser. The first run builds the frontend, so it can take a while.
 
 The UI provides pages for classification (**/gla**, **/fclassify**, **/sclassify**, **/local-search**, **/mixture**, **/cumulative**) and tools (**/identify**, **/compare**, **/tree**, **/cut**, **/function**, **/bootstrap**, **/centroids**, **/generate**).
