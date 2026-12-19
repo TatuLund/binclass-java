@@ -38,9 +38,15 @@ binclass_java/
 ├── binclass-components/   # Reusable UI components (Vaadin)
 ├── binclass-ui/           # Web application routes and views
 ├── data/                  # Sample datasets for testing
-├── docs/                  # Documentation
+├── docs/                  # Documentation (see Architecture.md below)
 └── original/              # Original C source code reference
 ```
+
+Key documentation:
+
+- **[docs/Architecture.md](docs/Architecture.md)** — current application architecture: module dependencies, the MVVM approach in the web UI, and the event bus used to decouple long-running algorithms from the UI.
+- [docs/JavaMigrationPlan.md](docs/JavaMigrationPlan.md) — C→Java migration plan and CLI parity status.
+- [docs/UserManual.md](docs/UserManual.md) — command and feature usage.
 
 ## Quick Start
 
