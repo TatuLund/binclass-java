@@ -29,7 +29,7 @@ The views fall into two natural groups:
   Search*, *Cumulative Class.*, *Semi-Cumulative*, *Fast Classify*.
 - **Utilities**: *Identify*, *Mixture (EM)*, *Bootstrap*, *Centroids*,
   *Compare*, *Function Plot*, *Data Generator*, *Dendrogram*, *Cut / Interval*
-  (see [§4](#4-other-tools-at-a-glance)).
+  (see [§8](#8-remaining-views-at-a-glance)).
 
 Every view carries a **`?` help button** next to its heading that opens a
 context-specific explanation of the workflow and its parameters. Hovering any
@@ -112,8 +112,23 @@ results tabs as they are found.
 ![Dendrogram](images/manual/08-gla-dendrogram.png)
 
 - **Dendrogram** — click *Generate dendrogram* to build a hierarchical
-  clustering of the best partition on demand (large datasets may take a few
-  seconds).
+  clustering of the best partition on demand (large datasets may take a
+  few seconds).
+
+### Reading the affinity matrix in the report
+
+The **CLASS NEARNESS MATRIX** section of the Report tab quantifies how close
+the clusters are to each other:
+
+![Affinity matrix](images/manual/12-affinity-matrix.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Class nearness matrix | One row/column per class (class number and name). Each cell holds the nearness distance between two classes — larger means more confusable. The diagonal is empty because a class is trivially nearest to itself. Flip the **Hellinger distance (-h)** switch to compute an alternative information-theoretic distance instead of the Hamming-based one. |
+
+Clusters that are *not* separated will show high pairwise distances in this
+matrix — a useful signal that the chosen `k` over-splits the data or that two
+classes genuinely overlap.
 
 ### Step 4 — Download your results
 
@@ -166,29 +181,131 @@ and two result tabs become available:
 
 ---
 
-## 4. Other tools at a glance
+## 4. Workflow: refining results with Local Search
 
-All utility views follow the same pattern: **upload → configure → run →
+*Local Search* runs the GLA hill-climbing operators over candidate partitions,
+letting you steer which operator does the work and watch it succeed in real
+time — useful when you want to tune a search or analyse which heuristic
+improves your data most.
+
+### Step 1 — Configure the search
+
+![Local Search form](images/manual/13-localsearch-form.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Upload zone | One `.data` file and one `.header`/`.hdr`, as in GLA Search. |
+| 2 | `heuristic (-r)` | The local-search operator to apply: **Split-Join 1**, *Replace-Worst*, *Replace-Smallest*, *Random-Swap v1/v2*, *Split-Join 2*. Selecting **7** cycles through all operators; **8** adapts the choice by each operator's success rate. |
+| 3 | `heuristicCount (-j)` | Number of operator applications per trial (one is added internally). |
+| 4 | Run | Starts the search; results land on the same Search / SC Graph / Partition / Dendrogram / Summary / Report tabs as GLA, with the same partition/centroids/log downloads. |
+
+`kstopwhen (-S)`, `epsilon (-E)`, distance/centroid types and *jeffreys-prior*
+(`-J`) behave exactly as in GLA Search (tooltips show the CLI flags).
+
+### Step 2 — Follow the operator log
+
+![Operator improvements](images/manual/14-localsearch-operators.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Operator improvements | A legend of the available operators plus a live per-`k` log: squares light up whenever an operator application actually improves the partition, and proportional statistic bars finalise once the search completes. Patterns here tell you at a glance which heuristic drives your data. |
+| 2 | Status | Runs in the background exactly like GLA (`Search started…` → `Search complete.`). |
+
+---
+
+## 5. Workflow: comparing two partitions (Compare)
+
+*Compare* answers "how similar are these two classifications?" — e.g. a search
+result against its refinement — with a contingency matrix and an overall
+nearness distance.
+
+![Compare form](images/manual/15-compare-form.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Upload zone | **Three files at once**: one `…partition1`, one `…partition2` and the one shared `.header`/`.hdr` both partitions were built from. |
+| 2 | `exact matches (-M)` | Off (default): vectors are reassigned to their nearest centroid before matching, which is robust when cluster *labels* differ between runs. On: each vector keeps its literal cluster index. |
+| 3 | `print mode (-V)` | What the matrix shows: **nearness matrix** (1, default), total frequencies (2) or partition comparison (3). |
+| 4 | Run | Synchronous — the Comparison panel opens with the finished result. |
+
+![Comparison result](images/manual/16-compare-result.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Overall distance | The nearness distance between the two partitions: **0** means the vector-by-vector assignments agree completely; higher values mean more disagreement. |
+| 2 | Contingency matrix | One row/column per cluster, each cell counting how many vectors cluster `i` placed you into cluster `j`. Identical partitions produce a matrix with counts only on the diagonal. |
+
+---
+
+## 6. Workflow: validating a result with Bootstrap
+
+*Bootstrap Analysis* reruns the classifier on resampled data at a **fixed**
+cluster count `k` and reports the stability of the stochastic complexity — the
+standard way to check whether your chosen `k` is trustworthy.
+
+![Bootstrap form](images/manual/17-bootstrap-form.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Upload zone | One `.data` file and one `.header`/`.hdr`, as in GLA Search. |
+| 2 | `bootstrap-k (-K)` | The fixed number of clusters for every trial (required) — download your partition from a search to see which `k` is worth testing. |
+| 3 | `bootstrap-size (-N)` | Number of bootstrap trials to run (default 50). |
+| 4 | Run | Opens the Results panel; the determinate progress bar tracks completed trials. `bootstrap-i (-I)` adds a resampling correlation analysis (0 omits it). |
+
+![Bootstrap results](images/manual/18-bootstrap-result.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Statistics table | The stability summary: trial count, mean/std-dev/min/max SC across trials, the trial-vs-SC correlation and resampling statistics — the same numbers the CLI bootstrap writes. |
+| 2 | Trial SC histogram | Histogram of stochastic-complexity values over all trials; a wide spread signals an unstable `k`. Below it, the best partition found (with its *Download best partition* control when the analysis finishes). |
+
+---
+
+## 7. Workflow: inspecting an SC curve with Function Plot
+
+*Function Plot* turns a `.centroids` log file into the code-length curves of a
+search without rerunning anything — ideal for deciding which `k` to pick from a
+centroid log produced by any Binclass search or the CLI.
+
+### Step 1 — Upload the centroid log
+
+![Function Plot form](images/manual/19-function-form.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Upload zone | **Three files at once**: one `.centroids` centroid log, its `.header`/`.hdr` and the `.data` it was searched against. The *Download centroid log* button of a GLA search produces exactly this input. |
+| 2 | Distance type / `class weights (-w)` | Metric used for the information calculation; class weighting mirrors the classifier setting the log was produced with. |
+| 3 | Run | Scores every record of the log and opens the Graphs panel. |
+
+### Step 2 — Read the curves and export raw data
+
+![Function Plot result](images/manual/20-function-result.png)
+
+| # | Element | Notes |
+|---|---------|-------|
+| 1 | Measure graphs | SC (uniform) and SC (Jeffreys), Shannon entropy and codelength as functions of the number of classes. The dashed marker highlights the **minimum-SC `k`** (here `k = 66`). The *Raw data* accordion panel below lists every scored value as a table, and *Download CSV* exports it (`function.csv`) for further analysis. |
+
+---
+
+## 8. Remaining views at a glance
+
+All remaining views follow the same pattern: **upload → configure → run →
 review/download**, with a `?` help button and tooltips throughout.
 
 | View | One-line description |
 |------|----------------------|
-| *Local Search* | Refines an existing partition by iteratively moving vectors between clusters. |
 | *Cumulative Class.* | Robust clustering for unbalanced data, built over multiple cumulative passes. |
 | *Semi-Cumulative* | Lightweight variant of cumulative classification (`sclassify`). |
 | *Fast Classify* | Quickly classifies a vector set against given centroids without any search. |
 | *Mixture (EM)* | Fits an EM mixture model to the data and reports cluster probabilities. |
-| *Bootstrap* | Validates a classification with bootstrap resampling of the dataset. |
 | *Centroids* | Computes per-vector cluster-centroid distances/probabilities and exports centroid files. |
-| *Compare* | Compares two partitions and renders a comparison matrix (agreement/disagreement). |
-| *Function Plot* | Plots the code-length (SC) function of a `.centroids` log file. |
 | *Data Generator* | Generates synthetic random, Markov or Bernoulli vector sets; preview, label and download them as Binclass data files. |
 | *Dendrogram* | Builds a hierarchical-clustering dendrogram from a `.partition` file. |
 | *Cut / Interval* | Cuts a classification into clusters at a chosen similarity interval (selectable cut strategies). |
 
 ---
 
-## 5. Practical tips
+## 9. Practical tips
 
 - **Upload pairs matter.** Every view validates strict file combinations
   (`.data` + `.header`, `.header` + `.data` + `.centroids`, …) and reports

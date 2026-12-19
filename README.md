@@ -86,7 +86,7 @@ mvn jetty:run -pl binclass-ui
 Start the Vaadin UI with production mode bundle and dev tools disabled
 
 ```bash
-mvn package jetty:run -DskipTests -Dvaadin.devmode.devTools.enabled -Dvaadin.productionMode=true
+mvn package jetty:run -DskipTests -Dvaadin.devmode.devTools.enabled=false -Dvaadin.productionMode=true
 ```
 
 Then open http://localhost:8080/ in your browser. The first run builds the frontend, so it can take a while.
@@ -231,6 +231,7 @@ The application follows a clean architecture pattern:
 
 ## Documentation
 
+- [User Manual](docs/UserManual.md) — User Manual
 - [Original C Implementation](docs/BinclassOriginal.md) — Source documentation
 - [Mathematical Foundations](docs/Binclass%20-%20Software%20Package%20For%20Classifying%20Binary%20Vectors.md) — Theory and algorithms
 - [Java Migration Plan](docs/JavaMigrationPlan.md) — Migration details
