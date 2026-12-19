@@ -4,6 +4,8 @@
 
 This document describes the step-by-step migration of the original C-based BinClass software (30+ source files in `original/`) into a modern Java 25 multi-module Maven project. The algorithms live in `binclass-algorithms` as pure library code, while `binclass-cli` provides the command-line interface that wires everything together. Every algorithm class and data structure is backed by unit tests; the CLI module has parser-correctness tests for every subcommand.
 
+**Part A (sections 1–12)** is the original migration plan. **Part B (sections 13–20)** absorbs the contents of the former standalone planning documents `docs/AugmentClassifyPlan.md`, `docs/AutomaticSearch.md`, `docs/ImplementUnusedFlags.md`, `docs/RemainingFunctionalities.md` and `docs/Intersect.md` (deleted after the merge), with every status cross-checked against the current `binclass-cli` / `binclass-algorithms` implementation as of 2026-12.
+
 ---
 
 ## 1. Target Architecture
@@ -590,3 +592,228 @@ All questions have been answered by the user. Summary of decisions:
 - [ ] I/O separation of concerns enforced — algorithms `io/` package uses streams only
 - [ ] binclass-algorithms is UI-agnostic (no Vaadin/web dependencies)
 - [ ] Spotless code formatting applied consistently across both modules
+
+---
+
+# Part B — `classify` command parity and remaining functionality
+
+> Scope: gap analysis between the original C tool (`original/classify.c`, `original/glainf.c`, `original/parser.c`, `original/vars.c`) described in spec §4.1.1 (the *SC minimizer — GLA and Local Search*) and the current Java implementation (`binclass-cli` + `binclass-algorithms/gla`).
+>
+> **All status values below were cross-checked against the code on disk (2026-12)** — see the verification notes per item. Sections 4.1.2/4.1.3 (Split / PNN) and 4.2.3 (statistical uncertainty) remain out of scope; notable facts from those areas are collected in section 18.
+
+---
+
+## 13. Specification recap (§4.1.1) — C behaviour to match
+
+The classification tool minimises **stochastic complexity (SC)** as a function of the number of classes $k$, combining:
+
+* **GLA** — assigns vectors to the nearest centroid by a chosen distance/error rule (`-f`), then recomputes centroids. Six alternatives:
+  1. Hamming-distance → HMO (Gower) — `DT_HAM=1`
+  2. L1-distance → MAE — `DT_L1=2`
+  3. L2-distance → MSE — `DT_L2=3`
+  4. Shannon-codelength — `DT_CL=4`
+  5. Hybrid $L_1$ + Shannon-codelength *(C default, `DT_L1_CL=5`)*
+  6. Hybrid $L_2$ + Shannon-codelength — `DT_L2_CL=6`
+  (plus `DT_SR=7` stochastic relaxation and `DT_SA=8` simulated annealing).
+* **Initial centroids** chosen by `-c`: 1 random, 2 statistically random, 3 coin-tossed, 4 random input vectors *(C default)*, 5 RPNN. Centroids are floating point; `-R` rounds them to {0,1}.
+
+### Search for the SC minimum — two methods
+
+* **Non-automatic** (`-bXX … -sXX`, attempt count `-nXX`): scan a fixed range $k_{start}..k_{stop}$, run GLA at each $k$, keep least-SC (or least-error with `-C`).
+* **Automatic SC-minimizer** (default; stop after `-SXX` non-improving steps): forward scan from 1 class until no enhancement, then a **ping-pong** enhancement phase (`sca_main` → `sca_scanner` → `sca_pingpong`), bounded by the safety limit (`-FX`). `-aXX` sets the number of GLA **attempts per cluster count** (each attempt re-seeds random centroids; best SC wins).
+
+### Local search (MOLS)
+
+Single operator via `-r1..-r6`, all operators via `-r7` (cycler) / `-r8` (adaptive). Iteration count `-jX`. Operators: SJ1, RWO, RSA, RS1/RSW, SJ2, CMO. Adaptive update uses success counts with parameters $\alpha = 2.5$ (memory weight) and $\beta(t) = 0.2$ (forgetting).
+
+### Switches (authoritative list from §4.1.1)
+
+`-q -EFF -nXX -aXX -Lfilename -l -C -R -BFF -bXX -sXX -SXX -cX -FX -fX -rX -jX -eX -w -J`
+
+### I/O
+
+Inputs: `.data`, `.header`. Outputs: `.output` (log), `.centroids` (if `-l`), `.partition` (best partition).
+
+---
+
+## 14. C implementation analysis (reference for parity)
+
+Key C functions relevant to Java parity (see `original/classify.c`, `original/glainf.c`, `original/parser.c`):
+
+| C function | Responsibility |
+|---|---|
+| `classify_vectors()` (`classify.c`) | Reads data+header, coin-toss centroids (`-c`), prints `methods()` summary, dispatches on `search_type`: `ST_AUTO → sca_main`, `ST_NAUTO → search_classes_nonautomatic`, `ST_LCENT/ST_ADAP → search_loaded` |
+| `methods(FILE*o)` (`classify.c:677`) | Human-readable "Methods:" block derived from every flag (prior, distance→method name, selection mode, weights, filter_exact_k, alternate empty-cell fix, require_better, rounded centroids, LS strategy, search type, centroid type, trashcan) |
+| `search_classes_nonautomatic()` (`classify.c:263`) | Range loop with `scs[]` table (capped at `maximum_class_number=200`, cap check → *"More classes requested than possible"* + exit(1)), per-k best tracking, writes `.partition` on new best, logs *"Tries since best classification: %d"*, elapsed-time messages (`print_time`), final "SC as function of k" table (`%3d: %2.4f`) |
+| `sca_main` / `sca_scanner` / `sca_pingpong` | Automatic scan + ping-pong enhancement; `use_gla(..., minsc=scs[k])` in pong with `best_code_length=FALSE`; terminates via `kc < kstopwhen` |
+| `calculate_criteria()` (`classify.c:80`) | Computes/logs four quantities per classification: `sc = C->SC`, `d` (MAE/MSE/distortion; `i1` for codelength distances), `i1` (average codelength), `i2` (Shannon entropy for codelength distances). Logs the "Results:" block and warns *"WARNING: There might be too few trials!"* when `lasti < d`, then updates `lasti` |
+| `use_gla()` (`glainf.c:1476`) | Multi-trial GLA loop. Trial condition: `(i<max_iter+1) \|\| (better && dmin>lasti && i<safety_limit+1) \|\| (filter && !(dmin<10000.0)) \|\| (minsc>0 && minsc<scmin && i<safety_limit+1)`. Per trial: `random_centroids`, pick GLA variant by `distance_type`, then optional `local_search()`, restore best partition |
+| `local_search()` (`glainf.c`) | Six-operator MOLS with `suc[6]`/`w[6]`/`p[6]`; cycler rotates operators; adaptive picks by cumulative probability and updates on success (Eq. 14–16). Final GLA pass, keeps better of best |
+| `parse_classify()` (`parser.c:124`) | Switch parsing; defaults from `vars.c`: `kstart=1, kstop=0, kstopwhen=10, max_iter=20, safety_limit=500, iter_base=1, epsilon=0.001, ls_heuristic_count=50, maximum_class_number=200, distance_type=DT_L1_CL(5), search_type=ST_AUTO, centroid_type=CT_RAND` |
+
+---
+
+## 15. Gap analysis and current status (G1–G16)
+
+Statuses verified against the code on disk (2026-12): `gla/AutomaticSearch.java`, `gla/RangeSearch.java`, `gla/SearchType.java`, `gla/LocalSearch.java`, `gla/LocalSearchOperator.java`, `gla/GLAConfig.java`, `gla/GLAEngine.java`, `dist/Criteria.java`, `dist/DistanceCalculator.java`, `util/LogUtils.java`, `io/CentroidReader.java`, `binclass-cli/ClassifyCommand.java`.
+
+| # | Area | C behaviour | Java status | Evidence / remaining work |
+|---|------|-------------|-------------|---------------------------|
+| **G1** | Automatic SC-minimizer (`sca_main`/`sca_scanner`/`sca_pingpong`) | Forward scan + ping-pong enhancement; `-aXX`, `-SXX`; safety limit `-FX` | ✅ **Done** | `org.binclass.algorithms.gla.AutomaticSearch` (scanner at ~lines 160–230, ping/pong via `runAttempts(k)`); `ClassifyCommand.determineSearchType()` + dispatch `SearchType.AUTO → AutomaticSearch.run()` |
+| **G2** | `calculate_criteria` breakdown (`sc`, `d`, `i1`, `i2` + "too few trials" warning) | Computes/logs the full criteria breakdown per classification | ✅ **Done** | Record `org.binclass.algorithms.dist.Criteria(sc,d,i1,i2)`; `DistanceCalculator.calculateCriteria()`; `LogUtils.logCriteria(...)` (incl. `logTooFewTrials`); consumed by both search classes |
+| **G3** | Local search operators (MOLS) + `local_search()` | 6 operators, cycling + adaptive probability update ($\alpha=2.5$, $\beta=0.2$) | ✅ **Done** | `gla/LocalSearch.java` + `gla/LocalSearchOperator.java`; routed via `-r7` (`GLAConfig.lsCycler`) / `-r8` (`lsAdaptive`); consumed by `RangeSearch` (line ~585) and `AutomaticSearch` |
+| **G4** | Switch-letter semantics (`-r`, `-f`, `-n`) | `-r`=LS operator; `-f`=distance type drives GLA variant; `-n`=ST_NAUTO + max_iter | ✅ **Done (documented deviation)** | `-f` selects the GLA variant; when absent it is derived from `-r` via `ClassifyCommand.heuristicToDistanceType()`; `-r7/8` route through `LocalSearch`; `-n` → `SearchType.NAUTO`. Note: Java still lets `-r` double as a GLA-variant selector (see that method's javadoc) — intentionally documented, do not "fix" without a spec decision |
+| **G5** | `scs[]` table & "SC as function of k" output | Printed at end of scan (`log_function`) | ✅ **Done** | `RangeSearch` allocates `scs[]` capped at cap and prints the "SC as function of k" table (lines ~177, 315) |
+| **G6** | `kc` "tries since best classification" logging | Logged each iteration in range search | ✅ **Done** | `RangeSearch` logs *"Tries since best classification: {}"* (line ~284) |
+| **G7** | `maximum_class_number` cap (200) + error | Cap check at start of both scan loops, exit(1) | ✅ **Done** | `AutomaticSearch.MAXIMUM_CLASS_NUMBER = 200`; `RangeSearch` cap check raises a clear failure (lines ~153–158, ~177–183) |
+| **G8** | Time-elapsed messages (`print_time`) | Since start + for current classification, logged each iteration | ✅ **Done** | `RangeSearch` G8 block: elapsed-time tracking (~line 190) and messages (~line 293); helpers mirror C `print_time()` from `bottom.c` |
+| **G9** | `methods()` config summary | Structured "Methods:" block of all flags | ✅ **Done** | `ClassifyCommand.methods(GLAConfig, SearchType)` mirrors C's switch statements incl. method-name mapping, prior type, selection mode, LS strategy, search type, centroid type |
+| **G10** | `-L` load predefined centroids (`search_loaded` / `use_gla_load_centroids`) | Loads centroids, validates dimension against vector length, re-runs GLA from loaded centroids | ❌ **Open** | `-L` maps to `SearchType.LCENT`, but `ClassifyCommand` only *writes* centroids to the file at the end; no load path. `io/CentroidReader.load()` exists and is C-compatible but is wired only in `FunctionCommand`/UI. Implement: validate loaded dimension == vector length, seed search from loaded centroids (C `use_gla_load_centroids`), and use for `SearchType.LCENT`. Note `SearchType.ADAP` exists in the enum and `methods()` mentions it, but `determineSearchType()` never returns it — either wire an adaptive trigger or document ADAP as reserved |
+| **G11** | Centroid file format compatibility (`save_centroids`/`load_centroids`) | Header `%d\n%d\n`; per-centroid space-separated `%1.5f` + weight | ✅ **Done** | `io/CentroidReader` javadoc confirms interchangeability with C's `-l`/`-L` output (header counts, `%1.5f` values + `%1.10f` weight, clamp to `[EPSILON, 1-EPSILON]` like C's trailing `calculate_logs`) |
+| **G12** | `-eX` empty-cell / orphaned-centroid fix (4 combos) | `alternate_worst_match` × `alternate_empty_cell_fix` | ✅ **Done** | `GLAConfig.alternateWorstMatch` / `alternateEmptyCellFix` parsed by `ClassifyCommand` (`-e2/3/4` → combos, defaults match C `vars.c`: worst=TRUE, fix=FALSE); consumed in `GLAEngine` (lines ~1147–1161, 1393, 1423) |
+| **G13** | `require_better` (`-B`) + `filter_exact_k` | Drive the `use_gla` trial condition and best-partition filter | ⚠️ **Partial** | Both fields exist in `GLAConfig`; `requireBetter` is parsed from `-B`, stored, and reported by `methods()`, but **no search loop consumes it** (trial management does not reference it). `filterExactK` always receives `false` from the CLI and nothing consumes it — no C trigger exposed. Remaining work: consume both in `RangeSearch`/`AutomaticSearch` trial conditions and expose a CLI switch for filter-exact-k |
+| **G14** | `decreasing_epsilon` (`-E` non-numeric two-char form) | Halve epsilon each GLA iteration | ✅ **Done** | `GLAConfig.decreasingEpsilon`; detected by `ClassifyCommand.isDecreasingEpsilon()`; consumed in `GLAEngine` (~lines 342, 379–386) |
+| **G15** | Centroid types `-c1..3,5` | PNN / random / semi-random / coin-toss initialisations | ✅ **Done** | `RangeSearch` initial-centroids switch on `config.centroidType()` (~line 481); first-k-vectors seeding retained only for deterministic default (`-c4`-style) path |
+| **G16** | Hardcoded `kcStopWhen=5` / `-W` | C uses `kstopwhen` for auto stop; Java had a hardcoded field | ✅ **Done (removed)** | `kcStopWhen`/`-W` removed entirely (2026-12); `GLAConfig.kstopwhen` (-S, default in CLI defaults) carries the stagnation semantics consistently |
+
+---
+
+## 16. Automatic search — `-a` attempt count (was `AutomaticSearch.md`)
+
+**Semantics.** In C, `-a N` sets `iter_base`, which becomes `max_iter = iter_base` in `use_gla()`: run GLA up to `N` times **per cluster count**, each trial seeding different random centroids (`random_centroids`), keeping the best SC. This makes the search robust against bad local minima. The safety limit (`-F`) is a different concept (extends trials while SC improves) and must not be confused with the attempt count.
+
+**Status: ✅ Implemented** (was the largest robustness gap; `AutomaticSearch` computed but never used an attempt loop).
+
+* AUTO path: `AutomaticSearch.runAttempts(int kk)` — `attempts = config.iterBase() > 0 ? config.iterBase() : 1`; attempt 0 keeps deterministic first-k-vectors seeding, later attempts re-seed via random initialisation (`CentroidInitializer`), only finite-SC results kept; best result wins. Wired into the forward scan, ping **and** pong call sites.
+* NAUTO/LCENT path: `RangeSearch.run()` wraps per-k work in an attempts loop keeping the best SC per k (note: this loop currently derives its attempt count from `config.maxIter()` (`-n`), not `-a`; the observed behaviour is intentional — keep both paths covered by tests).
+* Tests: `AutomaticSearchTest` keeps `iterBase = 0` configs for single-attempt coverage plus a multi-attempt termination test; `ClassifyCommandTest` GLA verification uses `atLeastOnce()`.
+
+---
+
+## 17. GLAConfig parameter wiring status (was `ImplementUnusedFlags.md`)
+
+Parameters parsed from the CLI into `GLAConfig`, cross-checked against consumption in `binclass-algorithms`:
+
+| Parameter | Flag | Status | Where consumed |
+|-----------|------|--------|----------------|
+| `epsilon` | `-E` | ✅ Done | GLA convergence stopping rule (`GLAEngine`) + range-search convergence check; non-numeric form → `decreasingEpsilon` (halving, see G14) |
+| `maxIter` | `-n` | ✅ Done | `GLAEngine.calculateMaxIter()` enforces the limit in all GLA variants (C phase-table fallback when unset); also selects `SearchType.NAUTO` and drives the per-k attempt count in `RangeSearch` |
+| `safetyLimit` | `-F` | ✅ Done | Range-search safety bound (`k - kstart >= safetyLimit`) and loop cap fallback |
+| `iterBase` | `-a` | ✅ Done | Attempt count per cluster count — see section 16; also `GLAEngine.calculateMaxIter()` iterBase phase-1 strategy when `heuristic == 1` |
+| `trashcan` | `-t` | ✅ Done | `GLAEngine.applyTrashcan()`: vectors with distance > `epsilon * 3` to their nearest centroid are excluded from centroid recomputation, re-applied each iteration |
+| `analyseMissing` | `-m` | ❌ **Open** | Parsed → stored in `GLAConfig` and reported by `methods()`, but **no algorithm code calls `config.analyseMissing()`**. Implement missing-bit handling (skip/clamp `-1` entries per C `centroid.c` epsilon clamping) inside distance/centroid code, plus a unit test |
+| `logCentroids` | `-l` | ✅ Done | Per-cluster size/entropy logging helper invoked after search; centroid persistence via `CentroidWriter.save()` |
+| `firstD` | `-B` | ✅ Done | Initialization hint checks in `GLAEngine` (~line 170) and `RangeSearch` (~line 525); bare `-B` separately sets `requireBetter` (see G13 for the remaining wiring gap) |
+| `bestCodeLength` | `-C` | ✅ Done | Criterion selection: average codelength vs stochastic complexity in both search paths |
+| `distanceType` | `-f` | ✅ Done | Selects GLA variant / method mapping (`heuristicToDistanceType`, search dispatch) and metric selection in `DistanceCalculator` |
+| `heuristicCount` | `-j` | ✅ Done | Passed into the `LocalSearch` calls from both search paths (operator-replication count); surfaced in forms/UI |
+
+Test coverage policy (unchanged): basic functionality, parameter-effect and edge-case (0 / MAX_VALUE / negative) unit tests per parameter; CLI integration tests (`ClassifyCommandSwitchesTest`) verify flags reach the config; SonarQube + `mvn spotless:apply` after each change.
+
+---
+
+## 18. Command switches & algorithm-call coverage (was `RemainingFunctionalities.md`)
+
+Cross-checked per command in `binclass-cli/src/main/java/org/binclass/cli/`:
+
+| # | Command | Missing switches | Algorithm call status |
+|---|---------|------------------|----------------------|
+| 1 | IdentifyCommand | ~~`-q -t -M -P`~~ ✅ all present (`-t`, `-M`, `-P` parsed; partition written when `-P` given) | ✅ Calls `Classifier.identifyVectors` |
+| 2 | ClassifyCommand | **`-d <file>` (dump file) — still not parsed/used** ❌ | Partial → GLA logic complete except items G10/G13 above and `-d` |
+| 3 | CompareCommand | — | ✅ Done: reads `.partition1/.partition2`, calls `PartitionComparator.comparePartitions(p1, p2, printMode, exactMatches)`, validates `-V ∈ {1,2,3}`, writes distance + matrix to `.result` (`-o` overrides) |
+| 4 | ReportCommand | ~~`-E -q -d -a -w -h -l`~~ ✅ all parsed per C `parse_report()` and honoured | ✅ Done: `ReportGenerator.generateReport(partition, centroids, ...)` receives the full parameter set |
+| 5 | GenerateCommand | ~~`-q`~~ ✅ | ✅ Calls `DataGenerator` |
+| 6 | BootstrapCommand | ~~`-q`~~ ✅ | ✅ Calls bootstrap/SplitGLA machinery (`algorithms/bootstrap`) |
+| 7 | FastClassifyCommand | ~~`-q`~~ ✅ | ✅ Calls `SplitGLA` |
+| 8 | CumulativeCommand | ~~`-q`~~ ✅ | ✅ Calls `CumulativeClassifier` |
+| 9 | SemiCumulativeCommand | ~~all parsed-but-unused~~ ✅ `-A`, `-E` (incl. decreasing form), `-J`, `-j` (validated), `-T` (> 1.0 validated) now build a real `GLAConfig` | ✅ Done: runs `JoinGLA.joinGLA(vectorSet, scmin, scs, config, ...)` per `joingla.c` (`-A` selects the deterministic join) |
+| 10 | MixtureCommand | ~~`-q`~~ ✅ | ✅ Calls `MixtureClassifier` |
+| 11 | TreeCommand | ~~`-q`~~ ✅ | ✅ Calls `TreeBuilder` |
+| 12 | CentroidCommand | — | ✅ Minimal by design (C parity: `-q` only) |
+| 13 | SortPartCommand | ~~none~~ | ✅ Done: loads vectors, builds partition, sorts classes by size descending (`sort_partition()` parity); extend if stronger C semantics required |
+| 14 | CutCommand | ~~`-s -m`~~ ✅ present and mapped to the two-pass operations (`-s` → `minimalIntersection`, `-m` → `maximalIntersection`); `-aXX`/`-AXX` kstart values parsed but analysis modes still simplified — see §19 | Partial: engine primitives complete (single- **and** two-pass), analysis modes simplified |
+| 15 | FunctionCommand | ~~`-q`~~ ✅ | ✅ Done: loads centroid records via `CentroidReader.loadAll()` and renders SC/Shannon functions (no longer manual SC computation) |
+| — | *all commands* | ~~`-q` missing on ~10 commands~~ | ✅ All 16 command classes call `setupVerboseMode(opts)` |
+
+Test coverage per AGENTS.md: JUnit 6 unit + CLI switch tests (`ClassifyCommandSwitchesTest`, `CompareCommandValidationTest`, `CutCommandTest`, `IdentifyCommandTest`, …) exist for each command; new/modified commands need new or extended tests.
+
+### Out of scope (unchanged)
+
+* **§4.1.2 / §4.1.3** — Split and Pairwise-Nearest-Neighbor algorithm parity (Java has `SplitGLA`/`JoinGLA`; track here when worked on).
+* **§4.2.3** — statistical uncertainty tool over repeated GLA runs (`gla_statistics`: mean/std/variance); port only if required.
+
+---
+
+## 19. Classification intersections — `cut` / `intersect` (was `Intersect.md`)
+
+Covers spec §2.4.2 (*Maximal Intersection and Consensus Classification*), §4.3.5 (*Classification intersections*), C sources `original/cut.c`, `parser.c`, `binclass.c`. Java: `binclass-cli/CutCommand.java` + `binclass-algorithms/cut/CutEngine.java`; tests in `CutEngineTest`.
+
+### 19.1 Command surface & C dispatch
+
+| Switch | Meaning (doc §4.3.5) | C flag (`parse_cut`) | C function (`int_partitions`, cut.c:342) |
+|--------|----------------------|----------------------|------------------------------------------|
+| `-q` | quiet | `verbose = FALSE` | — |
+| `-r` | relative (naive) intersection | `relative_int` | `do_simple_int` |
+| `-s` | **minimal** intersection (§2.4, two-pass) | `minimal_int` | `do_int_1` |
+| `-m` | **maximal** intersection (§2.4, two-pass) | `maximal_int` | `do_int_2` |
+| `-aXX` | iterative stability analysis on the dataset | `analyse_int`, kstart = XX+1 | `do_int_analyse1` |
+| `-AXX` | order-independence stability analysis | `analyse_int_stab`, kstart = XX+1 | `do_int_analyse2` |
+| default | — | — | `do_min_int` (single-pass best-unique-match) |
+
+C registration: command string `"intersect"` → `MOD_INTERSECT` → `parse_cut()`. C's `-r/-s/-m` operate on two input partitions read from `<filebase>.partition1/.partition2`; the analysis tools generate partitions from the dataset. Result is written to `<filebase>.partition`.
+
+Primitives (cut.c): `do_simple_int` = copy P1 elements present in *any* P2 cluster, then trim; `do_min_int` = per P1 cluster, copy shared elements into its unique overlap-maximum P2 cluster (only if the maximum is unique); `do_max_int` = same counting but every cluster tied at the max gets a fresh result cluster (`P->k = k+1`); `do_int_1`/`do_int_2` = run the min/max primitive in *both* directions, then replace each result cluster with the whole counterpart cluster of the other direction (trim). `do_int_analyse1` = generate two partitions via `random_centroids → MSE_gla2 → local_search` (cycler, 500 iterations, weights on), intersect with `do_int_2`, then iterate up to 48 times re-running GLA+LS and re-intersecting until the element count stabilises. `do_int_analyse2` = generate 10 partitions via GLA+LS, shuffle order, sequentially `do_int_2`-intersect them, record counts (the operation is not associative — verify empirically).
+
+### 19.2 Gap status (verified against code, 2026-12)
+
+| # | Gap in original Intersect.md | Status | Evidence / remaining work |
+|---|------------------------------|--------|---------------------------|
+| I1 | `-s`/`-m` mapped to single-pass `do_min_int`/`do_max_int` instead of the two-pass §2.4.2 operations | ✅ **Done** | `CutEngine.minimalIntersection()` (~line 327, mirrors `do_int_1`) and `CutEngine.maximalIntersection()` (~line 354, mirrors `do_int_2`), including the third-pass cluster replacement helper; wired in `CutCommand` (`-s` → `minimalCut`, `-m` → `maximalCut`) |
+| I2 | Analysis modes simplified vs C | ❌ **Open** | C's `-aXX`/`-AXX` use `random_centroids → MSE_gla2 → local_search` and iterate up to 48/10 times; Java `CutCommand` has **no GLA/local-search calls**: partitions come from `generatePartition()` (first-k centroids, nearest-centroid Hamming assignment); `performAnalyseIntStab` intersects at most 2–3 partitions with `simpleIntersection` (C uses `do_int_2` over 10 shuffled partitions). `-aXX` only fills `kstart2`, which flows into the default cut path — there is no `do_int_analyse1` branch. Either enrich both modes (GLA + LS + iteration loop) or document them as simplified |
+| I3 | Command name | ❌ **Open** | C registers `intersect`; Java registers it only as `cut` (`CommandRegistry`: `"cut" → CutCommand`). Register aliases `"intersect"` / `"intersection"` to `CutCommand.class`, mirroring the existing `splitgla`/`joingla` aliases |
+| I4 | Default mode consistency (no switch → `do_min_int`) | ✅ **Consistent** | Java default `performStandardCut` → `CutEngine.minimalInterval` (= `do_min_int` semantics) — agrees with C |
+| I5 | Input source deviation discovered during re-check | ⚠️ **Open (design decision)** | For `-r/-s/-m`, C reads `<filebase>.partition1/.partition2`; the Java command instead reloads vectors (`DataLoader.loadVectors`) and *regenerates* partitions from first-k seeds. Either load the two partition files when present (via `PartitionReader.readPartition(filebase, ".partition1"/".partition2")`, as `CompareCommand` already does) or document the regeneration behaviour as intentional |
+
+### 19.3 Remaining plan to close I2/I3/I5
+
+1. **I3 (quick win):** add `intersect` and `intersection` aliases in `CommandRegistry`; extend `CliParserTest`/registry tests.
+2. **I5:** in `CutCommand`, prefer reading `.partition1/.partition2` for `-r/-s/-m` when those files exist; fall back to the current regeneration otherwise (or require them, matching C — decide and document).
+3. **I2:** enrich analysis modes: generate partitions via seeded random initialisation + `GLAEngine.mseGla()`/`mseGla2` + `LocalSearch.localSearch(...)` (cycler strategy), use `CutEngine.maximalIntersection` for the sequential/iterative intersections, add C's iteration caps (48 for `-aXX`, 10 + shuffle for `-AXX`) and the element-count stabilisation stop. Tests: unit tests in `CutEngineTest` for the two-pass operations (exist already — extend), CLI tests asserting dispatch for `-a`/`-A`, plus a synthetic-data termination test.
+4. After each change: `mvn spotless:apply`, run unit tests, then SonarQube per repo workflow.
+
+---
+
+## 20. Consolidated open items & recommended order
+
+| # | Item | Source gap | Priority |
+|---|------|-----------|----------|
+| 1 | Wire `-L` load path: `CentroidReader.load()` → validate dimension == vector length → seed search from loaded centroids (C `search_loaded` / `use_gla_load_centroids`); decide the fate of `SearchType.ADAP` (currently unreachable) | G10 | **High** |
+| 2 | Consume `requireBetter` in the search trial conditions; add a CLI trigger for `filterExactK` and consume it | G13 | Medium |
+| 3 | Implement/consume `analyseMissing` (`-m`) in distance & centroid computation | §17 | Medium |
+| 4 | Implement `-d <file>` dump-file output for `classify` | §18 row 2 | Low |
+| 5 | Register `intersect`/`intersection` command aliases for `CutCommand` (C name parity) | I3 | Low |
+| 6 | Read `.partition1/.partition2` inputs for `-r/-s/-m` in `cut`, or document the regeneration behaviour | I5 | Low |
+| 7 | Enrich cut analysis modes (`-aXX`/`-AXX`) with GLA + local search and C's iteration/stabilisation loops | I2 | Low |
+| 8 | Optional: document or reconcile the dual role of `-r` (GLA variant vs LS operator) with a spec decision | G4 note | Low |
+
+After each change: `mvn spotless:apply`, run unit tests ("run-tests" skill; fall back to `mvn test`), extend affected tests, then re-run SonarQube per the "sonarqube" skill. Behavioural verification against C:
+
+```bash
+./binclass.sh classify -Ldata/entero.centroids -Pdata/entero.partition -S10 -a10 data/entero
+```
+
+### Key files reference
+
+| Concern | C source | Java |
+|---|---|---|
+| Entry/dispatch | `original/classify.c` `classify_vectors` | `ClassifyCommand.execute` / `determineSearchType` |
+| Config summary | `methods()` (`classify.c:677`) | `ClassifyCommand.methods(GLAConfig, SearchType)` |
+| Range search + reporting | `search_classes_nonautomatic()` | `gla/RangeSearch.java` (G5–G8 markers) |
+| Automatic scan/pong | `sca_main/sca_scanner/sca_pingpong()` | `gla/AutomaticSearch.java` (`runAttempts`) |
+| Load centroids | `search_loaded()` / `use_gla_load_centroids()` | ❌ open (G10); reader exists: `io/CentroidReader` |
+| Scoring breakdown | `calculate_criteria()` | `dist/Criteria` + `DistanceCalculator.calculateCriteria` + `LogUtils.logCriteria` |
+| GLA trial loop / variants | `use_gla()` (`glainf.c`) | `GLAEngine.*` (single-shot) driven by `RangeSearch`/`AutomaticSearch` attempts loops |
+| Local search | `local_search()` + operators | `gla/LocalSearch.java`, `gla/LocalSearchOperator.java` |
+| Config record | globals (`vars.c`, `const.h`) | `gla/GLAConfig.java` |
+| Option parsing | `parse_classify()` (`parser.c`) | `BaseCommand` helpers + per-command option maps |
+| Centroid I/O | `save_centroids()/load_centroids()` | `io/CentroidWriter` / `io/CentroidReader` (C-interchangeable) |

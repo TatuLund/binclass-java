@@ -4,7 +4,7 @@
 **Module area:** `binclass-ui` (depends on `binclass-algorithms` + `binclass-components`)
 **Tech stack:** Java 25, Vaadin 25.4.x, Lit (TypeScript client-side), JUnit 6, Playwright / BrowserlessTests, JSoup, JSpecify, no Lombok, no Spring/CDI
 
-> Companion to `CustomComponents.PRD.md`, `TreeComponent.PRD.md` and `GraphComponent.PRD.md`.
+> Companion to `CustomComponents.PRD.md` (which now also covers the Tree and Graph components).
 > This document plans the **Vaadin Flow Web UI** that exposes every `binclass-cli` command as an
 > interactive *display* (route). It is written so each display can be implemented, tested and merged
 > independently. The CLI stays the reference implementation for behaviour; the web layer depends on

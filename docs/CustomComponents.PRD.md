@@ -9,15 +9,25 @@
 ## 1. Purpose
 
 The UI module needs custom visual components to render the results of binary-vector
-clustering in a way that Vaadin's stock components cannot express directly:
+clustering in a way that Vaadin's stock components cannot express directly — a
+**partition family** for displaying clustering structure plus a
+**result-visualization family** for the analysis output:
 
 - A **vector** as a grid of black/white cells (one cell per bit).
 - A **centroid** as a grid of grey-shaded cells (probability per bit).
 - A **cluster** grouping one centroid with its assigned vectors, collapsible and lazily populated.
 - A **partition** aggregating clusters plus a header summarising global metrics.
+- A **tree** rendering the `TreeBuilder` dendrogram as an SVG diagram of lines and knobs (§6).
+- A **graph** plotting Stochastic Complexity vs. number of clusters as a line chart with an highlighted optimal-k minimum point (§7).
 
 These are implemented as web components in TypeScript (Lit) and exposed to Java via
 Vaadin's server-side annotations (`@Tag`, `@JsModule`, `@ClientCallable`). Note: `@NpmPackage` is not used since the components are not published to npmjs.
+
+> **Consolidation note:** this document absorbs the former `docs/TreeComponent.PRD.md`
+> and `docs/GraphComponent.PRD.md` (deleted after the merge). Chapters 3–5 and 8–9
+> cover the partition family, §6 covers the Tree component, §7 covers the Graph
+> component. The shared binding / theming / testing / API conventions apply to all
+> six components.
 
 ---
 
@@ -28,13 +38,15 @@ Vaadin's server-side annotations (`@Tag`, `@JsModule`, `@ClientCallable`). Note:
 | `binclass-vector` | `Vector` | Render a binary vector as black/white cells; hover highlights mismatch vs. rounded centroid. | default (cells) |
 | `binclass-centroid` | `Centroid` | Render a probability centroid as grey-shaded cells; tooltip shows cluster stats. | default (cells) |
 | `binclass-cluster` | `Cluster` | Centroid + collapsible, lazily populated block of vectors. | `centroid`, `vectors` |
-| `binclass-partition` | `Partition` | Header with global metrics + body of clusters. | `header`, `body` |
+| `binclass-partition` | `Partition` | Header with global metrics + body of clusters (see §3–§5). | `header`, `body` |
+| `binclass-tree` | `Tree` | Render a binary dendrogram as SVG: lines for branches, knobs for branching points, labels for leaves, tooltips on knobs (see §6). | none (self-contained) |
+| `binclass-graph` | `Graph` | Plot SC vs. number of clusters as an SVG line chart with adaptive axes and a highlighted minimum point (see §7). | none (self-contained) |
 
-> The cluster web component is named `binclass-cluster`.
+> The cluster web component is named `binclass-cluster`; the tree and graph components are intentionally self-contained — unlike the partition family they do not slot in child wrappers, all nodes/points are described by a single flat data model laid out client-side.
 
 ---
 
-## 3. Rendering Rules
+## 3. Rendering Rules — partition family
 
 ### 3.1 `binclass-vector` (Vector)
 
@@ -100,7 +112,9 @@ enforces this as an invariant rather than silently tolerating drift:
 
 ---
 
-## 4. Data Flow (Java ↔ TypeScript)
+## 4. Data Flow (Java ↔ TypeScript) — partition family
+
+> The Tree and Graph components have their own, simpler data flows in §6 and §7.
 
 ```
 Partition (Java) ──creates──▶ Cluster wrappers (one per cluster) ──on open──▶ loads Vectors
@@ -139,10 +153,303 @@ binclass-partition (TS)        binclass-cluster / binclass-vector (TS)
 
 ---
 
-## 5.1 Decided Design Defaults
+## 6. Tree component (`binclass-tree`)
 
-Since the user will review autonomously, the following decisions are locked in as defaults
-(adjust later if needed):
+> Absorbed from `docs/TreeComponent.PRD.md` (deleted after the merge). Renders the
+> hierarchy produced by `org.binclass.algorithms.core.TreeNode` (built via
+> `TreeBuilder.makeTreePnn(...)` / `makeTreePnn2(...)`). Vaadin's stock components cannot
+> express a binary tree with positioned branches, so this is implemented as the web
+> component `binclass-tree` in TypeScript (Lit), exposed to Java via `@Tag` +
+> `@JsModule`, following exactly the same binding conventions as `Vector`/`Centroid`/
+> `Cluster`/`Partition` (§8 decisions #2/#3) but drawing SVG lines and knob dots rather
+> than cell grids.
+
+### 6.1 Purpose & requirements
+
+- Visualize the hierarchy produced by `TreeBuilder`.
+- Built with Lit, similar fashion to the Partition components, but simpler.
+- **Leaves** carry a label = the most common name of the vector in the cluster representing that leaf (most frequent `BinaryVector.getStrain()`).
+- **Branches** drawn as lines — SVG is the first option for drawing them.
+- **Branching points** rendered as visible dots / knobs.
+- **Hover on a knob** shows a tooltip with the info at that point: most common name, size of the joint cluster, etc.
+
+### 6.2 Input model (algorithms side)
+
+The source of truth is `org.binclass.algorithms.core.TreeNode` (immutable):
+
+```java
+public final class TreeNode {
+    double getSC();          // sum-of-costs / merge cost at this level
+    String getName();        // label ("C1", "Merged", "Root", or leaf strain name)
+    TreeNode getLeft();      // left child (null for leaves)
+    TreeNode getRight();     // right child (null for leaves)
+    boolean isLeaf();        // true when both children null
+}
+```
+
+`TreeBuilder` produces a binary dendrogram:
+
+- **Leaves** = the original partition clusters (`"C1" … "Cn"`), each seeded with its singleton stochastic complexity.
+- **Internal nodes** = merges, labeled `"Merged"` / `"Root"`, carrying the SC of the post-merge composition.
+- The root is a single node; `makeTreePnn` returns `null` for an empty partition and a lone leaf when there is only one cluster.
+
+To render meaningful **leaf labels** and **joint sizes**, the translation layer aggregates at the cluster level only (no per-vector data is pushed to the client):
+
+- its size (`Partition.getClusterSize(i)`) — number of vectors;
+- the most common strain name among its members (most frequent `BinaryVector.getStrain()` over `partition.getElements(i)`).
+
+Internal nodes additionally carry their `sc` and a derived **joint size** = sum of both children's sizes. The same most-common-strain rule is applied to the whole subtree so an internal node can show its joint-cluster name in its tooltip.
+
+### 6.3 Presentation data model (to define in `binclass-components`)
+
+A **flat, index-addressed** list of nodes is simplest for client-side layout and avoids deep recursive Java↔TS property trees. Each node references its children by index (`-1` = none).
+
+```java
+@NullMarked
+public record TreeNodeData(
+        /** Unique 0-based id within the tree (list index). */
+        int id,
+        /** Original identifier from `TreeNode.getName()` (`"C1"`, `"Merged"`,
+         * `"Root"`); kept as a fallback when strains are empty. */
+        String name,
+        /** Sum-of-costs / merge cost at this node (kept for reference; not used
+         * to position nodes — see §6.4.1). */
+        double sc,
+        /** Number of vectors in the subtree rooted here (joint cluster size). */
+        int size,
+        /** Most common strain name in that node's subtree — used as the leaf
+         * inline label and as the internal-node tooltip name. "" when unknown. */
+        @org.jspecify.annotations.Nullable String label,
+        /** How many vectors share `label` within this subtree. 0 when empty. */
+        int frequency,
+        /** True when this node has no children. */
+        boolean isLeaf,
+        /** Id of left child, or -1. */
+        int leftChild,
+        /** Id of right child, or -1. */
+        int rightChild) { }
+
+@NullMarked
+public record TreeModel(
+        /** Flat list of nodes; index == id. */
+        List<TreeNodeData> nodes) { }
+```
+
+Design decisions locked into the model:
+
+- **Leaf-level data only:** the tree does not receive individual vectors, so each node carries just its `label` (most common strain name), its `size` and the `frequency` of that name within the subtree.
+- **Tie-break:** when two or more strains are equally frequent in a subtree, the one that occurs **first** wins. First occurrence is deterministic given node order.
+- **Leaf vs internal:** leaves carry the inline `label`; internal nodes do not render a label and rely on their knob tooltip, which still shows the subtree's most common name, size and frequency.
+- **Global metrics / title:** rendered in a separate div/span component outside `Tree`, so `TreeModel` carries no title/metric field.
+
+### 6.4 Rendering rules
+
+#### 6.4.1 Layout (horizontal classic dendrogram)
+
+The reference layout is a **horizontal** dendrogram — root on the left, leaves on the right, branches drawn as orthogonal right-angle polylines. Node positions are computed client-side from the flat list (no per-node coordinates pushed from Java):
+
+- **Merge axis (x):** uniform normalization — each node's horizontal position is derived from its depth/position with a fixed scale **not tied to any metric**. The root sits at the smallest x and leaves spread evenly toward the right; no cost value drives spacing.
+- **Leaf order:** a tidy-tree pass (reingold-tilford-style) assigns leaf columns by in-order traversal, packing labels without overlap; internal nodes are centered between their children on the x-axis.
+- **Row axis (y):** leaves share one row; internal nodes sit vertically between their two children. Row assignment only needs to avoid label/edge overlap — it is not cost-scaled.
+
+#### 6.4.2 SVG drawing
+
+- Render a single `<svg>` element inside the Lit component's shadow DOM.
+- **Branches:** draw each parent→child edge as an orthogonal right-angle polyline, matching the classic dendrogram look (root left, leaves right).
+- **Knobs:** draw a `<circle>` at every branching point (internal node) position — the visible dot / knob where its two branches meet.
+- **Labels:** render each leaf's label as `<text>` adjacent to that leaf. Internal nodes do **not** get an inline label; they are identified by their knob and fully described in the tooltip (§6.4.3).
+- Sanitize all text with JSoup content mode before inserting into SVG `<text>`.
+
+#### 6.4.3 Knobs and tooltips
+
+- Each internal-node knob is a visible dot carrying hover context.
+- **Tooltip content:** most common strain name at that merge, joint cluster size, and frequency of that name within the subtree, formatted as multi-line text.
+- **Tooltip mechanism:** native SVG `<title>` child of each knob circle. The tree renders many nodes, each with its own tooltip, so Vaadin's `TooltipController` (single component-level tooltip) does not fit — the per-node `<title>` element gives the correct hover behaviour out of the box.
+
+#### 6.4.4 Labels
+
+- **Leaf-only labels:** only leaves render an inline label — the most common strain name in that leaf's cluster.
+- **Fixed width + ellipsis:** each leaf label occupies a fixed-width column; longer names truncate with an ellipsis (CSS `text-overflow: ellipsis` on the SVG `<text>`). The full text is always available via the knob/leaf tooltip, so truncation never hides information.
+- Empty / unknown name falls back to the node `name` (`"C1"` …) or index.
+
+### 6.5 Container, theming & interaction
+
+- **Scrolling container:** the tree is rendered inside a scrolling container so up to ~150 leaf labels never overflow the viewport — horizontal (and vertical, if needed) scrollbars appear when content exceeds the available space. The SVG itself still lays out fully; only its host scrolls (same pattern as the graph, §7.11).
+- **Theming:** Aura only — components style against Aura CSS custom properties; no Lumo support required (§8).
+- **Hover-only tooltips.** No click-to-collapse / expand of subtrees, and zoom/pan is minimal or none — the tree is a read-only visualization for up to ~150 leaves. Hovering a knob shows its SVG `<title>` tooltip (§6.4.3).
+
+---
+
+## 7. Graph component (`binclass-graph`)
+
+> Absorbed from `docs/GraphComponent.PRD.md` (deleted after the merge). Renders a line
+> chart plotting *Stochastic Complexity (SC)* as a function of the *number of clusters*,
+> reusing the same Java ↔ Lit binding conventions (§8 decisions #2/#3) but rendering an
+> SVG line chart with adaptive axes and a highlighted minimum point.
+
+### 7.1 Purpose & requirements
+
+The graph visualizes how **Stochastic Complexity** changes as the number of clusters `k` varies, so an analyst can read off the *global minimum* — the cluster count with the lowest stochastic complexity. It displays the result of a single search run (range, automatic, or local), exactly the curve produced by that search:
+
+- `AutomaticSearch.run()` runs GLA for each cluster count `k`, records the best SC per `k`, and keeps the global best (`argmin_k SC(k)`).
+- `DistanceCalculator.stochasticComplexity(partition, k, l)` (and its Jeffreys / uniform variants) is the source of each `SC(k)` value.
+
+The reference sketch (`docs/graph.png`) shows the target look: x-axis *No. of classes*, y-axis *Stochastic complexity*. Unlike the sketch, the **minimum point must be explicitly marked** (a knob plus crosshairs to both axes).
+
+Requirements:
+
+- Line chart of SC vs. number of clusters; built with Lit + SVG, same conventions as the other components (`@Tag` + `@JsModule`).
+- **Data model is simple** — a list of `(k, SC(k))` points indexed by cluster count.
+- **Y-axis auto-detects the min/max range** client-side; no fixed bounds pushed from Java.
+- **X-axis labeling is adaptive** — the range can be as small as `1–10` or as large as `1–200`, so tick spacing adapts automatically.
+- **Minimum point indicated** with a knob and crosshairs to both axes.
+- **Small datasets** (< ~200 numbers); no lazy-loading / virtual scrolling needed.
+
+### 7.2 Input model (algorithms side)
+
+The source of truth for each data point is a cluster count `k` and its best stochastic complexity:
+
+```java
+double sc = DistanceCalculator.stochasticComplexity(partition, k, l); // or Jeffreys/uniform variant
+int    k  = ...;                                                      // number of clusters (>= 1)
+```
+
+`AutomaticSearch` / `RangeSearch` already compute the best `SC(k)` for every `k` in a search range and track the global minimum. The graph consumes only the resulting **series** — an ordered list of `(k, SC(k))` pairs; no per-vector data is pushed to the client.
+
+- **Algorithms model source of truth:** `Partition`, `VectorSet`, `DistanceCalculator` — NOT depended upon by `binclass-components` (§8 decision #2).
+- **Presentation-specific data model:** `binclass-components` defines its own immutable records (`GraphPoint`, `GraphModel`) carrying only what the UI needs.
+- **Translation layer:** `binclass-ui` builds the series from whatever search produced it and feeds the points to the component.
+
+Data flow (one push; optional reactive `ValueSignal<GraphModel>` binding recommended so later updates rebuild the chart automatically):
+
+```
+AutomaticSearch / RangeSearch (best SC per k) ──translation──▶ GraphModel (list of points)
+                            │                                          │
+                            │  setProperty / ValueSignal               ▼
+binclass-graph (TS): computes adaptive axes → draws line + min-point knob + crosshairs
+```
+
+- **Push data to TS:** `setProperty(...)` — Vaadin auto-serializes scalars/arrays/objects through Jackson internally (§8 decision #3). A whole-series object pushed once is sufficient.
+- **TS → Java signals:** none required — the graph is read-only data, not a control input; hover and the tracking crosshair live entirely client-side (§7.11).
+
+### 7.3 Presentation data model (to define in `binclass-components`)
+
+A flat list of points is simplest and maximally flexible — each point carries its own cluster count `x` and SC value `y`, so the x-axis range is derived from the data itself.
+
+```java
+@NullMarked
+public record GraphPoint(int x, double y) {
+    /** Cluster count `x` is always an integer; SC value `y` must be finite —
+     * NaN / Infinity are rejected at construction. */
+    public GraphPoint {
+        if (!Double.isFinite(y)) {
+            throw new IllegalArgumentException("GraphPoint SC value must be finite");
+        }
+    }
+}
+
+@NullMarked
+public record GraphModel(List<GraphPoint> points) {
+    public GraphModel {
+        this.points = List.copyOf(points);
+        if (this.points.isEmpty()) {
+            throw new IllegalArgumentException("points must not be empty");
+        }
+    }
+
+    /** Returns an unmodifiable copy of the point list. */
+    public List<GraphPoint> points() {
+        return List.copyOf(points);
+    }
+}
+```
+
+Design decisions locked into the model:
+
+- **One finite coordinate per point.** Non-finite SC values are filtered out by the translation layer before the record is built, so rendering never special-cases `NaN`. The record enforces finiteness of `y`; `x` is always a whole integer.
+- **Explicit `x` (integer).** The x-axis range `[minX, maxX]` is derived from the data and fully adaptive — no implicit "index + start" arithmetic. Contiguous ranges are built with `x = kstart + i`.
+- **Order.** Points arrive in search order; the client sorts by `x` before drawing.
+- **Missing values / gaps.** A cluster count may have no finite SC, so points need not form a contiguous integer range; the chart draws only present points and adaptive ticks skip missing counts.
+- **Title / axis labels** ride as metadata on the pushed object (§7.10); they are not part of the point records.
+
+> **Why pairs and not a plain list:** cluster counts are always integers while SC values are decimals, and a given `k` may have *no* finite SC (a failed run), so points can be non-contiguous. `GraphPoint(x, y)` captures that directly. Locked in (§13, decision G1).
+
+### 7.4 Rendering rules — canvas & coordinates
+
+- Render a single `<svg>` element inside the Lit component's shadow DOM, wrapped in a scrolling container (as with Tree) so large canvases never overflow the viewport.
+- **Responsive sizing:** the graph takes the size of its container (typically 100%); the Lit component uses a `ResizeObserver` to recompute pixel dimensions / viewBox when space changes — same pattern as `binclass-vector`. Axes stay square-ish and within bounds.
+- A fixed set of margins defines the plot area: left margin for y tick labels, right/top/bottom margins for x tick labels (and optional axis titles).
+
+### 7.5 Y-axis auto-detection (min/max from data)
+
+- Compute `yMin` / `yMax` from all point `y` values (points are already finite by construction).
+- **Zero-range guard:** if `yMin == yMax` (single value or flat series), expand symmetrically around it so a usable axis band exists.
+- **Headroom:** pad top and bottom by a fraction of the span (~5–10 %) so the minimum knob is not pinned to the edge. Round padded endpoints outward to "nice" numbers before generating ticks.
+- Generate tick values with a **friendly-interval** algorithm targeting roughly 5–8 ticks (§7.7).
+- **Fully automatic bounds:** axes are derived purely from the data — no Java-side min/max override (recomputing over < ~200 pairs is cheap).
+
+### 7.6 Minimum-point highlight (knob + crosshairs)
+
+- Find the point with the smallest `y` (`argmin`). Ties resolve to the leftmost / smallest-`k` point for determinism.
+- **Knob:** a highlighted filled circle at that data point, larger and in an accent colour than any other marker (e.g. `hsl(215, 60%, 45%)` like tree knobs, or an Aura accent token).
+- **Crosshairs:** dashed lines from the knob to both axes — vertical down to the x-axis at the optimal `k`, horizontal to the y-axis at the minimum SC.
+- **Axis annotations:** small labels at the two axis intersections stating the optimal cluster count and the minimum SC value (formatted per §7.9).
+- If the series is monotonic (minimum at an endpoint), still highlight that endpoint knob; crosshairs run to whichever axes are reachable.
+
+### 7.7 Adaptive x-axis labeling
+
+The same code must look right for `1–10`, `1–50`, `1–100`, and `1–200` clusters. The x-axis step is chosen from a fixed mapping keyed on `maxX`:
+
+| Max cluster count (`maxX`) | Tick interval | Example labels |
+|---------------------------|---------------|----------------|
+| ≤ 10  | 2  | 2, 4, 6, 8, 10 |
+| ≤ 50  | 5  | 5, 10, …, 50 |
+| ≤ 100 | 10 | 10, 20, …, 100 |
+| ≤ 200 | 20 | 20, 40, …, 200 |
+
+Ticks snap to nice values: first tick = `floor(minX / step) * step`, then successive ticks up to `maxX`. When `minX > 1` the leading labels start at that snapped value rather than at 1.
+
+The y-axis uses a friendly-interval algorithm over its padded range (§7.5), targeting ~5–8 ticks and rounding to nice values.
+
+### 7.8 Line & points
+
+- Sort points by `x`, then draw a single connected **polyline** through them in x order, so the curve reads left-to-right even if push order differs.
+- Stroke: thin line in a theme-neutral colour (e.g. `hsl(0, 0%, 45%)` like tree edges).
+- **No area fill and no per-point markers** — only the global-minimum point carries a marker (§7.6).
+
+### 7.9 Number formatting
+
+- **Y-axis SC labels:** rounded to **0 decimal places** — e.g. `23`, `25`.
+- **Global-minimum value:** shown with **2 decimal places** wherever displayed (axis annotation and hover tooltip), so the precise optimum reads as e.g. `24.73` rather than a rounded tick.
+- Cluster-count labels on x: rendered as integers (`k` is always an integer).
+- English only, so no locale grouping/decimal separators are needed; keep formatting simple and consistent.
+
+### 7.10 Titles & axis labels (optional)
+
+- **Configurable axis labels via a small Java API:** y-axis title defaults to *"Stochastic complexity"* and x-axis title to *"No. of classes"*, matching the reference sketch and domain vocabulary, but settable so the graph can be reused for other purposes. English only — no localization layer.
+- A component-level heading/title is optional; keep it out of `GraphModel`/`GraphPoint` and pass it as metadata on the pushed object if used.
+
+### 7.11 Container, theming, interaction & accessibility
+
+- **Scrolling container** around the SVG, mirroring Tree: up to ~200 points never overflow the viewport; only the host scrolls.
+- **Theming:** Aura only; style against Aura CSS custom properties / theme tokens for colours, font family, and radii — no Lumo support required (§8).
+- **Tracking crosshair:** while the cursor moves over the plot, a vertical guide follows it along the line to the nearest data point and shows that point's `(k, SC)` in a tooltip.
+- The minimum-point knob is always visible (not hover-only); hovering it additionally shows its exact `(k, SC)` with 2 decimals (§7.9).
+- **Read-only:** no interaction events are pushed back to Java — the graph is data, not a control input.
+- **Accessibility:** coarse — expose the chart as an SVG `role="figure"` with an `aria-label` summarising it: axis titles, cluster range `[minX, maxX]`, and global minimum. Fine-grained per-point exposure is not required.
+
+### 7.12 Edge cases
+
+- **Empty model** → render empty axes / placeholder. The record already forbids an empty point list; the wrapper handles a null model by clearing the chart.
+- **Single point** → plot the knob, derive x/y bands with symmetric padding around that value.
+- **Flat series** (`yMin == yMax`) → symmetric y padding so ticks still exist (§7.5).
+- **Non-contiguous / unordered x** → client sorts by `x`; adaptive ticks work on whatever `[minX, maxX]` results.
+
+---
+
+## 8. Decided Design Defaults
+
+The following decisions are locked in as defaults (adjust later if needed):
 
 | # | Topic | Decision |
 |---|-------|----------|
@@ -157,7 +464,7 @@ Since the user will review autonomously, the following decisions are locked in a
 | 9 | Label definition | Centroid name = most frequent `BinaryVector.getStrain()` in the cluster; fall back to cluster index when empty/unknown. |
 | 10 | Interaction events | Hover (tooltip) + click-selection of cells, vectors, and clusters. Selection delivered as custom events to Java. |
 
-## 6. Metrics Mapping (algorithms model → display)
+## 9. Metrics Mapping (algorithms model → display)
 
 | Display metric | Source in `binclass-algorithms` |
 |----------------|----------------------------------|
@@ -170,17 +477,19 @@ Since the user will review autonomously, the following decisions are locked in a
 | Weight | `Centroid.getWeight()` (frequency ratio class_size / total) or raw count? |
 | Vector→centroid distance | `DistanceCalculator.hammingDistance(vector, centroid)` |
 
-> **Open:** which exact metrics belong in the Partition header and per-component tooltips (§6.1, §6.3).
+> **Open:** which exact metrics belong in the Partition header and per-component tooltips (see Open Questions, item 10).
 
 ---
 
-## 7. Testing Strategy (per Agents.md)
+## 10. Testing Strategy (per Agents.md)
 
 - **JUnit 6** — Java wrapper logic, property/event mapping helpers, any pure TS→Java data shaping done in Java.
 - **Playwright e2e** — every component with client-side (Lit/TypeScript) code, since these require a browser to exercise the web-component behaviour (grid sizing via ResizeObserver, hover red cells, lazy load, collapse). BrowserlessTests have little value here because the components' logic lives in the TypeScript/Lit client side rather than on the Java server.
-- HTML shown to users sanitized with JSoup content mode.
+- **Tree (§6)** — JUnit 6 covers flat-list construction from `TreeNode`, child-index wiring, `sc`/`size` propagation and leaf-name assignment; Playwright (`TreeIT`) asserts presence of `<svg>`, edge-line and knob-circle counts matching node counts, leaf label text, per-knob hover tooltips, and responsive re-layout. Demo route `tree` with mock data: single-cluster tree (renders as a single line/vertex), two-cluster merge, multi-level ladder, long strain names, wide tree for the scrolling container; empty partition / `null` root throws.
+- **Graph (§7)** — JUnit 6 covers the `GraphPoint`/`GraphModel` records (immutability, finiteness guard, empty-list rejection) and flat-list construction from a search result; Playwright (`GraphIT`) asserts adaptive y-axis tick count/labels for known ranges, x-tick interval mapping per §7.7 (e.g. `1–10` integers vs `1–200` round intervals), the minimum knob + crosshairs at the correct data point with a 2-decimal SC value, tracking-crosshair readout on hover, and resize re-layout. Demo route `graph` with mock data: narrow (`1–10`) vs wide (`1–200`) ranges, interior vs endpoint minima, flat / single-value series for the zero-range guard.
+- HTML shown to users sanitized with JSoup content mode (including TS-side SVG text, §6.4.2).
 
-### 7.1 Playwright approach (Vaadin docs)
+### 10.1 Playwright approach (Vaadin docs)
 
 Follow Vaadin's [Testing Applications with Playwright](https://vaadin.com/docs/latest/guide/testing/e2e-playwright) guidance, adapted for this non-Spring Boot setup:
 
@@ -194,7 +503,7 @@ Follow Vaadin's [Testing Applications with Playwright](https://vaadin.com/docs/l
   cluster and arrived in the other one. Because `Partition` rebuilds fresh `Cluster` instances on every model
   change (which start closed), the test re-queries and re-opens each cluster before asserting.
 
-### 7.2 Minimal demo application under test scope
+### 10.2 Minimal demo application under test scope
 
 A minimal Vaadin view that hosts the components for Playwright to drive. Placed in **test scope** so jetty's `useTestScope=true` serves it without a separate main entry point.
 
@@ -209,7 +518,7 @@ A minimal Vaadin view that hosts the components for Playwright to drive. Placed 
 
 ---
 
-## 7.1 Vaadin APIs (researched for v25.3)
+## 11. Vaadin APIs (researched for v25.3)
 
 All wrappers extend `com.vaadin.flow.component.Component` and use the three core annotations.
 `@NpmPackage` is omitted since components are written locally in `frontend/`.
@@ -224,7 +533,9 @@ All wrappers extend `com.vaadin.flow.component.Component` and use the three core
 | Named slots | Vaadin `SlotUtils` (e.g. `SlotUtils.setSlot(child, "vectors")`) to set the slot attribute on children, then append to root; TS template declares `<slot name="...">`. Robust way to wire named slots from Java. | Cluster centroid/vectors, Partition header/body |
 | Collapse/expand | `vaadin-detail` (`vaadin-details-flow`) — `setExpanded`, `open()`, `close()` | Cluster caret toggle |
 | Tooltip | Lit `TooltipController` from `@vaadin/component-base/src/tooltip-controller.js`; `<slot name="tooltip">` + built-in hover detection | Vector, Centroid (see badge.ts example) |
-| Responsive sizing | Lit `ResizeObserver` in the TS component recompute cell size on available-space change | Vector grid |
+| Responsive sizing | Lit `ResizeObserver` in the TS component recompute cell size / viewBox on available-space change | Vector grid, Tree, Graph |
+| SVG-based components | dedicated self-contained Lit modules `./src/tree.ts`, `./src/graph.ts` (no slots; data + layout entirely client-side) | `Tree`, `Graph` |
+| Theming base | extend `ThemableMixin(LitElement)` in TS; style against Aura CSS custom properties | all TS components |
 
 ### Locked-in API decisions (reviewed autonomously)
 
@@ -240,7 +551,36 @@ All wrappers extend `com.vaadin.flow.component.Component` and use the three core
 
 ---
 
-## 8. Open Questions
+## 12. Files to Create (tentative)
+
+```
+binclass-components/src/main/java/org/binclass/components/
+    vector/      → Vector.java + presentation records      # partition family (§3–§5)
+    centroid/    → Centroid.java
+    cluster/     → Cluster.java
+    partition/   → Partition.java (+ presentation records such as PartitionModel, ClusterData)
+    tree/        → Tree.java, TreeModel.java, TreeNodeData.java        (§6)
+    graph/       → Graph.java, GraphModel.java, GraphPoint.java        (§7)
+binclass-components/src/main/resources/META-INF/resources/frontend/src/
+    vector.ts / centroid / cluster / partition TS renderers
+    tree.ts      → Lit web component (SVG dendrogram renderer)         (§6.4)
+    graph.ts     → Lit web component (SVG line-chart renderer)         (§7)
+binclass-components/src/test/java/org/binclass/components/
+    tree/TreeTest.java, tree/TreeIT.java                 # JUnit 6 + Playwright e2e
+    graph/GraphTest.java, graph/GraphIT.java
+    <partition-family equivalents>
+    demo/        → test-scope demo views: PartitionView, TreeView, GraphView (§10.2)
+```
+
+> Dedicated packages per component family (`tree`, `graph` separate from the partition
+> family), since the rendering model (SVG layout / line chart vs. cell grids) and data
+> shape differ, even though the Java ↔ TS binding conventions are identical.
+
+---
+
+## 13. Open Questions & Consolidated Decisions
+
+### 13.1 CustomComponents questions
 
 See the questions collected from the user for full detail. Summary of themes:
 
@@ -255,8 +595,32 @@ See the questions collected from the user for full detail. Summary of themes:
 9. ✅ **Label definition** — most frequent `getStrain()` in the cluster.
 10. ⏳ **Still open** — missing-value rendering, Aura styling details, selection/interaction events, accessibility of many tooltips.
 
-The four API questions asked during review are resolved and locked in §7.1:
+The four API questions asked during review are resolved and locked in §11:
 - 11. ✅ **Data passing** — `setProperty(name, List/Map)` auto-serialized via Jackson; no manual JSON strings.
 - 12. ✅ **Cluster collapse** — wrapper extends `@Tag("vaadin-detail")`; centroid + vectors are light-DOM children inside it.
 - 13. ✅ **Lazy load trigger** — observe open via `@DomEvent`, push batches with `setProperty(...)`; `@ClientCallable` as fallback.
 - 14. ✅ **Slots vs children** — named slots wired from Java with Vaadin `SlotUtils` (e.g. `SlotUtils.setSlot(child, "vectors")`); append to root; TS template declares `<slot name="...">`.
+
+### 13.2 Tree component — still-open follow-ups (formerly `TreeComponent.PRD.md` §9)
+
+1. **Tie-break stability** — when two strains are equally frequent in a subtree, the first occurrence wins (§6.3); how to keep "first" stable across runs is still undecided.
+2. **Accessibility** — keyboard / screen-reader exposure of SVG `<title>` tooltips for many nodes (focus behaviour) is still undecided.
+
+### 13.3 Graph component — resolved decisions (formerly `GraphComponent.PRD.md` §9)
+
+All twelve review questions were answered; each decision is locked into the section it affects:
+
+| # | Topic | Locked-in decision | Section |
+|---|-------|--------------------|---------|
+| G1 | Data model granularity | Explicit `GraphPoint(x = k, y = SC)` pairs; `k` integer, `SC` decimal; gaps for missing values fine | §7.3 |
+| G2 | Minimum semantics | Global minimum only (`argmin_k SC(k)`); no elbow/knee detection | §7.6 |
+| G3 | Axis bounds | Fully automatic from data; no Java override (cheap over < ~200 pairs) | §7.5 |
+| G4 | Series count | One series at a time — range, automatic, or local search, one run | §7.1 |
+| G5 | Titles & localization | Configurable axis labels via a small Java API; English only (defaults "Stochastic complexity" / "No. of classes") | §7.10 |
+| G6 | Hover behaviour | Tracking crosshair following the cursor to the nearest point | §7.11 |
+| G7 | x-axis interval | Interval keyed on max k: 2 (≤10), 5 (≤50), 10 (≤100), 20 (≤200) | §7.7 |
+| G8 | Interaction events | None required; graph is read-only data, not a control input | §7.11 |
+| G9 | Area fill / markers | No area fill, no per-point markers; marker only at the global minimum | §7.8 |
+| G10 | Accessibility | Coarse: `role="figure"` announcing title, axes, cluster range, and global minimum | §7.11 |
+| G11 | Height / aspect ratio | Size follows the container (typically 100 %); Vaadin width/height inherited in Java | §7.4 |
+| G12 | Number formatting | SC y-axis labels rounded to 0 decimals; global-minimum value shown with 2 decimals. English only — no locale grouping/decimal separators needed | §7.9 |
